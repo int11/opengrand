@@ -1,7 +1,7 @@
-# OpenGrand
+# 가와이 커스텀 펌웨어
 
-**가와이 CA79 / CA99용 비공식 오픈 펌웨어 확장 · 원격 앱**
-(Unofficial open firmware extension & remote app for Kawai CA79 / CA99)
+**OpenGrand는 가와이 디지털피아노(CA79 / CA99 / NV5S / NV10S) 최초의 오픈소스 커스텀 펌웨어이며, 전용 원격 앱을 함께 제공합니다. 비공식 프로젝트입니다.**
+(The first open-source custom firmware for Kawai digital pianos (CA79 / CA99 / NV5S / NV10S), with its own remote app. Unofficial.)
 
 [English](../README.md) · [빌드 (BUILDING)](BUILDING.md) · [설치 (FLASHING)](FLASHING.md) · [안전 (SAFETY)](SAFETY.md) · [기여 (CONTRIBUTING)](CONTRIBUTING.md)
 
