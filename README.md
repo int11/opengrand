@@ -1,6 +1,6 @@
-# Kawai Custom Firmware
+# OpenGrand: Kawai Custom Firmware
 
-**OpenGrand is the first open-source custom firmware for Kawai digital pianos (CA79 / CA99 / NV5S / NV10S), with its own remote app. Unofficial.**
+**The first open-source custom firmware for Kawai digital pianos (CA79 / CA99 / NV5S / NV10S), with its own remote app. Unofficial.**
 
 [한국어](docs/README.ko.md) · [Building](docs/BUILDING.md) · [Flashing](docs/FLASHING.md) · [Safety](docs/SAFETY.md) · [Contributing](docs/CONTRIBUTING.md)
 
