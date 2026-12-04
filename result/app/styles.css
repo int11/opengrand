@@ -666,3 +666,35 @@ p.muted.row-note { margin: 0 12px 10px; font-size: .8em; }
 /* a piano song's row: number + what it holds (owner 2026-11-24) - the holding is the row's main text; empty is muted */
 .song-row .song-info { color: var(--text); font-size: 1em; }
 .song-row[data-state="empty"] .song-info, .song-row[data-state="unknown"] .song-info { color: var(--muted); }
+
+/* ---- tablets (wide touch screens, e.g. a 14.6" tablet at about 1973×1232 / 1232×1973 CSS px) ----
+   The wide layout (tab list on the left, card columns) with everything 1.2× larger - type, rows and tap targets - so
+   it reads at arm's length and the cards fill the screen (desktop's 1400 px cap left a third of a landscape tablet
+   empty). Only where the main pointer is a finger and the screen is tall too (a phone held sideways is ≥ 900 px
+   wide but < 700 px high and keeps the plain wide layout). The panel (480×800) and desktops (fine pointer) never
+   match. The zoom multiplies the user's display scale (feature 72, --ui-scale on <html>); every size measured in
+   script is a ratio or an offset* value (ui/tapguard.ts, ui/vtedit.ts, ui/recorder.ts), so they keep working. */
+@media (min-width: 900px) and (min-height: 700px) and (pointer: coarse) {
+  body { zoom: 1.2; zoom: calc(var(--ui-scale, 1) * 1.2); /* c71: never matches the panel; plain 1.2 first */ }
+  main { max-width: none; }
+  /* landscape: three columns, portrait: two (of the zoomed width left of the tab list) */
+  .screen { -webkit-column-width: 360px; column-width: 360px; }
+  /* touch sizes as on the phone layout (44 px before the zoom) */
+  .row { min-height: 50px; }
+  button, select { min-height: 44px; }
+  button { min-width: 44px; }
+  header .btchip, header .powerbtn, header button { min-height: 44px; }
+  .segmented button { min-height: 44px; }
+  .chip { min-height: 44px; }
+  input[type=range] { height: 44px; }
+  input[type=range]::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -9.5px; }
+  input[type=file], input[type=file]::-webkit-file-upload-button { min-height: 44px; }
+  .item { min-height: 48px; }
+  .tempo-row button { min-width: 56px; min-height: 52px; font-size: 20px; }
+  dialog.sheet .item { min-height: 52px; }
+}
+/* landscape tablets: the Music tab's long song list two songs per line (1 2 / 3 4 - one scroll, no jump back up to a
+   second column) instead of one line per song across the whole width */
+@media (min-width: 900px) and (min-height: 700px) and (pointer: coarse) and (orientation: landscape) {
+  .music .card > .list { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-column-gap: 32px; }
+}

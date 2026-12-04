@@ -47,6 +47,8 @@ class MainActivity : Activity() {
         // status and navigation bars (the header's 연결 button sat under the status bar).
         // WebView ignores its own padding, so the inset goes on a wrapping frame.
         val frame = FrameLayout(this)
+        // the inset strips (status bar, a tablet's camera cutout at the side) in the header's colour, not the theme's grey
+        frame.setBackgroundColor(0xFF191919.toInt())
         frame.addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(frame)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) frame.setOnApplyWindowInsetsListener { v, insets ->
