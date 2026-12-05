@@ -2,7 +2,7 @@
 // pointing at them, and the PWA pieces (manifest, icons, service worker).
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { THEME, emitPwa } from "./pwa.ts";
@@ -41,6 +41,9 @@ copyFileSync("node_modules/verovio/package.json", join(DIST, "score-engine.verov
 copyFileSync("../../docs/licenses/LGPL-3.0.txt", join(DIST, "score-engine.LICENSE.txt"));
 mkdirSync(join(DIST, "score-samples"), { recursive: true });
 for (const f of readdirSync("score-samples")) copyFileSync(join("score-samples", f), join(DIST, "score-samples", f));
+// the score library (src/score/library.ts): its list and files are fetched when opened, not bundled
+rmSync(join(DIST, "score-library"), { recursive: true, force: true });
+cpSync("score-library", join(DIST, "score-library"), { recursive: true });
 
 const res = await build({
   entryPoints: ["src/main.ts"],
