@@ -150,6 +150,11 @@ class AndroidLink extends BaseLink {
   send(msg: Uint8Array): void {
     this.nb.send(this.id, toHex(msg));
   }
+  /** One bridge call: android.media.midi takes a byte stream of complete messages (its BLE encoder frames them). */
+  sendMany(msgs: Uint8Array[]): void {
+    if (msgs.some((m) => m[0] === 0xf0)) for (const m of msgs) this.send(m);
+    else this.nb.send(this.id, msgs.map(toHex).join(" "));
+  }
   reopen(): Promise<MidiLink> {
     return openAndroid(this.nb, this.id, this.name);
   }

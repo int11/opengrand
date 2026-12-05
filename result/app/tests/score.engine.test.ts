@@ -42,3 +42,27 @@ test("Verovio: the sample draws, the timemap gives 16 measures found in the SVG,
   assert.equal(eng.load("<score-partwise><nonsense/>", { width: 800, scale: 40 }), null, "no measures");
   assert.equal(eng.load("garbage", { width: 800, scale: 40 }), null);
 });
+
+test("Verovio: transpose re-engraves in the new key and the MIDI follows; pages of a set height; staves = 2", async () => {
+  const { smfStaves } = await import("../src/score/timeline.ts");
+  const eng = await createEngine();
+  const base = eng.load(SAMPLE, { width: 800, scale: 40 })!;
+  const keys = (r: { midi: Uint8Array }) => smfToEvents(r.midi).filter((e) => (e.msg[0] & 0xf0) === 0x90).map((e) => e.msg[1]);
+  const k0 = keys(base);
+  assert.equal(smfStaves(base.midi), 2, "right and left hand");
+  const up = eng.load(SAMPLE, { width: 800, scale: 40, transpose: 2 })!;
+  assert.deepEqual(keys(up), k0.map((k) => k + 2), "every note two semitones up");
+  assert.notEqual(up.pages[0], base.pages[0], "the picture changes (A major)");
+  assert.equal(timemapMarks(up.timemap).measures.length, 16);
+  const down = eng.load(SAMPLE, { width: 800, scale: 40, transpose: -40 })!;
+  assert.deepEqual(keys(down), k0.map((k) => k - 12), "clamped to an octave down");
+  // a redraw keeps the transposition (layout does not load again)
+  eng.load(SAMPLE, { width: 800, scale: 40, transpose: 5 });
+  const svgA = eng.layout({ width: 600, scale: 40, transpose: 5 }).join("");
+  assert.ok(svgA.length > 0);
+  // paged: pages of the view's height, more than one
+  const paged = eng.layout({ width: 800, scale: 60, pageHeight: 500, transpose: 5 });
+  assert.ok(paged.length > 1, `${paged.length} pages`);
+  const long = eng.layout({ width: 800, scale: 60, transpose: 5 });
+  assert.equal(long.length, 1, "one long page");
+});

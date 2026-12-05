@@ -353,6 +353,8 @@ function tapLink(link: MidiLink): MidiLink {
     kind: link.kind,
     name: link.name,
     send: (m) => { logMidi("TX", m, session?.describe() ?? ""); link.send(m); },
+    // one write for several messages: each logged, the bundle marked (`+n` on the first)
+    sendMany: link.sendMany ? (ms) => { ms.forEach((m, i) => logMidi("TX", m, i === 0 ? `bundle ${ms.length}` : "")); link.sendMany!(ms); } : undefined,
     onMessage: (hd) => link.onMessage((m) => {
       logMidi("RX", m);
       if ((kwmShell || embedded) && updWatch.feed(m)) return; // the USB updater's frames are not the piano's

@@ -78,7 +78,11 @@ test("sheet music: a fourth mode off the panel; the sample opens, plays to the p
   const sec = el.querySelector<HTMLElement>("#score")!;
   assert.ok(!sec.hidden);
   assert.ok(el.querySelector<HTMLElement>("#music-player")!.hidden, "the built-in pieces' bar is not shown");
-  assert.match(el.querySelector("#score-status")!.textContent!, /Open a MusicXML file/);
+  // no score yet: a short note, not an empty white box; no transport, no tools
+  assert.match(el.querySelector("#score-empty")!.textContent!, /Open a MusicXML file/);
+  assert.ok(!el.querySelector<HTMLElement>("#score-empty")!.hidden);
+  assert.ok(el.querySelector<HTMLElement>("#score-view")!.hidden, "no empty paper box");
+  assert.ok(el.querySelector<HTMLElement>("#score-tools")!.hidden);
   assert.ok(el.querySelector<HTMLButtonElement>('[data-act="score-play"]')!.disabled, "nothing to play yet");
   assert.equal(log.length, 0, "the engine is not loaded before a score is opened");
 
@@ -88,6 +92,8 @@ test("sheet music: a fourth mode off the panel; the sample opens, plays to the p
   assert.equal(log[0], "load true true 40", "drawn for the view's width (800 px in jsdom)");
   assert.equal(el.querySelector("#score-title")!.textContent, "Minuet in G major");
   assert.ok(el.querySelector("#score-pages svg"));
+  assert.ok(el.querySelector<HTMLElement>("#score-empty")!.hidden);
+  assert.ok(!el.querySelector<HTMLElement>("#score-view")!.hidden);
   assert.ok(el.querySelector("#m1")!.classList.contains("playing"), "bar 1 marked at the start");
   assert.equal(el.querySelector("#score-bar")!.textContent, "Bar 1");
 

@@ -431,6 +431,13 @@ export class PianoSession {
     if (!this.released) this.link.send(msg);
   }
 
+  /** Messages of one instant (a chord): one write where the link can (MidiLink.sendMany), else one by one. */
+  sendRawMany(msgs: Uint8Array[]): void {
+    if (this.released || !msgs.length) return;
+    if (this.link.sendMany) this.link.sendMany(msgs);
+    else for (const m of msgs) this.link.send(m);
+  }
+
   /**
    * DISCONNECT (`7E 01 00`): the piano unbinds this port and the stock hands control back to the
    * panel (`7E 01 01` to port 3, which then CONNECTs). Only for leaving the piano (user

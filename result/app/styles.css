@@ -718,10 +718,46 @@ p.muted.row-note { margin: 0 12px 10px; font-size: .8em; }
 .score-pages g.sounding { fill: #0b7480; color: #0b7480; }
 .score-pages rect.score-mark { fill: rgba(16, 129, 142, .16); stroke: none !important; }
 .score-credit { margin: 6px 0 0; font-size: 12px; }
+/* no score yet: a short note instead of an empty white box */
+.score-empty { margin: 8px 0 4px; padding: 20px 16px; border: 1px dashed var(--line, rgba(128,128,128,.4)); border-radius: 8px; text-align: center; }
+.score-empty p { margin: 6px 0; }
+.score-empty-mark { font-size: 44px; line-height: 1; opacity: .5; }
+.score-transport > .pl-btn[data-act="score-tools"] { margin-left: 8px; }
+.score-transport > .pl-btn.on[data-act="score-tools"] { background: var(--accent); color: var(--accent-ink); }
+.score-pagenav { display: flex; align-items: center; margin-left: 8px; }
+.score-pagenav > button { min-width: 40px; font-size: 20px; }
+.score-pagenav > .score-val { min-width: 4.5em; text-align: center; }
+/* the practice tools: groups that wrap; one per line on a phone */
+.score-tools { display: flex; flex-wrap: wrap; align-items: center; margin: 0 -6px 6px; }
+.score-group { display: flex; flex-wrap: wrap; align-items: center; margin: 2px 6px; padding: 2px 0; }
+.score-group > * { margin: 2px 3px; }
+.score-label { color: var(--muted); font-size: 13px; margin-right: 4px; }
+.score-val { min-width: 3em; text-align: center; font-variant-numeric: tabular-nums; }
+.score-group button.on { background: var(--accent); color: var(--accent-ink); }
+.score-group input[type=range] { width: 140px; }
+.score-ab { font-size: 13px; }
+.score-hands { display: inline-flex; }
+@media (max-width: 599px) {
+  .score-tools { display: block; margin: 0 0 6px; }
+  .score-group { margin: 2px 0; }
+  .score-group input[type=range] { flex: 1; min-width: 120px; }
+  .score-transport { flex-wrap: wrap; }
+  .score-pagenav { order: 5; width: 100%; justify-content: center; margin: 4px 0 0; }
+}
+/* the A-B range: an amber band behind its bars, A / B over its ends; muted staves faint */
+.score-pages rect.score-loop { fill: rgba(224, 150, 20, .18); stroke: none !important; }
+.score-pages rect.score-loop.off { fill: rgba(128, 128, 128, .10); }
+.score-pages text.score-ab-label { fill: #b86e00; font-weight: 700; font-family: sans-serif; }
+.score-pages g.staff.muted { opacity: .35; }
+.score-pages g.measure { cursor: pointer; }
+.score-view { touch-action: pan-x pan-y; }
+/* paged layout: the spread's pages side by side */
+.score-pages.paged { display: flex; justify-content: center; align-items: flex-start; }
+.score-pages.paged > svg { margin: 0 8px; box-shadow: 0 0 0 1px rgba(0,0,0,.08); background: #fff; }
 @media (min-width: 900px) {
-  .score-view { height: calc(100vh - 260px); }
+  .score-view { height: calc(100vh - 300px); }
 }
 @media (min-width: 900px) and (min-height: 700px) and (pointer: coarse) {
   /* the tablet tier zooms the page 1.2x: the box is sized in the zoomed px */
-  .score-view { height: calc(100vh / 1.2 - 250px); }
+  .score-view { height: calc(100vh / 1.2 - 290px); }
 }

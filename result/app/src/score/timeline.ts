@@ -13,28 +13,119 @@ export const PEDAL_CC = [64, 66, 67] as const;
 /** The channel (0-based) the app's own notes use: channel 1, as the chord screen plays. */
 export const LIVE_CHANNEL = 0;
 
+/** Metronome clicks (as the stock shell: channel 10, the first beat of a bar A#0, the others A0 - the piano plays its
+ *  metronome sound for them, 261125-app record). */
+export const CLICK_CHANNEL = 9;
+export const CLICK_ACCENT = 0x22;
+export const CLICK_BEAT = 0x21;
+/** how long a click note is held before its note off */
+export const CLICK_MS = 40;
+
 /** Verovio's timemap entry (renderToTimemap with includeMeasures). */
 export interface TimemapEntry { tstamp: number; qstamp?: number; on?: string[]; off?: string[]; measureOn?: string; tempo?: number }
 
 export interface Marks {
-  /** measure starts, in time order */
-  measures: { t: number; id: string }[];
+  /** measure starts, in time order (q = quarter notes from the start) */
+  measures: { t: number; id: string; q: number }[];
   /** notes starting / ending, in time order */
   notes: { t: number; on: string[]; off: string[] }[];
   /** the last entry's time (the end of the last note) */
   end: number;
+  /** the last entry's quarter-note stamp */
+  qEnd: number;
+  /** quarter-note stamp -> ms pairs in time order (for beats) */
+  qt: { q: number; t: number }[];
+  /** the score's first tempo (bpm), 0 when unknown */
+  tempo: number;
 }
 
 export function timemapMarks(tm: TimemapEntry[]): Marks {
   const measures: Marks["measures"] = [];
   const notes: Marks["notes"] = [];
-  let end = 0;
+  const qt: Marks["qt"] = [];
+  let end = 0, qEnd = 0, tempo = 0;
   for (const e of [...tm].sort((a, b) => a.tstamp - b.tstamp)) {
-    if (e.measureOn) measures.push({ t: e.tstamp, id: e.measureOn });
+    const q = e.qstamp ?? 0;
+    if (e.measureOn) measures.push({ t: e.tstamp, id: e.measureOn, q });
     if (e.on?.length || e.off?.length) notes.push({ t: e.tstamp, on: e.on ?? [], off: e.off ?? [] });
+    if (e.qstamp !== undefined) qt.push({ q, t: e.tstamp });
+    if (!tempo && e.tempo) tempo = e.tempo;
     end = Math.max(end, e.tstamp);
+    qEnd = Math.max(qEnd, q);
   }
-  return { measures, notes, end };
+  return { measures, notes, end, qEnd, qt, tempo };
+}
+
+/** ms at quarter-note stamp `q` (straight lines between the timemap's entries). */
+export function qToMs(qt: Marks["qt"], q: number): number {
+  if (!qt.length) return 0;
+  let i = 0;
+  while (i + 1 < qt.length && qt[i + 1].q <= q) i++;
+  const a = qt[i], b = qt[i + 1];
+  if (!b || b.q === a.q) {
+    // past the last entry: on at the last stretch's speed (or 120 bpm)
+    const p = qt[i - 1];
+    const msPerQ = p && a.q > p.q ? (a.t - p.t) / (a.q - p.q) : 500;
+    return a.t + (q - a.q) * msPerQ;
+  }
+  return a.t + ((q - a.q) * (b.t - a.t)) / (b.q - a.q);
+}
+
+/** The time signature: the first <time> of a MusicXML score (4/4 when none). */
+export function meterOf(xml: string): { beats: number; beatType: number } {
+  const m = /<time\b[^>]*>[\s\S]*?<beats>\s*(\d+)[\s\S]*?<beat-type>\s*(\d+)/.exec(xml);
+  const beats = m ? Number(m[1]) : 4, beatType = m ? Number(m[2]) : 4;
+  return beats > 0 && beatType > 0 ? { beats, beatType } : { beats: 4, beatType: 4 };
+}
+
+export interface Click { t: number; accent: boolean }
+
+/** A beat's length in quarter notes: a dotted quarter in 6/8, 9/8, 12/8, else the beat type. */
+export function beatQ(m: { beats: number; beatType: number }): number {
+  return m.beatType === 8 && m.beats % 3 === 0 && m.beats > 3 ? 1.5 : 4 / m.beatType;
+}
+
+/**
+ * The metronome's beats through the score: the first beat of each bar accented. A short bar (a pickup) is counted
+ * back from its end, with no accent.
+ */
+export function clickTimes(marks: Marks, meter: { beats: number; beatType: number }): Click[] {
+  const bq = beatQ(meter);
+  const full = (meter.beats * 4) / meter.beatType;
+  const out: Click[] = [];
+  marks.measures.forEach((m, i) => {
+    const q1 = i + 1 < marks.measures.length ? marks.measures[i + 1].q : Math.max(marks.qEnd, m.q + full);
+    const len = q1 - m.q;
+    const n = Math.max(0, Math.round(len / bq));
+    if (len < full - 1e-6) {
+      for (let k = n; k >= 1; k--) out.push({ t: qToMs(marks.qt, q1 - k * bq), accent: false });
+    } else {
+      for (let k = 0; k < n; k++) out.push({ t: qToMs(marks.qt, m.q + k * bq), accent: k === 0 });
+    }
+  });
+  return out.map((c) => ({ t: Math.round(c.t * 10) / 10, accent: c.accent }));
+}
+
+/** Click notes for `clicks` at velocity `vel`: note on, and note off CLICK_MS later. */
+export function clickEvents(clicks: Click[], vel = 100): ScoreEvent[] {
+  const st = 0x90 | CLICK_CHANNEL, off = 0x80 | CLICK_CHANNEL;
+  const out: ScoreEvent[] = [];
+  for (const c of clicks) {
+    const k = c.accent ? CLICK_ACCENT : CLICK_BEAT;
+    out.push({ t: c.t, msg: Uint8Array.of(st, k, vel & 0x7f) }, { t: c.t + CLICK_MS, msg: Uint8Array.of(off, k, 0) });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+
+/** Merge two time-ordered event lists (at one instant, `a`'s first). */
+export function mergeEvents(a: ScoreEvent[], b: ScoreEvent[]): ScoreEvent[] {
+  const out: ScoreEvent[] = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (j >= b.length || (i < a.length && a[i].t <= b[j].t)) out.push(a[i++]);
+    else out.push(b[j++]);
+  }
+  return out;
 }
 
 /** Index of the last item with t <= ms (-1 when none). */
@@ -47,13 +138,34 @@ export function lastAt<T extends { t: number }>(list: T[], ms: number): number {
   return r;
 }
 
+export interface EventOptions {
+  channel?: number;
+  /** staves left out (0 = the top staff): Verovio writes one track per staff, track 1 first */
+  mute?: ReadonlySet<number>;
+}
+
+/** The staff (0 = top) a message of a Verovio MIDI file belongs to: its track less the tempo track (format 1). */
+function staffOf(format: number, e: { track: number; status: number }): number {
+  return format === 1 ? Math.max(0, e.track - 1) : e.status & 0x0f;
+}
+
+/** How many staves a score's MIDI file plays notes on (the highest staff with a note, plus one). */
+export function smfStaves(smf: Uint8Array): number {
+  const { format, events } = readSmf(smf);
+  let n = 0;
+  for (const e of events) if ((e.status & 0xf0) === 0x90 && e.d2 > 0) n = Math.max(n, staffOf(format, e) + 1);
+  return n;
+}
+
 /**
  * The piano messages of a MIDI file (Verovio's renderToMIDI) in ms. Every channel goes to `channel`; a key struck
  * again while another part still holds it is struck again (note off, note on) and sounds until the last part lets go.
- * At one instant: note offs, then pedals, then note ons.
+ * At one instant: note offs, then pedals, then note ons. Muted staves' notes are left out (their pedals stay).
  */
-export function smfToEvents(smf: Uint8Array, channel = LIVE_CHANNEL): ScoreEvent[] {
-  const { ppq, events } = readSmf(smf);
+export function smfToEvents(smf: Uint8Array, opts: number | EventOptions = {}): ScoreEvent[] {
+  const o: EventOptions = typeof opts === "number" ? { channel: opts } : opts;
+  const channel = o.channel ?? LIVE_CHANNEL;
+  const { format, ppq, events } = readSmf(smf);
   const tempos = events
     .filter((e) => e.status === 0xff && e.meta === 0x51 && e.data && e.data.length >= 3)
     .map((e) => ({ tick: e.tick, us: (e.data![0] << 16) | (e.data![1] << 8) | e.data![2] }))
@@ -74,6 +186,7 @@ export function smfToEvents(smf: Uint8Array, channel = LIVE_CHANNEL): ScoreEvent
   for (const e of events) {
     const st = e.status & 0xf0;
     if (e.status === 0xff || e.status >= 0xf0) continue;
+    if ((st === 0x80 || st === 0x90) && o.mute?.has(staffOf(format, e))) continue;
     if (st === 0x90 && e.d2 > 0) raw.push({ t: ms(e.tick), order: 2, seq: e.seq, kind: "on", d1: e.d1, d2: e.d2 });
     else if (st === 0x80 || st === 0x90) raw.push({ t: ms(e.tick), order: 0, seq: e.seq, kind: "off", d1: e.d1, d2: 0 });
     else if (st === 0xb0 && (PEDAL_CC as readonly number[]).includes(e.d1)) raw.push({ t: ms(e.tick), order: 1, seq: e.seq, kind: "cc", d1: e.d1, d2: e.d2 });
@@ -100,6 +213,9 @@ export function smfToEvents(smf: Uint8Array, channel = LIVE_CHANNEL): ScoreEvent
   return out;
 }
 
+/** A held key on another channel than the player's: (channel << 8) | key (a plain key = the player's channel). */
+export const heldKey = (ch: number, key: number, playerCh = LIVE_CHANNEL) => ((ch & 0x0f) === (playerCh & 0x0f) ? key : ((ch & 0x0f) << 8) | 0x80 | key);
+
 /**
  * What silences the piano after a stop, a pause or a jump: note off for each key the player still holds, the pedals
  * up, then All Notes Off (CC 123) and All Sound Off (CC 120) - nothing is left hanging.
@@ -107,7 +223,7 @@ export function smfToEvents(smf: Uint8Array, channel = LIVE_CHANNEL): ScoreEvent
 export function silence(held: Iterable<number>, channel = LIVE_CHANNEL): Uint8Array[] {
   const ch = channel & 0x0f;
   const out: Uint8Array[] = [];
-  for (const k of held) out.push(Uint8Array.of(0x80 | ch, k, 0));
+  for (const k of held) out.push(k > 0x7f ? Uint8Array.of(0x80 | ((k >> 8) & 0x0f), k & 0x7f, 0) : Uint8Array.of(0x80 | ch, k, 0));
   for (const cc of PEDAL_CC) out.push(Uint8Array.of(0xb0 | ch, cc, 0));
   out.push(Uint8Array.of(0xb0 | ch, 123, 0), Uint8Array.of(0xb0 | ch, 120, 0));
   return out;

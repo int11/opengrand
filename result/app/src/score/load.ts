@@ -12,6 +12,10 @@ export interface LayoutOptions {
   width: number;
   /** Verovio's scale in percent (a staff space is 0.9 px at 10) */
   scale: number;
+  /** pages of this height (CSS px) instead of one long page */
+  pageHeight?: number;
+  /** semitones up (down < 0), -12..12: applied when the score is loaded (the sound and the picture) */
+  transpose?: number;
 }
 export interface Rendered {
   /** one SVG per page */
@@ -23,7 +27,8 @@ export interface Rendered {
 export interface ScoreEngine {
   /** Load a MusicXML score and draw it; null when Verovio cannot read it. */
   load(xml: string, o: LayoutOptions): Rendered | null;
-  /** Draw the loaded score again for another width / scale (the element ids stay). */
+  /** Draw the loaded score again for another width / scale / page height (the element ids stay; `transpose` needs
+   *  load()). */
   layout(o: LayoutOptions): string[];
 }
 

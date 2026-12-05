@@ -14,6 +14,11 @@ export interface MidiLink {
   /** Open the same endpoint again without asking the user (after the app let it go). */
   reopen?(): Promise<MidiLink>;
   send(msg: Uint8Array): void;
+  /**
+   * Several complete messages of one instant in as few writes as the transport allows (BLE: one BLE-MIDI packet,
+   * a timestamp before each message). Absent = send() each.
+   */
+  sendMany?(msgs: Uint8Array[]): void;
   /** Register the receive handler (one per link). */
   onMessage(handler: (msg: Uint8Array) => void): void;
   onClose(handler: () => void): void;

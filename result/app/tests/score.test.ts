@@ -82,7 +82,9 @@ test("timemap → measures and notes in time order; lastAt finds the playing one
     { tstamp: 500, qstamp: 1, on: ["n2"], off: ["n1"] },
     { tstamp: 2000, qstamp: 6, off: ["n3"] },
   ]);
-  assert.deepEqual(m.measures, [{ t: 0, id: "m1" }, { t: 1000, id: "m2" }]);
+  assert.deepEqual(m.measures, [{ t: 0, id: "m1", q: 0 }, { t: 1000, id: "m2", q: 3 }]);
+  assert.equal(m.qEnd, 6);
+  assert.equal(m.tempo, 120);
   assert.deepEqual(m.notes.map((n) => n.t), [0, 500, 1000, 2000]);
   assert.equal(m.end, 2000);
   assert.equal(lastAt(m.measures, -1), -1);

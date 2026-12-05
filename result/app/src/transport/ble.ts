@@ -183,6 +183,11 @@ export class BleLink extends BaseLink {
     // old link's 7E 01 00 must not race the new link's 7E 01 01
     void this.writer.send(encodeBlePackets([msg], Math.floor(performance.now()), this.mtu));
   }
+  /** Messages of one instant (a chord): one write chain job, as few packets as the MTU allows (each message keeps its
+   *  own timestamp byte - encodeBlePackets). One write per message made a chord's last notes up to 67 ms late. */
+  sendMany(msgs: Uint8Array[]): void {
+    void this.writer.send(encodeBlePackets(msgs, Math.floor(performance.now()), this.mtu));
+  }
   get isOpen(): boolean {
     return this.open;
   }
