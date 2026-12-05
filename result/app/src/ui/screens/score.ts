@@ -288,10 +288,26 @@ export function scoreSection(ctx: AppContext): ScoreSection {
     const vr = view.getBoundingClientRect();
     return vr.height && view.clientHeight ? vr.height / view.clientHeight : 1; // rect px per CSS px (the tablet tier zooms)
   };
+  // Our own short animation plus a timer that lands on the target anyway: in the desktop app (Electron, 12-06 piano
+  // run) a window that is covered gets no animation frames, so `scrollTo({behavior: "smooth"})` never moved and the
+  // pedal page turn did nothing. The page must still turn when nobody is looking at it smoothly.
+  let scrollAnim = 0;
+  let scrollEnd: ReturnType<typeof setTimeout> | null = null;
   const scrollTo = (top: number) => {
-    const y = Math.max(0, top);
-    if (typeof view.scrollTo === "function") view.scrollTo({ top: y, behavior: "smooth" });
-    else view.scrollTop = y;
+    const y = Math.max(0, Math.min(top, view.scrollHeight - view.clientHeight));
+    if (scrollAnim) cancelAnimationFrame(scrollAnim);
+    scrollAnim = 0;
+    if (scrollEnd !== null) clearTimeout(scrollEnd);
+    scrollEnd = setTimeout(() => { scrollEnd = null; if (scrollAnim) cancelAnimationFrame(scrollAnim); scrollAnim = 0; view.scrollTop = y; }, 250);
+    const from = view.scrollTop, d = y - from;
+    if (typeof requestAnimationFrame !== "function" || Math.abs(d) < 2 || document.hidden) { view.scrollTop = y; return; }
+    const t0 = performance.now(), dur = 180;
+    const step = (now: number) => {
+      const p = Math.min(1, (now - t0) / dur);
+      view.scrollTop = from + d * (1 - (1 - p) * (1 - p));
+      scrollAnim = p < 1 ? requestAnimationFrame(step) : 0;
+    };
+    scrollAnim = requestAnimationFrame(step);
   };
   /** Top / bottom of `el` in the view's scroll coordinates (CSS px). */
   const span = (el: Element) => {
