@@ -185,7 +185,7 @@ test("metronome: clicks on channel 10 with the score (accent on the bar), count-
   k = sent.length;
   act("score-play");
   await tick(300);
-  assert.deepEqual(notes(k).filter((m) => m.startsWith("9")), ["99 22 64"], "one bar of clicks before the score (2 beats of 500 ms)");
+  assert.deepEqual(notes(k).filter((m) => m.startsWith("9")), ["99 4B 64"], "one bar of count-in clicks (claves, not the metronome sound) before the score (2 beats of 500 ms)");
   act("score-stop");
 });
 

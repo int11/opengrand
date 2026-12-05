@@ -20,6 +20,9 @@ export const CLICK_ACCENT = 0x22;
 export const CLICK_BEAT = 0x21;
 /** how long a click note is held before its note off */
 export const CLICK_MS = 40;
+/** Count-in click (GM claves on the click channel): a different sound from the metronome clicks, so the bar before
+ *  the music is heard apart from the clicks inside it (user pick 12-06 on the CA79 from seven candidates). */
+export const COUNTIN_KEY = 0x4b;
 
 /** Verovio's timemap entry (renderToTimemap with includeMeasures). */
 export interface TimemapEntry { tstamp: number; qstamp?: number; on?: string[]; off?: string[]; measureOn?: string; tempo?: number }
@@ -106,12 +109,13 @@ export function clickTimes(marks: Marks, meter: { beats: number; beatType: numbe
   return out.map((c) => ({ t: Math.round(c.t * 10) / 10, accent: c.accent }));
 }
 
-/** Click notes for `clicks` at velocity `vel`: note on, and note off CLICK_MS later. */
-export function clickEvents(clicks: Click[], vel = 100): ScoreEvent[] {
+/** Click notes for `clicks` at velocity `vel`: note on, and note off CLICK_MS later. `key` = one note for every click
+ *  (count-in) instead of the metronome's accent / beat pair. */
+export function clickEvents(clicks: Click[], vel = 100, key?: number): ScoreEvent[] {
   const st = 0x90 | CLICK_CHANNEL, off = 0x80 | CLICK_CHANNEL;
   const out: ScoreEvent[] = [];
   for (const c of clicks) {
-    const k = c.accent ? CLICK_ACCENT : CLICK_BEAT;
+    const k = key ?? (c.accent ? CLICK_ACCENT : CLICK_BEAT);
     out.push({ t: c.t, msg: Uint8Array.of(st, k, vel & 0x7f) }, { t: c.t + CLICK_MS, msg: Uint8Array.of(off, k, 0) });
   }
   return out.sort((a, b) => a.t - b.t);

@@ -21,7 +21,7 @@ import { ScoreFileError, readScoreFile, scoreTitle } from "../../score/mxl.ts";
 import { PAGE_TURN_MODES, PageTurner, type PageTurnMode } from "../../score/pageturn.ts";
 import { RATE_MAX, RATE_MIN, ScorePlayer, type CountIn, type PlayerState } from "../../score/player.ts";
 import {
-  type Marks, beatQ, clickEvents, clickTimes, lastAt, meterOf, mergeEvents, qToMs, smfStaves, smfToEvents, timemapMarks,
+  type Marks, COUNTIN_KEY, beatQ, clickEvents, clickTimes, lastAt, meterOf, mergeEvents, qToMs, smfStaves, smfToEvents, timemapMarks,
 } from "../../score/timeline.ts";
 import { readJson, writeJson } from "../../state/settings.ts";
 import type { AppContext } from "../context.ts";
@@ -198,7 +198,7 @@ export function scoreSection(ctx: AppContext): ScoreSection {
     if (!(beatMs > 0)) return null;
     const n = Math.max(1, Math.round((m.beats * 4) / m.beatType / bq));
     const clicks = Array.from({ length: n }, (_, k) => ({ t: k * beatMs, accent: k === 0 }));
-    return { ms: n * beatMs, events: clickEvents(clicks) };
+    return { ms: n * beatMs, events: clickEvents(clicks, 100, COUNTIN_KEY) };
   };
   const loopRange = (): { a: number; b: number } | null => {
     if (!repeat || !marks || prefs.a === null) return null;

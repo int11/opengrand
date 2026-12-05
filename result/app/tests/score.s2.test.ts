@@ -315,3 +315,11 @@ test("default scale fills a wide view: phone 34, 800 px 40, a landscape tablet u
   assert.equal(S.scaleFor(1100), 55);
   assert.equal(S.scaleFor(1650), 72);
 });
+
+test("count-in clicks use one sound apart from the metronome clicks", () => {
+  const evs = T.clickEvents([{ t: 0, accent: true }, { t: 500, accent: false }], 100, T.COUNTIN_KEY);
+  const keys = evs.filter((e) => (e.msg[0] & 0xf0) === 0x90).map((e) => e.msg[1]);
+  assert.deepEqual(keys, [T.COUNTIN_KEY, T.COUNTIN_KEY]);
+  assert.notEqual(T.COUNTIN_KEY, T.CLICK_ACCENT);
+  assert.notEqual(T.COUNTIN_KEY, T.CLICK_BEAT);
+});
