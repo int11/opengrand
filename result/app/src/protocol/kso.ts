@@ -66,7 +66,7 @@ interface Sig { tick: number; num: number; den: number }
 // ------------------------------------------------------------------------------------------------ SMF reader
 interface RawEvent { tick: number; track: number; status: number; d1: number; d2: number; meta?: number; data?: Uint8Array; seq: number }
 
-function readSmf(smf: Uint8Array): { format: number; ppq: number; events: RawEvent[] } {
+export function readSmf(smf: Uint8Array): { format: number; ppq: number; events: RawEvent[] } {
   const u32 = (p: number) => ((smf[p] << 24) | (smf[p + 1] << 16) | (smf[p + 2] << 8) | smf[p + 3]) >>> 0;
   const tag = (p: number) => String.fromCharCode(smf[p], smf[p + 1], smf[p + 2], smf[p + 3]);
   if (smf.length < 14 || tag(0) !== "MThd" || u32(4) < 6) throw new KsoError("smf", "not a Standard MIDI File");

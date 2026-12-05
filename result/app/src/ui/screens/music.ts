@@ -40,6 +40,9 @@ import type { ParamStore } from "../../state/store.ts";
 import { callNative, callPromise, kwm, kwmcoreAvailable, onShellCallback } from "../../transport/kwmcore.ts";
 import type { AppContext } from "../context.ts";
 import { h, section } from "../dom.ts";
+import { scoreAvailable } from "../../score/load.ts";
+import { ctxFor } from "./common.ts";
+import { scoreSection } from "./score.ts";
 import { MUSIC_MODE, playerBar, playingMark } from "./songctl.ts";
 
 export { MUSIC_MODE } from "./songctl.ts";
@@ -88,6 +91,13 @@ export function trackArray(hands: Hands, [r, l]: [number, number]): number[] {
   const off = hands === "right" ? r : hands === "left" ? l : -1;
   return Array.from({ length: 16 }, (_, i) => (i === off ? 0 : 1));
 }
+
+// The panel's bundle (scripts/bundlecore.ts) defines __NO_SCORE__: the score view and its code are left out of it.
+// (tested where it is used, so esbuild folds it there and drops the score code)
+declare const __NO_SCORE__: boolean | undefined;
+
+/** The mode bar's fourth view, 「악보」 (ui/screens/score.ts): not a piano MusicMode - nothing is sent for it. */
+export const SCORE_VIEW = -1;
 
 type Status = "idle" | "loading" | "playing" | "paused" | "magic" | "error" | "missing";
 
@@ -450,17 +460,31 @@ export function musicScreen(store: ParamStore, ctx?: AppContext): HTMLElement {
     [MUSIC_MODE.PianoMusic]: section(t("Piano Music"), volRow(), volNote(), ...listFor(MUSIC_MODE.PianoMusic)),
   };
 
-  // ---- the mode card: three buttons, each with its one line ----
+  // sheet music: this device plays a MusicXML score to the piano - everywhere but the panel (its WebView cannot run the
+  // engine, ui/screens/score.ts)
+  const score = typeof __NO_SCORE__ === "undefined" && scoreAvailable() && !ctx?.panel && !canPlay ? scoreSection(ctxFor(store, ctx)) : null;
+  if (score) sections[SCORE_VIEW] = score.el;
+  if (!score && live.view === SCORE_VIEW) live.view = MUSIC_MODE.Lesson;
+
+  // ---- the mode card: three buttons (four with the score), each with its one line ----
   const modeBar = h("div", { class: "segmented modes" });
   const modeLine = h("p", { class: "muted", id: "music-mode-line" });
   for (const [label, v] of MODES) modeBar.append(h("button", { "data-mode": v, onclick: () => { live.view = v; render(); } }, t(label)));
+  if (score) modeBar.append(h("button", { "data-mode": SCORE_VIEW, onclick: () => { live.view = SCORE_VIEW; render(); } }, t("Sheet music")));
   const where = canPlay ? null : h("p", { class: "muted", id: "builtin-where" }, t("These pieces are inside the piano's panel app, so they play only on the panel's screen."));
 
   function render() {
-    const [, , , line] = MODES.find(([, v]) => v === live.view)!;
+    const scoreOn = live.view === SCORE_VIEW;
+    const line = scoreOn ? "Open a MusicXML score: this device plays it on the piano and the score follows." : MODES.find(([, v]) => v === live.view)![3];
     modeBar.querySelectorAll("button").forEach((b) => b.classList.toggle("on", Number(b.getAttribute("data-mode")) === live.view));
     modeLine.textContent = t(line);
     for (const [m, sec] of Object.entries(sections)) sec.hidden = Number(m) !== live.view;
+    player.el.hidden = scoreOn;
+    if (where) where.hidden = scoreOn;
+    if (score) {
+      if (scoreOn) score.shown();
+      else score.hidden();
+    }
     handRow.hidden = !(canPlay && lists[MUSIC_MODE.Lesson].book().hands);
     balRow.hidden = handRow.hidden;
     speedRow.hidden = !canPlay;
@@ -476,7 +500,7 @@ export function musicScreen(store: ParamStore, ctx?: AppContext): HTMLElement {
     player.set({
       state: live.cur ? st : null,
       stateText: live.status === "loading" ? t("Loading…") : live.status === "error" ? t("The panel app could not open this piece.") : live.status === "missing" ? t("This piece is not in the panel app.") : live.status === "magic" ? t("Tap any keys") : undefined,
-      title: song ? song.title : t(MODES.find(([, v]) => v === live.view)![0]),
+      title: song ? song.title : t((MODES.find(([, v]) => v === live.view) ?? MODES[0])[0]),
       sub: song ? song.composer || t(live.cur!.book.title) : canPlay ? t("Pick a piece") : "",
       unit: "ms", pos: null, total: null, seekable: false,
       main: live.status === "playing" ? "pause" : live.status === "magic" ? "stop" : "play",

@@ -38,11 +38,25 @@ Included in this repository:
       TweetNaCl (Bernstein, van Gastel, Janssen, Lange, Schwabe, Smetsers) - public domain.
   GNU General Public License v3 text (LICENSE) - Free Software Foundation, Inc.
       (verbatim copying permitted, changing it is not allowed)
+  GNU Lesser General Public License v3 text (docs/licenses/LGPL-3.0.txt) - Free Software Foundation, Inc.
+      (verbatim copying permitted, changing it is not allowed)
+  Minuet in G major, BWV Anh. 114 (result/app/score-samples/minuet_g.musicxml) - the music is in the
+      public domain; this MusicXML encoding was written for OpenGrand and is dedicated to the public
+      domain (CC0 1.0).
 
 Fetched at build time - remote app and desktop shell (npm):
   TypeScript            Apache License 2.0 - Microsoft Corporation
   esbuild               MIT - Evan Wallace
   jsdom (tests)         MIT
+  Verovio               LGPL-3.0-only - Laurent Pugin, RISM Digital Center and contributors
+                        (https://www.verovio.org, https://github.com/rism-digital/verovio).
+                        Shipped in the built app, unmodified, as a separate file that the app
+                        loads at run time (dist/score-verovio-<hash>.js, the npm package's
+                        dist/verovio-module.mjs, with the WebAssembly engine inside it), so it can
+                        be replaced by another build of Verovio. The build puts the LGPL-3.0 text
+                        (score-engine.LICENSE.txt) and the package's package.json next to it; its
+                        source is at the repository above. The npm package carries no license file
+                        of its own - its package.json names LGPL-3.0-only.
   playwright-core       Apache License 2.0 - Microsoft Corporation
   @types/node, @types/jsdom   MIT
   Electron              MIT - GitHub Inc., OpenJS Foundation and Electron contributors

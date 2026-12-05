@@ -2,7 +2,7 @@
 // pointing at them, and the PWA pieces (manifest, icons, service worker).
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { THEME, emitPwa } from "./pwa.ts";
@@ -13,8 +13,34 @@ const DIST = process.env.CA79_DIST || "dist"; // tests build into a temporary fo
 mkdirSync(DIST, { recursive: true });
 // drop the previous build's hashed files (and the old unhashed names)
 for (const f of readdirSync(DIST)) {
-  if (/^(app|styles)(-[\w]+)?\.(js|css)(\.map)?$/.test(f)) rmSync(join(DIST, f));
+  if (/^(app|styles|score-engine|score-verovio)(-[\w]+)?\.(js|mjs|css)(\.map)?$/.test(f)) rmSync(join(DIST, f));
 }
+
+// The score engine is its own file, loaded by the app only when a score is opened (src/score/load.ts); the app names
+// it through __SCORE_ENGINE__. Verovio's module (LGPL-3.0, the WebAssembly embedded as a string) is copied as it ships
+// and imported by the engine file (re-encoding it through esbuild adds 0.9 MB of escapes). Neither is precached: the
+// service worker keeps them once fetched. Verovio's license text and package.json go next to them.
+const VEROVIO = "node_modules/verovio/dist/verovio-module.mjs";
+const vrvBytes = readFileSync(VEROVIO);
+const vrvJs = `score-verovio-${createHash("sha256").update(vrvBytes).digest("hex").slice(0, 8).toUpperCase()}.js`; // .js: module scripts need a JavaScript MIME type and the Android asset loader does not know .mjs
+writeFileSync(join(DIST, vrvJs), vrvBytes);
+const eng = await build({
+  entryPoints: ["src/score/engine.ts"],
+  bundle: true,
+  format: "esm",
+  target: ["es2020", "chrome89"],
+  minify: true,
+  outdir: DIST,
+  entryNames: "score-engine-[hash]",
+  metafile: true,
+  logLevel: "warning",
+  plugins: [{ name: "verovio-module", setup: (b) => b.onResolve({ filter: /^verovio\/wasm$/ }, () => ({ path: `./${vrvJs}`, external: true })) }],
+});
+const engineJs = basename(Object.keys(eng.metafile.outputs).find((f) => f.endsWith(".js")));
+copyFileSync("node_modules/verovio/package.json", join(DIST, "score-engine.verovio-package.json"));
+copyFileSync("../../docs/licenses/LGPL-3.0.txt", join(DIST, "score-engine.LICENSE.txt"));
+mkdirSync(join(DIST, "score-samples"), { recursive: true });
+for (const f of readdirSync("score-samples")) copyFileSync(join("score-samples", f), join(DIST, "score-samples", f));
 
 const res = await build({
   entryPoints: ["src/main.ts"],
@@ -27,7 +53,7 @@ const res = await build({
   entryNames: "app-[hash]",
   metafile: true,
   logLevel: "info",
-  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), __SCORE_ENGINE__: JSON.stringify(`./${engineJs}`) },
 });
 const appJs = basename(Object.keys(res.metafile.outputs).find((f) => f.endsWith(".js")));
 
@@ -43,4 +69,4 @@ for (const [from, to] of [['href="styles.css"', `href="${cssName}"`], ['src="app
 writeFileSync(join(DIST, "index.html"), html);
 
 const pwa = emitPwa(DIST, { version: pkg.version, assets: ["index.html", appJs, cssName] });
-console.log(`dist: index.html ${appJs} ${cssName} ${pwa.join(" ")}`);
+console.log(`dist: index.html ${appJs} ${cssName} ${engineJs} ${pwa.join(" ")}`);

@@ -81,7 +81,8 @@ export async function buildApp(version: string, ui: UiConfig | null = null): Pro
     write: false,
     outdir: "out",
     entryNames: "app-[hash]",
-    define: { __APP_VERSION__: JSON.stringify(version) },
+    // no sheet music on the panel (src/ui/screens/score.ts): its code stays out of this bundle
+    define: { __APP_VERSION__: JSON.stringify(version), __NO_SCORE__: "true" },
     logLevel: "warning",
   });
   const js = res.outputFiles.find((f) => f.path.endsWith(".js"));

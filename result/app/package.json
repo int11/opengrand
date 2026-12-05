@@ -24,6 +24,7 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "@types/node": "^24.19.2"
+    "@types/node": "^24.19.2",
+    "verovio": "6.4.1"
   }
 }

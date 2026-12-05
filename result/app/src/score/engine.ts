@@ -1,0 +1,50 @@
+// Verovio behind the ScoreEngine interface (load.ts). Built as its own file (scripts/build.mjs) and loaded at run time,
+// so the WebAssembly engine (~7 MB, the module embeds it) is fetched only when a score is opened.
+import createVerovioModule from "verovio/wasm";
+import { VerovioToolkit } from "verovio/esm";
+import type { LayoutOptions, Rendered, ScoreEngine } from "./load.ts";
+import type { TimemapEntry } from "./timeline.ts";
+
+/** Verovio's page width in its units for `o` (CSS px = units x scale / 100). */
+function options(o: LayoutOptions) {
+  const scale = Math.max(10, Math.min(120, Math.round(o.scale)));
+  const pageWidth = Math.max(500, Math.min(60000, Math.round((o.width * 100) / scale)));
+  return {
+    scale,
+    pageWidth,
+    pageHeight: 60000, // one long page for most pieces: the view scrolls
+    adjustPageHeight: true,
+    breaks: "auto" as const,
+    pageMarginLeft: 40,
+    pageMarginRight: 40,
+    pageMarginTop: 40,
+    pageMarginBottom: 40,
+    footer: "none" as const,
+  };
+}
+
+function base64Bytes(s: string): Uint8Array {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+export async function createEngine(): Promise<ScoreEngine> {
+  const tk = new VerovioToolkit(await createVerovioModule());
+  const pages = () => Array.from({ length: tk.getPageCount() }, (_, i) => tk.renderToSVG(i + 1));
+  return {
+    load(xml: string, o: LayoutOptions): Rendered | null {
+      tk.setOptions(options(o));
+      if (!tk.loadData(xml) || tk.getPageCount() < 1) return null;
+      const timemap = tk.renderToTimemap({ includeMeasures: true, includeRests: false }) as TimemapEntry[];
+      if (!timemap.some((e) => e.measureOn)) return null; // read, but no measure in it (not a score Verovio understood)
+      return { pages: pages(), timemap, midi: base64Bytes(tk.renderToMIDI()) };
+    },
+    layout(o: LayoutOptions): string[] {
+      tk.setOptions(options(o));
+      tk.redoLayout();
+      return pages();
+    },
+  };
+}
