@@ -3,7 +3,7 @@
 import createVerovioModule from "verovio/wasm";
 import { VerovioToolkit } from "verovio/esm";
 import type { LayoutOptions, Rendered, ScoreEngine } from "./load.ts";
-import type { TimemapEntry } from "./timeline.ts";
+import type { ExpansionMap, TimemapEntry } from "./timeline.ts";
 
 /** Verovio's page width in its units for `o` (CSS px = units x scale / 100). */
 function options(o: LayoutOptions) {
@@ -43,7 +43,13 @@ export async function createEngine(): Promise<ScoreEngine> {
       if (!tk.loadData(xml) || tk.getPageCount() < 1) return null;
       const timemap = tk.renderToTimemap({ includeMeasures: true, includeRests: false }) as TimemapEntry[];
       if (!timemap.some((e) => e.measureOn)) return null; // read, but no measure in it (not a score Verovio understood)
-      return { pages: pages(), timemap, midi: base64Bytes(tk.renderToMIDI()) };
+      // repeats are played expanded: the timemap and the MIDI have every pass, the SVG the measures once
+      let expansion: ExpansionMap = {};
+      try {
+        const e = tk.renderToExpansionMap() as unknown;
+        if (e && typeof e === "object" && !Array.isArray(e)) expansion = e as ExpansionMap;
+      } catch { /* no expansion: the rend suffix is cut off instead (drawnId) */ }
+      return { pages: pages(), timemap, expansion, midi: base64Bytes(tk.renderToMIDI()) };
     },
     layout(o: LayoutOptions): string[] {
       tk.setOptions(options(o));

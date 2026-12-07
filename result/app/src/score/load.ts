@@ -2,7 +2,7 @@
 // scripts/build.mjs builds src/score/engine.ts as score-engine-<hash>.js next to the app and names it in
 // __SCORE_ENGINE__. The app bundle itself stays small; builds without that name (the panel's bundle,
 // scripts/bundlecore.ts) have no score viewer.
-import type { TimemapEntry } from "./timeline.ts";
+import type { ExpansionMap, TimemapEntry } from "./timeline.ts";
 
 declare const __SCORE_ENGINE__: string | undefined;
 const ENGINE_URL: string = typeof __SCORE_ENGINE__ === "string" ? __SCORE_ENGINE__ : "";
@@ -21,6 +21,8 @@ export interface Rendered {
   /** one SVG per page */
   pages: string[];
   timemap: TimemapEntry[];
+  /** repeated elements -> their ids in the playing order, the drawn one first (empty without repeats) */
+  expansion?: ExpansionMap;
   /** Verovio's MIDI file of the score */
   midi: Uint8Array;
 }

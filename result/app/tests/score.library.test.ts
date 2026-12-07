@@ -192,7 +192,7 @@ test("CC BY-SA files: full credit in index.json, SOURCES.md, NOTICE and the file
   assert.equal(L.licenseLabel("CC-BY-4.0"), "CC BY 4.0");
 });
 
-test("every library file renders in the real engine: measures drawn, a MIDI note per drawn note", async () => {
+test("every library file renders in the real engine: measures and notes drawn (repeats mapped to the drawn bars), a MIDI note per played note", async () => {
   const { createEngine } = await import("../src/score/engine.ts");
   const { readScoreFile } = await import("../src/score/mxl.ts");
   const { smfToEvents, timemapMarks } = await import("../src/score/timeline.ts");
@@ -201,13 +201,14 @@ test("every library file renders in the real engine: measures drawn, a MIDI note
     const xml = await readScoreFile(new Uint8Array(readFileSync(join(APP, p.file))));
     const r = eng.load(xml, { width: 800, scale: 40 });
     assert.ok(r, `${p.id}: loaded`);
-    const marks = timemapMarks(r.timemap);
+    const marks = timemapMarks(r.timemap, r.expansion);
     assert.ok(marks.measures.length > 0, `${p.id}: has measures`);
-    const svg = r.pages.join("");
-    for (const m of marks.measures) assert.ok(svg.includes(`id="${m.id}"`), `${p.id}: measure ${m.id} drawn`);
-    const noteIds = new Set(marks.notes.flatMap((n) => n.on));
+    const drawn = new Set(Array.from(r.pages.join("").matchAll(/ id="([^"]+)"/g), (m) => m[1]));
+    for (const m of marks.measures) assert.ok(drawn.has(m.id), `${p.id}: measure ${m.id} drawn`);
+    const played = marks.notes.flatMap((n) => n.on); // a repeated note once per pass
+    for (const id of played) assert.ok(drawn.has(id), `${p.id}: note ${id} drawn`);
     const ons = smfToEvents(r.midi).filter((e) => (e.msg[0] & 0xf0) === 0x90);
     assert.ok(ons.length > 0, `${p.id}: sounds`);
-    assert.ok(ons.length <= noteIds.size, `${p.id}: ${ons.length} note ons for ${noteIds.size} drawn notes`);
+    assert.ok(ons.length <= played.length, `${p.id}: ${ons.length} note ons for ${played.length} played notes`);
   }
 });
