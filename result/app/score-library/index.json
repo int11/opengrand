@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "pieces": [
+    {
+      "id": "og-minuet-g",
+      "composer": "Petzold, Christian",
+      "title": "Minuet in G major, BWV Anh. 114",
+      "collection": "Notebook for Anna Magdalena Bach",
+      "number": "Anh. 114",
+      "difficulty": 1,
+      "file": "score-samples/minuet_g.musicxml",
+      "license": "CC0-1.0",
+      "source": "written for OpenGrand",
+      "attribution": ""
+    }
+  ]
+}
