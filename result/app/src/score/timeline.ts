@@ -27,10 +27,27 @@ export const COUNTIN_KEY = 0x4b;
 /** Verovio's timemap entry (renderToTimemap with includeMeasures). */
 export interface TimemapEntry { tstamp: number; qstamp?: number; on?: string[]; off?: string[]; measureOn?: string; tempo?: number }
 
+/** Verovio's expansion map (renderToExpansionMap): an element of a repeated passage -> every id it has in the
+ *  expanded score, the drawn one first. */
+export type ExpansionMap = Record<string, string[]>;
+
+/**
+ * The drawn element for a timemap id. Verovio plays repeats (repeat barlines, 1st / 2nd endings, D.C. / D.S. / Fine /
+ * Coda) by copying the repeated measures with new ids (`<id>-rend2`, `-rend3`, ...) that are not in the SVG: the
+ * expansion map names the drawn original; without one the suffix is cut off.
+ */
+export function drawnId(id: string, exp?: ExpansionMap): string {
+  return exp?.[id]?.[0] ?? id.replace(/-rend\d+$/, "");
+}
+
 export interface Marks {
-  /** measure starts, in time order (q = quarter notes from the start) */
-  measures: { t: number; id: string; q: number }[];
-  /** notes starting / ending, in time order */
+  /** measure starts, in time order = playing order (q = quarter notes from the start). `id` is the drawn measure (a
+   *  repeated measure appears once per pass with the same id); `bar` = its place among the drawn measures (0-based,
+   *  in the order they are first played - the score's order); `pass` = 1 the first time it is played, 2 the second... */
+  measures: { t: number; id: string; q: number; bar: number; pass: number }[];
+  /** how many drawn measures were played (the highest `bar` + 1) */
+  bars: number;
+  /** notes starting / ending, in time order (drawn note ids: a repeated note is the drawn one again) */
   notes: { t: number; on: string[]; off: string[] }[];
   /** the last entry's time (the end of the last note) */
   end: number;
@@ -42,21 +59,29 @@ export interface Marks {
   tempo: number;
 }
 
-export function timemapMarks(tm: TimemapEntry[]): Marks {
+export function timemapMarks(tm: TimemapEntry[], exp?: ExpansionMap): Marks {
   const measures: Marks["measures"] = [];
+  const barOf = new Map<string, number>(), passes = new Map<string, number>();
+  const d = (id: string) => drawnId(id, exp);
   const notes: Marks["notes"] = [];
   const qt: Marks["qt"] = [];
   let end = 0, qEnd = 0, tempo = 0;
   for (const e of [...tm].sort((a, b) => a.tstamp - b.tstamp)) {
     const q = e.qstamp ?? 0;
-    if (e.measureOn) measures.push({ t: e.tstamp, id: e.measureOn, q });
-    if (e.on?.length || e.off?.length) notes.push({ t: e.tstamp, on: e.on ?? [], off: e.off ?? [] });
+    if (e.measureOn) {
+      const id = d(e.measureOn);
+      if (!barOf.has(id)) barOf.set(id, barOf.size);
+      const pass = (passes.get(id) ?? 0) + 1;
+      passes.set(id, pass);
+      measures.push({ t: e.tstamp, id, q, bar: barOf.get(id)!, pass });
+    }
+    if (e.on?.length || e.off?.length) notes.push({ t: e.tstamp, on: (e.on ?? []).map(d), off: (e.off ?? []).map(d) });
     if (e.qstamp !== undefined) qt.push({ q, t: e.tstamp });
     if (!tempo && e.tempo) tempo = e.tempo;
     end = Math.max(end, e.tstamp);
     qEnd = Math.max(qEnd, q);
   }
-  return { measures, notes, end, qEnd, qt, tempo };
+  return { measures, bars: barOf.size, notes, end, qEnd, qt, tempo };
 }
 
 /** ms at quarter-note stamp `q` (straight lines between the timemap's entries). */

@@ -7,7 +7,9 @@
 //    messages of one instant in one write (session.sendRawMany); stop, pause, a tab switch and the app going to the
 //    background silence the piano;
 //  - picture: Verovio's timemap gives each measure's and note's time (score/timeline.ts): the playing measure gets a
-//    box behind it, sounding notes are coloured, and the view keeps the measure's system (or page) in sight.
+//    box behind it, sounding notes are coloured, and the view keeps the measure's system (or page) in sight. Repeats
+//    (repeat barlines, endings, D.C. / D.S.) play expanded and each pass marks the drawn bar (timeline.ts drawnId);
+//    the bar readout says which pass, and a tapped bar that is played twice starts at its first pass.
 // Practice tools (as Kawai's score app, records PiaBookPlayer analysis §2): tempo 0.5-2x, transpose ±12 (Verovio
 // re-engraves the score in the new key and its MIDI follows - one source for both), one hand / staff muted, tap a bar
 // to start there, A-B repeat over bars, metronome clicks (channel 10 click notes, as the stock shell) with an optional
@@ -267,6 +269,13 @@ export function scoreSection(ctx: AppContext): ScoreSection {
     drawTools();
   };
 
+  /** The drawn bar number of playing-order measure `i`, and which pass when it is played again (a repeat). */
+  const barLabel = (i: number) => {
+    const m = marks?.measures[i];
+    if (!m) return t("Bar {n}", { n: i + 1 });
+    return m.pass > 1 ? t("Bar {n} · pass {p}", { n: m.bar + 1, p: m.pass }) : t("Bar {n}", { n: m.bar + 1 });
+  };
+
   // ---- the picture ----
   const byId = (id: string) => pages.querySelector(`[id="${id}"]`);
   const clearMarks = () => {
@@ -307,11 +316,15 @@ export function scoreSection(ctx: AppContext): ScoreSection {
     pages.querySelectorAll("g.in-loop").forEach((g) => g.classList.remove("in-loop"));
     if (!marks || prefs.a === null) return;
     const a = prefs.a, b = prefs.b ?? a;
+    const bands = new Map<string, SVGRectElement | null>(); // a range over a repeat plays some bars twice: one band each
     for (let i = a; i <= b && i < marks.measures.length; i++) {
       const g = byId(marks.measures[i].id) as SVGGraphicsElement | null;
       if (!g) continue;
-      g.classList.add("in-loop");
-      const r = boxBehind(g, repeat ? "score-loop" : "score-loop off", 80); // bar to bar: no overlap
+      if (!bands.has(g.id)) {
+        g.classList.add("in-loop");
+        bands.set(g.id, boxBehind(g, repeat ? "score-loop" : "score-loop off", 80)); // bar to bar: no overlap
+      }
+      const r = bands.get(g.id)!;
       for (const [which, at] of [["A", a], ["B", b]] as const) {
         if (i !== at || !r) continue;
         if (which === "B" && prefs.b === null) continue;
@@ -428,7 +441,7 @@ export function scoreSection(ctx: AppContext): ScoreSection {
       pages.querySelectorAll(".score-mark").forEach((r) => r.remove());
       pages.querySelectorAll("g.playing").forEach((g) => g.classList.remove("playing"));
       curMeasure = m;
-      barOut.textContent = m >= 0 ? t("Bar {n}", { n: m + 1 }) : "";
+      barOut.textContent = m >= 0 ? barLabel(m) : "";
       const g = m >= 0 ? byId(marks.measures[m].id) : null;
       if (g) {
         markMeasure(g as SVGGraphicsElement);
@@ -480,10 +493,11 @@ export function scoreSection(ctx: AppContext): ScoreSection {
 
   const show = (r: Rendered) => {
     drawPages(r.pages);
-    marks = timemapMarks(r.timemap);
+    marks = timemapMarks(r.timemap, r.expansion);
     midi = r.midi;
     staves = smfStaves(r.midi);
     measureIdx = new Map();
+    // a repeated measure is in marks.measures once per pass: a tap on it means its first pass
     marks.measures.forEach((m, i) => { if (!measureIdx.has(m.id)) measureIdx.set(m.id, i); });
     prefs.mute = prefs.mute.filter((s) => s < staves);
     if (prefs.a !== null && prefs.a >= marks.measures.length) { prefs.a = null; prefs.b = null; }
@@ -727,8 +741,8 @@ export function scoreSection(ctx: AppContext): ScoreSection {
     abOut.textContent = prefs.a === null
       ? (repeat ? t("Tap the first bar") : "")
       : prefs.b === null
-        ? `A ${t("Bar {n}", { n: prefs.a + 1 })}${repeat ? ` · ${t("tap the last bar")}` : ""}`
-        : `A ${t("Bar {n}", { n: prefs.a + 1 })} – B ${t("Bar {n}", { n: prefs.b + 1 })}`;
+        ? `A ${barLabel(prefs.a)}${repeat ? ` · ${t("tap the last bar")}` : ""}`
+        : `A ${barLabel(prefs.a)} – B ${barLabel(prefs.b)}`;
     press(metroBtn, view$.metronome);
     press(countBtn, view$.countIn);
     zoomOut.textContent = `${Math.round(view$.zoom * 100)}%`;
