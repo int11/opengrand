@@ -55,4 +55,37 @@ export function installTestHelpers(): void {
     },
   };
   w.__H = H;
+  if (typeof __NO_SCORE__ === "undefined") installRecHook(H);
+}
+
+// S4 recording for device tests (`__H.rec`): start(bpm, beats, countInBars) records the piano's MIDI out from ctx.midi,
+// stop() returns { smf: number[], xml, report }. Loaded only when called; not in the panel's bundle (__NO_SCORE__).
+declare const __NO_SCORE__: boolean | undefined;
+function installRecHook(H: object): void {
+  const w = globalThis as unknown as { __ca79?: { ctx: { midi: EventTarget } } };
+  let live: { stop: () => unknown } | null = null;
+  const rec = {
+    start: async (bpm?: number, beats = 4, countInBars = 0) => {
+      const { PerformanceCapture, listenMidi, toSmf } = await import("./score/capture.ts");
+      const { toMusicXml } = await import("./score/musicxml.ts");
+      const cap = new PerformanceCapture();
+      cap.start(bpm ? { meter: { bpm, beats, beatType: 4 }, countInBars } : {});
+      const off = listenMidi(w.__ca79!.ctx.midi, cap);
+      live = {
+        stop: () => {
+          off();
+          const r = cap.stop();
+          const { xml, transcription } = toMusicXml(r);
+          return { smf: Array.from(toSmf(r, { key: transcription.key })), xml, report: transcription.report, notes: r.notes.length, pedals: r.pedals.length };
+        },
+      };
+      return true;
+    },
+    stop: () => {
+      const r = live?.stop() ?? null;
+      live = null;
+      return r;
+    },
+  };
+  (H as { rec?: unknown }).rec = rec;
 }
