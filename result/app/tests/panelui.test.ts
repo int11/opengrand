@@ -933,6 +933,8 @@ test("BLE transfer estimate for the real app bundle (MTU 23, paced writer)", asy
   // -> 242 500 (2026-12-07, score view library browser + record → score: their en/ja/ko lines and styles reach the
   // panel bundle through the shared string table and styles.css (the score code itself does not): main was 239 936 B,
   // this 241 390 B)
-  assert.ok(file.length < 242_500, `package ${file.length} B`);
+  // -> 244 000 (2026-12-08, recorder song → score and Android file save: their en/ja/ko lines and the recorder row
+  // action reach the panel bundle through the shared string table: 242 655 B)
+  assert.ok(file.length < 244_000, `package ${file.length} B`);
   console.log(`# real bundle: package ${file.length} B, ${e.frames} frames, ${e.blePackets} BLE packets; window ≈ ${e.windowedS.toFixed(0)} s, stop-and-wait ≈ ${e.stopAndWaitS.toFixed(0)} s`);
 });
