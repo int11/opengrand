@@ -12,6 +12,7 @@ import { t } from "../i18n.ts";
 import { PerformanceCapture, barMs, quarterMs, toSmf, type Meter, type Recording } from "../score/capture.ts";
 import { keyName, type Key } from "../score/key.ts";
 import { toMusicXml } from "../score/musicxml.ts";
+import type { TranscribeOptions } from "../score/transcribe.ts";
 import { RecClicker, isClick } from "../score/recclick.ts";
 import { readJson, writeJson } from "../state/settings.ts";
 import { confirmTap } from "./confirm2.ts";
@@ -23,8 +24,32 @@ import { fileName, saveBytes, saveMessage } from "./savefile.ts";
 export const SCORE_REC_STRINGS = [
   "Connect to the piano to record.", "Nothing was recorded.", "Count-in…", "Recording · {time} · {n} notes", "Recording {date}",
   "{n} notes · ♩={bpm} · {meter} · {key}", "Saved {name}.", "This device cannot save files here.", "Discard this recording?",
-  "Stop the score first.", "Recorded score", "{tonic} major", "{tonic} minor", "Play on the piano. Stop writes it down as a score.",
+  "Stop the score first.", "Recorded score", "Transcribed score", "{tonic} major", "{tonic} minor", "Play on the piano. Stop writes it down as a score.",
 ];
+
+/** A finished recording or song file to write down and show with the result line (save MusicXML / MIDI, discard). */
+export interface ScoreSource {
+  rec: Recording;
+  /** transcriber options beyond the defaults (grid auto, pedal marks) */
+  opts: TranscribeOptions;
+  title: string;
+  /** what 「MIDI 저장」 saves; default the recording as SMF (capture.ts toSmf) */
+  smf?: Uint8Array;
+  /** the result line's heading; default 「녹음한 악보」 */
+  label?: string;
+}
+
+// A song written down elsewhere (the Recorder tab's 「악보로 보기」, ui/recscore.ts) waits here until the score view
+// shows (ui/screens/score.ts takes it).
+let queued: ScoreSource | null = null;
+export function queueScoreSource(s: ScoreSource): void {
+  queued = s;
+}
+export function takeScoreSource(): ScoreSource | null {
+  const s = queued;
+  queued = null;
+  return s;
+}
 
 export const METERS: readonly [number, number][] = [[2, 4], [3, 4], [4, 4], [5, 4], [3, 8], [6, 8], [9, 8], [12, 8], [2, 2]];
 export const BPM_MIN = 30;
@@ -61,6 +86,8 @@ export interface ScoreRecorder {
   /** the last recording's line with its save / discard actions */
   result: HTMLElement;
   readonly recording: boolean;
+  /** write down a recording / song file and show it with the result line */
+  present(src: ScoreSource): Promise<void>;
   /** enable / disable after a playback state change */
   sync(): void;
   /** close the setup (another panel opened) */
@@ -147,8 +174,9 @@ export function scoreRecorder(deps: ScoreRecorderDeps): ScoreRecorder {
   const discard = h("button", { type: "button", "data-act": "score-rec-discard", onclick: (e: Event) => {
     confirmTap(e.currentTarget, t("Discard this recording?"), () => void drop());
   } }, t("Discard"));
+  const resultLabel = h("b", {}, t("Recorded score"));
   const result = h("div", { class: "score-rec-result", id: "score-rec-result", hidden: true },
-    h("div", { class: "score-rec-info" }, h("b", {}, t("Recorded score")), " ", resultText, " ", resultMsg),
+    h("div", { class: "score-rec-info" }, resultLabel, " ", resultText, " ", resultMsg),
     h("div", { class: "score-rec-acts" }, saveXml, saveMid, discard));
 
   const button = h("button", { type: "button", "data-act": "score-record", onclick: () => {
@@ -231,14 +259,20 @@ export function scoreRecorder(deps: ScoreRecorderDeps): ScoreRecorder {
       live.textContent = t("Nothing was recorded.");
       return;
     }
-    const title = t("Recording {date}", { date: stamp(new Date()) });
-    const { xml, transcription: tr } = toMusicXml(r, { title, grid: "auto", pedal: true, follow: true, meter: m, origin: originFor(r, m, prefs.metronome) });
-    const smf = toSmf(r, { key: tr.key });
+    live.textContent = "";
+    await present({ rec: r, title: t("Recording {date}", { date: stamp(new Date()) }), opts: { follow: true, meter: m, origin: originFor(r, m, prefs.metronome) } });
+  }
+
+  async function present(src: ScoreSource) {
+    const { rec: r, title } = src;
+    const { xml, transcription: tr } = toMusicXml(r, { title, grid: "auto", pedal: true, ...src.opts });
+    const smf = src.smf ?? toSmf(r, { key: tr.key });
     last = { xml, smf, title };
+    const m = tr.meter;
+    resultLabel.textContent = src.label ?? t("Recorded score");
     resultText.textContent = t("{n} notes · ♩={bpm} · {meter} · {key}", { n: r.notes.length, bpm: Math.round(m.bpm), meter: `${m.beats}/${m.beatType}`, key: keyText(tr.key) });
     resultMsg.textContent = "";
     result.hidden = false;
-    live.textContent = "";
     panel.hidden = true;
     draw();
     await deps.show(xml, title);
@@ -257,6 +291,7 @@ export function scoreRecorder(deps: ScoreRecorderDeps): ScoreRecorder {
     panel,
     result,
     get recording() { return !!cap; },
+    present,
     sync: () => draw(),
     close() {
       if (!cap) panel.hidden = true;

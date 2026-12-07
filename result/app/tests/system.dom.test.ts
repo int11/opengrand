@@ -18,6 +18,7 @@ const { OTA_LOADER_STRINGS } = await import("../src/ui/otaloader.ts");
 const { SELF_UPDATE_STRINGS } = await import("../src/ui/selfupdatebox.ts");
 const { SCORE_LIB_STRINGS } = await import("../src/ui/scorelib.ts");
 const { SCORE_REC_STRINGS } = await import("../src/ui/scorerec.ts");
+const { REC_SCORE_STRINGS } = await import("../src/ui/recscore.ts");
 
 beforeEach(() => {
   localStorage.clear();
@@ -173,6 +174,7 @@ const DYNAMIC = [
   // score view: the library browser and record → score (ui/scorelib.ts, ui/scorerec.ts)
   ...SCORE_LIB_STRINGS,
   ...SCORE_REC_STRINGS,
+  ...REC_SCORE_STRINGS,
   "Writes a signed cave payload into the free NOR slot; the piano starts it at the next power-on and falls back to the previous one if it fails. Hold A0, A#0 and B0 while switching on to start the built-in cave.", "Key {id} imported.", "No key imported.", "empty", "confirmed", "unconfirmed", "rejected", "failed check", "That is not a 32-byte key.", "{n} bytes, features {f0}/{f1}, key {id}.", "Not a OpenGrand payload file (.c79).", "Import the key first.", "Pick a payload file first.", "Uploading… {a}/{b} bytes", "Writing to the slot… ({s})", "Written to {slot}. Turn the piano off and on to start it.", "The built-in cave is running: nothing to roll back.", "Slot rejected. Turn the piano off and on to go back.",
   "Not connected", "Connecting to {name}…", "Disconnected", "Connection failed: {e}", "{model}{version} · {link}",
   "Paused while the app is in the background", "Syncing with {name}…", "Connecting…", "Connected", "Waking the piano…", "Another device (the panel or another app) took control", "The piano's panel took control as it started up — this firmware lets one device control the piano at a time.", "Use this app", "The connection to {name} was lost.", "Reconnect", "Try again", "Disconnect", "Connect another device…", "in use", "Now: {state}", "Standby · Bluetooth audio listening (sound wakes the piano)", "Standby · Bluetooth audio off", "Bluetooth audio playing · keeps the piano on", "Bluetooth audio playing", "Bluetooth audio connected · keeps the piano on", "Bluetooth audio connected", "Bluetooth audio: no device", "To switch the audio source (phone ↔ TV): disconnect Bluetooth on the device playing now, then connect the other one to the piano.",

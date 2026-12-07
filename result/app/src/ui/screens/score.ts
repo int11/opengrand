@@ -31,7 +31,8 @@ import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
 import { onDispose } from "../scope.ts";
 import { scoreLibrary } from "../scorelib.ts";
-import { scoreRecorder } from "../scorerec.ts";
+import { scoreRecorder, takeScoreSource } from "../scorerec.ts";
+import { songFileScore } from "../recscore.ts";
 import { icon, iconButton } from "./songctl.ts";
 
 /** The bundled sample (scripts/build.mjs copies score-samples/ next to the app). */
@@ -797,11 +798,16 @@ export function scoreSection(ctx: AppContext): ScoreSection {
     spread = 0;
     await render();
   };
-  const fileIn = h("input", { type: "file", accept: ".musicxml,.xml,.mxl", id: "score-file", hidden: true }) as HTMLInputElement;
+  const fileIn = h("input", { type: "file", accept: ".musicxml,.xml,.mxl,.mid,.midi,.kso", id: "score-file", hidden: true }) as HTMLInputElement;
   fileIn.addEventListener("change", async () => {
     const f = fileIn.files?.[0];
     fileIn.value = "";
     if (!f) return;
+    // a MIDI file (or a piano song's KSO) is written down as a score (ui/recscore.ts)
+    if (/\.(mid|midi|kso)$/i.test(f.name)) {
+      const src = songFileScore(f.name, new Uint8Array(await f.arrayBuffer()));
+      return typeof src === "string" ? void say(src) : rec.present(src);
+    }
     try {
       const xml = await readScoreFile(new Uint8Array(await f.arrayBuffer()));
       await openXml(xml, f.name.replace(/\.(musicxml|xml|mxl)$/i, ""));
@@ -822,7 +828,7 @@ export function scoreSection(ctx: AppContext): ScoreSection {
   const empty = h("div", { class: "score-empty", id: "score-empty" },
     h("div", { class: "score-empty-mark", "aria-hidden": "true" }, "𝄞"),
     h("p", {}, t("Open a MusicXML file or the sample.")),
-    h("p", { class: "muted" }, "MusicXML: .musicxml · .xml · .mxl"));
+    h("p", { class: "muted" }, "MusicXML: .musicxml · .xml · .mxl · MIDI: .mid"));
   const transport = h("div", { class: "score-transport" }, playBtn, stopBtn,
     h("div", { class: "score-info" }, title, h("div", { class: "score-pos" }, barOut, timeOut)), pageNav, toolsBtn);
 
@@ -875,6 +881,11 @@ export function scoreSection(ctx: AppContext): ScoreSection {
       toolsOpen = wide();
       press(toolsBtn, toolsOpen);
       if (open.xml && engine) tools.hidden = !toolsOpen;
+    }
+    const src = takeScoreSource(); // a piano song sent here to be shown as a score (ui/recscore.ts)
+    if (src) {
+      rendered = true;
+      return void rec.present(src);
     }
     if (rendered && engine) return relayout();
     rendered = true;

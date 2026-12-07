@@ -1,0 +1,110 @@
+// A piano song (the recorder's ten songs) or a MIDI file shown as a score: 「악보로 보기」 on a song row of the Recorder
+// tab (ui/recsongs.ts → ui/recorder.ts) and 「파일 열기」 of a .mid / .midi / .kso in the score view (ui/screens/score.ts).
+//  - a piano song is fetched as the piano's own "save as SMF" (24 0A <song> 02) into a temporary file on the USB memory,
+//    read (24 04) and deleted (24 06) - the app has no other way to the song's events, so a USB memory must be in;
+//  - the song becomes the transcriber's record on its own grid (score/songrec.ts) and is written down
+//    (ui/scorerec.ts present: the result line with save MusicXML / save MIDI / discard). 「MIDI 저장」 saves the song's SMF.
+import { t, tl } from "../i18n.ts";
+import { findParam } from "../protocol/codecs.ts";
+import { FILE_TYPE, FileAccessError, resultText } from "../protocol/fileaccess.ts";
+import { KsoError } from "../protocol/kso.ts";
+import { songFileToScore, type SongScore } from "../score/songrec.ts";
+import { freeName } from "./audiorec.ts";
+import type { AppContext } from "./context.ts";
+import type { FileLock } from "./files.ts";
+import { KSO_TEXT } from "./midikso.ts";
+import { queueScoreSource, type ScoreSource } from "./scorerec.ts";
+import { usbListState } from "./usblist.ts";
+
+/** Strings shown only in states a screen test may not reach (for the translation check). */
+export const REC_SCORE_STRINGS = ["View as score", "Recorder song {n}", "Transcribed score", "Put a USB memory into the piano to read the song.", "This MIDI file could not be read."];
+
+/** What the fetch needs of the file channel (protocol/fileaccess.ts FileAccessClient). */
+export interface SongFiles {
+  saveSong(song: number, name: string, type?: number): Promise<number>;
+  read(name: string): Promise<Uint8Array>;
+  delete(name: string): Promise<number>;
+}
+
+/** Piano song `n` (0-based) as SMF through a temporary file on the USB memory, which is deleted again. */
+export async function fetchPianoSong(fa: SongFiles, n: number, files: readonly string[]): Promise<Uint8Array> {
+  const name = freeName(files, `SCORE_${String(n + 1).padStart(2, "0")}`, "MID");
+  await fa.saveSong(n, name, FILE_TYPE.MID);
+  try {
+    return await fa.read(name);
+  } finally {
+    await fa.delete(name).catch(() => {});
+  }
+}
+
+/** A converted song as the score view's source. */
+export function songSource(s: SongScore, title: string): ScoreSource {
+  return { rec: s.rec, opts: s.opts, title: s.name || title, smf: s.smf, label: t("Transcribed score") };
+}
+
+/** Piano song `n` (0-based) fetched and converted; throws (KsoError text already translated). */
+export async function pianoSongSource(fa: SongFiles, n: number, files: readonly string[]): Promise<ScoreSource> {
+  const smf = await fetchPianoSong(fa, n, files);
+  let s: SongScore;
+  try {
+    s = songFileToScore("song.mid", smf);
+  } catch (e) {
+    throw e instanceof KsoError ? new Error(t(KSO_TEXT[e.code])) : e;
+  }
+  if (!s.rec.notes.length) throw new Error(t(KSO_TEXT.empty));
+  return songSource(s, t("Recorder song {n}", { n: n + 1 }));
+}
+
+/** A .mid / .midi / .kso file opened in the score view: the source, or the text saying why not. */
+export function songFileScore(name: string, data: Uint8Array): ScoreSource | string {
+  try {
+    const s = songFileToScore(name, data);
+    if (!s.rec.notes.length) return t(KSO_TEXT.empty);
+    return { ...songSource(s, ""), title: name.replace(/\.(mid|midi|kso)$/i, "") };
+  } catch {
+    return t("This MIDI file could not be read.");
+  }
+}
+
+export interface ViewSongDeps {
+  /** one file operation at a time (shared with the Recorder tab's lists) */
+  lock: FileLock;
+  /** the line that shows progress and errors (the song list's status) */
+  out: HTMLElement;
+  /** true = refused, the reason is shown (a song table that failed its check) */
+  refused(): boolean;
+  /** go to the score view (Music tab → 「악보」), which takes the queued source */
+  open(): void;
+}
+
+/** 「악보로 보기」 on piano song `n` (0-based): fetch, convert, queue for the score view and go there. */
+export async function viewSongAsScore(ctx: AppContext, n: number, btn: HTMLButtonElement, d: ViewSongDeps): Promise<void> {
+  if (d.lock.busy || d.refused()) return;
+  const what = t("View as score");
+  const fa = ctx.files();
+  if (!fa) {
+    d.out.textContent = t("Connect to the piano first.");
+    return;
+  }
+  if (usbListState(ctx).noMedia || ctx.store.get(findParam("USBMemory")!, 0x7f)?.[0] === 0) {
+    d.out.textContent = t("Put a USB memory into the piano to read the song.");
+    return;
+  }
+  d.lock.busy = true;
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  d.out.textContent = t("{op}…", { op: what });
+  try {
+    const src = await pianoSongSource(fa, n, ctx.usbFiles);
+    d.out.textContent = "";
+    queueScoreSource(src);
+    d.open();
+  } catch (e) {
+    const msg = e instanceof FileAccessError ? tl(resultText(e.code)) : (e as Error).message;
+    d.out.textContent = t("{op} failed: {e}", { op: what, e: msg });
+  } finally {
+    d.lock.busy = false;
+    btn.disabled = false;
+    btn.removeAttribute("aria-busy");
+  }
+}

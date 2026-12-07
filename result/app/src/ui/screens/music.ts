@@ -99,6 +99,16 @@ declare const __NO_SCORE__: boolean | undefined;
 /** The mode bar's fourth view, 「악보」 (ui/screens/score.ts): not a piano MusicMode - nothing is sent for it. */
 export const SCORE_VIEW = -1;
 
+/** The score view can be shown on this surface (the Music tab offers 「악보」); the caller also tests __NO_SCORE__. */
+export function scoreViewAvailable(ctx: AppContext | undefined): boolean {
+  return scoreAvailable() && !ctx?.panel && !kwmcoreAvailable();
+}
+
+/** The Music tab opens on 「악보」 the next time it is drawn. */
+export function showScoreView(): void {
+  live.view = SCORE_VIEW;
+}
+
 type Status = "idle" | "loading" | "playing" | "paused" | "magic" | "error" | "missing";
 
 const MODES: [label: string, mode: number, key: BuiltinMode, line: string][] = [
@@ -462,7 +472,7 @@ export function musicScreen(store: ParamStore, ctx?: AppContext): HTMLElement {
 
   // sheet music: this device plays a MusicXML score to the piano - everywhere but the panel (its WebView cannot run the
   // engine, ui/screens/score.ts)
-  const score = typeof __NO_SCORE__ === "undefined" && scoreAvailable() && !ctx?.panel && !canPlay ? scoreSection(ctxFor(store, ctx)) : null;
+  const score = typeof __NO_SCORE__ === "undefined" && scoreViewAvailable(ctx) ? scoreSection(ctxFor(store, ctx)) : null;
   if (score) sections[SCORE_VIEW] = score.el;
   if (!score && live.view === SCORE_VIEW) live.view = MUSIC_MODE.Lesson;
 
