@@ -36,6 +36,7 @@ class MainActivity : Activity() {
     private lateinit var updates: UpdateManager
     private lateinit var dfu: BleDfu
     private var selfUpdate: SelfUpdate? = null
+    private lateinit var saver: FileSaver
     private var fileCallback: ValueCallback<Array<Uri>>? = null
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -59,6 +60,7 @@ class MainActivity : Activity() {
         midi = MidiBridge(this, ::emit) { js("window.ca79ngNative && ca79ngNative.onDevices && ca79ngNative.onDevices()") }
         updates = UpdateManager(this, ::usbPath) { json -> callback("onUpdate", json) }
         dfu = BleDfu(this, ::usbPath) { json -> callback("onDfu", json) }
+        saver = FileSaver(this) { json -> callback("onSave", json) }
         // online self-update from GitHub releases: phone only (the panel updates from USB)
         if (!BuildConfig.PANEL) selfUpdate = SelfUpdate(this) { json -> callback("onSelfUpdate", json) }
         if (!BuildConfig.PANEL) ensureBlePermissions()
@@ -122,6 +124,10 @@ class MainActivity : Activity() {
         if (requestCode == PICK_FILE) {
             fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
             fileCallback = null
+            return
+        }
+        if (requestCode == SAVE_FILE) {
+            saver.onResult(resultCode, data)
             return
         }
         @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
@@ -218,10 +224,18 @@ class MainActivity : Activity() {
         @JavascriptInterface fun findDfuPackage(): String = try { dfu.findPackage() } catch (e: Exception) { "{}" }
         @JavascriptInterface fun startDfu(path: String): Boolean = runOnUiThreadBlocking { dfu.start(path) }
         @JavascriptInterface fun abortDfu() = runOnUiThread { dfu.abort() }
+
+        /** Save a file the page made: stage the bytes (base64 chunks), then the system "create document"
+         *  picker; the outcome via onSave (FileSaver). */
+        @JavascriptInterface fun saveBegin(name: String, mime: String): String = saver.begin(name, mime)
+        @JavascriptInterface fun saveChunk(id: String, b64: String): Boolean = saver.chunk(id, b64)
+        @JavascriptInterface fun saveCommit(id: String): Boolean = runOnUiThreadBlocking { saver.commit(id, SAVE_FILE) }
+        @JavascriptInterface fun saveAbort(id: String) = saver.abort(id)
     }
 
     companion object {
         private const val PICK_FILE = 2
+        private const val SAVE_FILE = 3
     }
 
     /** JavascriptInterface calls arrive on a binder thread; BLE scanning wants the main thread. */
