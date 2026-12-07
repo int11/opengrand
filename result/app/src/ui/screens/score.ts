@@ -23,22 +23,28 @@ import { RATE_MAX, RATE_MIN, ScorePlayer, type CountIn, type PlayerState } from 
 import {
   type Marks, COUNTIN_KEY, beatQ, clickEvents, clickTimes, lastAt, meterOf, mergeEvents, qToMs, smfStaves, smfToEvents, timemapMarks,
 } from "../../score/timeline.ts";
+import { fetchPiece, type LibraryPiece } from "../../score/library.ts";
 import { readJson, writeJson } from "../../state/settings.ts";
 import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
 import { onDispose } from "../scope.ts";
+import { scoreLibrary } from "../scorelib.ts";
+import { scoreRecorder } from "../scorerec.ts";
 import { icon, iconButton } from "./songctl.ts";
 
 /** The bundled sample (scripts/build.mjs copies score-samples/ next to the app). */
 export const SAMPLE_URL = "score-samples/minuet_g.musicxml";
 
-/** The open score, kept across tab switches (the engine is kept by load.ts). */
-const open = { xml: "", name: "", hash: "" };
+/** The open score, kept across tab switches (the engine is kept by load.ts). `attribution` = the library piece's
+ *  credit line (its license asks for one), `piece` = its library id. */
+const open = { xml: "", name: "", hash: "", attribution: "", piece: "" };
 /** Tests: forget the open score. */
 export function _resetScoreForTests(): void {
   open.xml = "";
   open.name = "";
   open.hash = "";
+  open.attribution = "";
+  open.piece = "";
 }
 
 /** Verovio's scale for a view `w` CSS px wide: smaller on a phone, growing with the width so a wide screen (a
@@ -154,6 +160,53 @@ export function scoreSection(ctx: AppContext): ScoreSection {
   });
 
   const say = (s: string) => (status.textContent = s);
+
+  // ---- the library and record → score (ui/scorelib.ts, ui/scorerec.ts) ----
+  /** what was open before a recording was shown (its Discard goes back to it) */
+  let beforeRec: { xml: string; name: string; attribution: string; piece: string } | null = null;
+  let recShown = "";
+  const lib = scoreLibrary({
+    blocked: () => rec.recording,
+    toggled: (on) => press(openBtns[0], on),
+    open: async (p: LibraryPiece) => {
+      const xml = await fetchPiece(p, (u) => fetch(u));
+      await openXml(xml, p.title, { attribution: p.attribution, piece: p.id });
+      return open.piece === p.id && !!marks;
+    },
+  });
+  const rec = scoreRecorder({
+    ctx,
+    defaults: () => {
+      if (!open.xml) return null;
+      const m = meter();
+      return { bpm: marks?.tempo ? marks.tempo * prefs.rate : 100, beats: m.beats, beatType: m.beatType };
+    },
+    playing: () => player.state === "playing",
+    changed: () => {
+      const r = rec.recording;
+      for (const b of openBtns) b.disabled = r;
+      if (r) { lib.toggle(false); turner.cancel(); }
+      drawState(player.state);
+    },
+    show: async (xml, name) => {
+      // a recording shown over another recording goes back to the score before both
+      if (!beforeRec || open.xml !== recShown) beforeRec = { xml: open.xml, name: open.name, attribution: open.attribution, piece: open.piece };
+      recShown = xml;
+      await openXml(xml, name);
+    },
+    showing: (xml) => open.xml === xml,
+    discardShown: async () => {
+      const b = beforeRec;
+      beforeRec = null;
+      if (b?.xml) return openXml(b.xml, b.name, { attribution: b.attribution, piece: b.piece });
+      player.stop();
+      open.xml = open.name = open.hash = open.attribution = open.piece = "";
+      marks = null;
+      midi = null;
+      pages.replaceChildren();
+      await render();
+    },
+  });
   const savePrefsNow = () => savePrefs(open.hash, prefs);
   const saveView = () => writeJson(VIEW_KEY, view$);
 
@@ -161,7 +214,7 @@ export function scoreSection(ctx: AppContext): ScoreSection {
   const playBtn = iconButton("play", t("Play"), { class: "primary", "data-act": "score-play", onclick: () => toggle() });
   const stopBtn = iconButton("stop", t("Stop"), { "data-act": "score-stop", onclick: () => player.stop() });
   const toggle = () => {
-    if (!marks) return;
+    if (!marks || rec.recording) return;
     if (player.state === "playing") player.pause();
     else {
       if (!session()) say(t("Not connected: the score plays without sound."));
@@ -175,8 +228,9 @@ export function scoreSection(ctx: AppContext): ScoreSection {
     playBtn.replaceChildren(icon(playing ? "pause" : "play"));
     playBtn.title = label;
     playBtn.setAttribute("aria-label", label);
-    playBtn.disabled = !marks;
+    playBtn.disabled = !marks || rec.recording;
     stopBtn.disabled = s === "stopped";
+    rec.sync();
   }
 
   // ---- what plays ----
@@ -362,7 +416,7 @@ export function scoreSection(ctx: AppContext): ScoreSection {
   const onMidi = (e: Event) => {
     const m = (e as CustomEvent<Uint8Array>).detail;
     // the piano's pedals: read only (never sent back); a press while playing belongs to the music
-    turner.feed(m, visible && !!marks && player.state !== "playing");
+    turner.feed(m, visible && !!marks && player.state !== "playing" && !rec.recording);
   };
   ctx.midi.addEventListener("midi", onMidi);
 
@@ -472,6 +526,7 @@ export function scoreSection(ctx: AppContext): ScoreSection {
       return;
     }
     title.textContent = open.name;
+    credit.textContent = open.attribution;
     if (!(await engineReady()) || !engine) return;
     showEmpty(false);
     width = measureW();
@@ -715,11 +770,14 @@ export function scoreSection(ctx: AppContext): ScoreSection {
   tools.hidden = true;
 
   // ---- opening ----
-  const openXml = async (xml: string, name: string) => {
+  const openXml = async (xml: string, name: string, from: { attribution?: string; piece?: string } = {}) => {
     player.stop();
     open.xml = xml;
     open.name = scoreTitle(xml) || name;
     open.hash = scoreHash(xml);
+    open.attribution = from.attribution ?? "";
+    open.piece = from.piece ?? "";
+    lib.setCurrent(open.piece);
     prefs = loadPrefs(open.hash);
     repeat = prefs.a !== null;
     spread = 0;
@@ -754,15 +812,28 @@ export function scoreSection(ctx: AppContext): ScoreSection {
   const transport = h("div", { class: "score-transport" }, playBtn, stopBtn,
     h("div", { class: "score-info" }, title, h("div", { class: "score-pos" }, barOut, timeOut)), pageNav, toolsBtn);
 
+  const libBtn = h("button", { "data-act": "score-library", onclick: () => {
+    rec.close();
+    lib.toggle();
+  } }, t("Library"));
+  const openBtns = [
+    libBtn,
+    h("button", { "data-act": "score-open", onclick: () => fileIn.click() }, t("Open file")),
+    h("button", { "data-act": "score-sample", onclick: () => void openSample() }, t("Sample: Minuet in G")),
+  ] as HTMLButtonElement[];
+  rec.button.addEventListener("click", () => lib.toggle(false));
+  const credit = h("p", { class: "muted score-attrib", id: "score-attrib" });
+
   const el = h("section", { class: "card score", id: "score" },
     h("h3", {}, t("Sheet music")),
-    h("div", { class: "score-open" },
-      h("button", { "data-act": "score-open", onclick: () => fileIn.click() }, t("Open file")),
-      h("button", { "data-act": "score-sample", onclick: () => void openSample() }, t("Sample: Minuet in G")),
-      fileIn),
+    h("div", { class: "score-open" }, ...openBtns, rec.button, fileIn),
+    lib.el,
+    rec.panel,
     status,
+    rec.result,
     empty,
     transport,
+    credit,
     tools,
     view,
     h("p", { class: "muted score-credit" }, t("Engraving: Verovio (LGPL-3.0).")));
@@ -799,9 +870,11 @@ export function scoreSection(ctx: AppContext): ScoreSection {
     visible = false;
     turner.cancel();
     player.stop();
+    void rec.finish(); // a recording running when the view goes is written down, not lost
   };
   onDispose(() => {
     visible = false;
+    rec.dispose();
     player.stop();
     turner.cancel();
     ro?.disconnect();

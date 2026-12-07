@@ -930,6 +930,9 @@ test("BLE transfer estimate for the real app bundle (MTU 23, paced writer)", asy
   // -> 241 000 (2026-11-27, field fixes merged together: the transport runner (ui/transport.ts) and its loading marks,
   // the screen scope (ui/scope.ts), transfer jobs a rebuilt screen follows, race fixes across screens: main was 232 399 B,
   // this 236 778 B; the panel loader's own cap is 512 KB - this budget only keeps the BLE upload time in view)
-  assert.ok(file.length < 241_000, `package ${file.length} B`);
+  // -> 242 500 (2026-12-07, score view library browser + record → score: their en/ja/ko lines and styles reach the
+  // panel bundle through the shared string table and styles.css (the score code itself does not): main was 239 936 B,
+  // this 241 390 B)
+  assert.ok(file.length < 242_500, `package ${file.length} B`);
   console.log(`# real bundle: package ${file.length} B, ${e.frames} frames, ${e.blePackets} BLE packets; window ≈ ${e.windowedS.toFixed(0)} s, stop-and-wait ≈ ${e.stopAndWaitS.toFixed(0)} s`);
 });

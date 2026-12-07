@@ -754,6 +754,47 @@ p.muted.row-note { margin: 0 12px 10px; font-size: .8em; }
 /* paged layout: the spread's pages side by side */
 .score-pages.paged { display: flex; justify-content: center; align-items: flex-start; }
 .score-pages.paged > svg { margin: 0 8px; box-shadow: 0 0 0 1px rgba(0,0,0,.08); background: #fff; }
+/* the score library (ui/scorelib.ts) and record → score (ui/scorerec.ts): boxes under the open buttons */
+.score-open > button.on { background: var(--accent); color: var(--accent-ink); }
+.score-open > button[data-act="score-record"]::before { content: "\25CF"; margin-right: 6px; color: var(--danger); }
+.score-open > button[data-act="score-record"].on::before { color: inherit; }
+.score-lib, .score-rec { margin: 0 0 8px; padding: 10px 12px; border: 1px solid var(--line, rgba(128,128,128,.3)); border-radius: 10px; }
+#score-lib-status:empty { display: none; }
+#score-lib-status { margin: 0 0 6px; }
+.score-lib-head { display: flex; flex-wrap: wrap; align-items: center; margin: -4px; }
+.score-lib-head > * { margin: 4px; }
+.score-lib-head input[type=search] { flex: 1 1 220px; min-width: 0; min-height: 40px; }
+.score-lib-filters { display: flex; flex-wrap: wrap; margin: 4px -4px 0; }
+.score-lib-filters select { flex: 1 1 200px; min-width: 0; max-width: 100%; margin: 4px; }
+.score-lib-count { margin: 6px 0 0; font-size: 13px; }
+.score-lib-list { max-height: 50vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.score-lib-item { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; min-width: 0; }
+.score-lib-item > span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.score-lib-title { font-weight: 600; }
+.score-lib-sub { color: var(--muted); font-size: 13px; }
+.score-lib-item.on .score-lib-sub { color: inherit; }
+.score-rec.on { border-color: var(--danger); }
+.score-rec-setup { margin: 0 -6px; }
+.score-rec input[type=number] { width: 5.5em; }
+.score-rec-go { display: flex; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+.score-rec-go > * { margin: 4px 12px 4px 0; }
+.score-rec-live { font-variant-numeric: tabular-nums; }
+.score-rec-live:empty { display: none; }
+.score-rec.on .score-rec-live { color: var(--danger); font-weight: 600; }
+.score-rec-note { margin: 4px 0 0; font-size: 13px; }
+.score-rec.on .score-rec-note { display: none; }
+.score-rec-result { display: flex; flex-wrap: wrap; align-items: center; margin: 0 0 8px; padding: 6px 12px; border-radius: 10px; background: var(--raised); }
+.score-rec-info { flex: 1 1 260px; min-width: 0; margin: 4px 8px 4px 0; }
+.score-rec-msg:empty { display: none; }
+.score-rec-acts { display: flex; flex-wrap: wrap; }
+.score-rec-acts > button { margin: 4px 6px 4px 0; }
+.score-attrib { margin: 6px 0 0; font-size: 12px; }
+.score-attrib:empty { display: none; }
+@media (max-width: 599px) {
+  .score-rec-acts { width: 100%; }
+  .score-rec-acts > button { flex: 1 1 auto; }
+  .score-lib-list { max-height: 60vh; }
+}
 @media (min-width: 900px) {
   .score-view { height: calc(100vh - 300px); }
 }
