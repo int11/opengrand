@@ -17,7 +17,7 @@ import { readJson, writeJson } from "../state/settings.ts";
 import { confirmTap } from "./confirm2.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
-import { fileName, saveBytes } from "./savefile.ts";
+import { fileName, saveBytes, saveMessage } from "./savefile.ts";
 
 /** Strings shown only in states a screen test may not reach (for the translation check). */
 export const SCORE_REC_STRINGS = [
@@ -137,10 +137,10 @@ export function scoreRecorder(deps: ScoreRecorderDeps): ScoreRecorder {
   const save = async (kind: "xml" | "mid") => {
     if (!last) return;
     const name = fileName(last.title, kind === "xml" ? "musicxml" : "mid");
-    const ok = kind === "xml"
+    const r = kind === "xml"
       ? await saveBytes(name, new TextEncoder().encode(last.xml), "application/vnd.recordare.musicxml+xml")
       : await saveBytes(name, last.smf, "audio/midi");
-    resultMsg.textContent = ok ? t("Saved {name}.", { name }) : t("This device cannot save files here.");
+    resultMsg.textContent = saveMessage(name, r);
   };
   const saveXml = h("button", { type: "button", "data-act": "score-rec-save-xml", onclick: () => void save("xml") }, t("Save MusicXML"));
   const saveMid = h("button", { type: "button", "data-act": "score-rec-save-mid", onclick: () => void save("mid") }, t("Save MIDI"));

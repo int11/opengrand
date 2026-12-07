@@ -16,8 +16,12 @@
 //   ca79ng.selfUpdateState(): string        JSON SelfUpdateState of the online self-update ("" on the panel build)
 //   ca79ng.selfUpdateCheck(): boolean       check the latest GitHub release, download when newer; state via onSelfUpdate
 //   ca79ng.selfUpdateApply(): boolean       hand the verified APK to the system installer
+//   ca79ng.saveBegin(name, mime): string    stage a file to save, its id ("" = cannot)
+//   ca79ng.saveChunk(id, base64): boolean   append bytes (in order; several chunks for a large file)
+//   ca79ng.saveCommit(id): boolean          open the system "create document" picker; outcome via onSave
+//   ca79ng.saveAbort(id): void              drop the staged bytes
 // and calls back into `window.ca79ngNative.onMidi(id, hex)` / `.onDetached(id)` / `.onDevices()`
-// / `.onUpdate(json)` / `.onSelfUpdate(json)` / `.onDfu(json)` / `.onLifecycle("background" | "foreground")` (activity
+// / `.onUpdate(json)` / `.onSelfUpdate(json)` / `.onDfu(json)` / `.onSave(json {id, status, error?})` / `.onLifecycle("background" | "foreground")` (activity
 // stopped for a while / back in front: the app lets the piano go and takes it back).
 //
 // Compared with the original 122-command `kwmcore` bridge
@@ -45,6 +49,11 @@ interface NativeBridge {
   selfUpdateState?(): string;
   selfUpdateCheck?(): boolean;
   selfUpdateApply?(): boolean;
+  // optional: shells before the native file save lack these (android/…/FileSaver.kt)
+  saveBegin?(name: string, mime: string): string;
+  saveChunk?(id: string, b64: string): boolean;
+  saveCommit?(id: string): boolean;
+  saveAbort?(id: string): void;
 }
 
 type Listener = (hex: string) => void;
@@ -54,6 +63,7 @@ const deviceListeners = new Set<() => void>();
 const updateListeners = new Set<(status: Record<string, unknown>) => void>();
 const selfUpdateListeners = new Set<(status: Record<string, unknown>) => void>();
 const dfuListeners = new Set<(status: Record<string, unknown>) => void>();
+const saveWaiters = new Map<string, (r: NativeSaveResult) => void>();
 const lifecycleListeners = new Set<(state: "background" | "foreground") => void>();
 
 export function bridge(): NativeBridge | null {
@@ -82,6 +92,15 @@ export function bridge(): NativeBridge | null {
   onDfu(json: string) {
     const st = parseJson(json);
     for (const l of dfuListeners) l(st);
+  },
+  onSave(json: string) {
+    const st = parseJson(json);
+    const id = String(st.id ?? "");
+    const done = saveWaiters.get(id);
+    if (!done) return;
+    saveWaiters.delete(id);
+    done(st.status === "saved" ? { status: "saved" } : st.status === "cancelled" ? { status: "cancelled" }
+      : { status: "failed", error: String(st.error ?? "unknown error") });
   },
   onLifecycle(state: string) {
     if (state === "background" || state === "foreground") for (const l of lifecycleListeners) l(state);
@@ -224,4 +243,48 @@ export function scanBle(onChange: () => void): () => void {
   deviceListeners.add(onChange);
   bridge()?.scanBle();
   return () => deviceListeners.delete(onChange);
+}
+
+// ---------------------------------------------------------------- file save (FileSaver.kt)
+
+export type NativeSaveResult = { status: "saved" } | { status: "cancelled" } | { status: "failed"; error: string };
+
+/** Raw bytes per saveChunk call: a multiple of 3 so each chunk is base64 on its own (no padding inside). */
+export const SAVE_CHUNK = 3 * 256 * 1024;
+
+/** The shell can save files (has the FileSaver bridge). */
+export function nativeSaveAvailable(): boolean {
+  const nb = bridge();
+  return !!(nb?.saveBegin && nb.saveChunk && nb.saveCommit && nb.saveAbort);
+}
+
+function base64(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+/** Save `bytes` as `name` through the shell's "create document" picker; resolves when the user has picked or closed it. */
+export async function nativeSave(name: string, bytes: Uint8Array, mime: string): Promise<NativeSaveResult> {
+  const nb = bridge();
+  if (!nb?.saveBegin || !nb.saveChunk || !nb.saveCommit || !nb.saveAbort) return { status: "failed", error: "no native save" };
+  const id = nb.saveBegin(name, mime);
+  if (!id) return { status: "failed", error: "cannot stage the file" };
+  for (let i = 0; i < bytes.length; i += SAVE_CHUNK) {
+    if (!nb.saveChunk(id, base64(bytes.subarray(i, i + SAVE_CHUNK)))) {
+      nb.saveAbort(id);
+      return { status: "failed", error: "cannot stage the file" };
+    }
+  }
+  const result = new Promise<NativeSaveResult>((resolve) => saveWaiters.set(id, resolve));
+  if (!nb.saveCommit(id)) {
+    // the shell reports the reason through onSave when it has one; otherwise this is the answer
+    const w = saveWaiters.get(id);
+    if (w) {
+      saveWaiters.delete(id);
+      nb.saveAbort(id);
+      w({ status: "failed", error: "cannot open the file picker" });
+    }
+  }
+  return result;
 }

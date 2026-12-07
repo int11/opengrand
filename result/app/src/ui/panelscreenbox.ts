@@ -7,6 +7,7 @@ import { t } from "../i18n.ts";
 import { estimateScreenTransfer, PanelScreenClient, type PanelReport, reportLines, type ScreenProgress } from "../protocol/panelscreen.ts";
 import type { PuiPort } from "../protocol/panelui.ts";
 import { h } from "./dom.ts";
+import { dataUrlBytes, saveBytes, saveMessage, savesNatively } from "./savefile.ts";
 
 export interface PanelScreenGlobals {
   __panelReport?: (maxBytes?: number) => Promise<PanelReport | { error: string }>;
@@ -51,6 +52,15 @@ export function panelScreenBox(session: () => PuiPort | null): HTMLElement {
   const pre = h("pre", { id: "ps-report", hidden: true, style: "white-space:pre-wrap;word-break:break-word;font-size:12px;max-height:50vh;overflow:auto;margin:8px 0" });
   const img = h("img", { id: "ps-image", hidden: true, alt: t("Panel screen"), style: "display:block;max-width:100%;border:1px solid #474647;margin:8px 0;image-rendering:auto" }) as HTMLImageElement;
   const save = h("a", { id: "ps-save", hidden: true, download: "panel.jpg" }, t("Save image")) as HTMLAnchorElement;
+  // the Android shell ignores a `download` link: the picture goes through its native save instead
+  save.addEventListener("click", (e) => {
+    if (!savesNatively()) return;
+    e.preventDefault();
+    const d = dataUrlBytes(save.href);
+    if (!d) return;
+    const name = save.download;
+    void saveBytes(name, d.bytes, d.mime).then((r) => { msg.textContent = saveMessage(name, r); });
+  });
   const busy = (on: boolean) => {
     (readBtn as HTMLButtonElement).disabled = on;
     (shotBtn as HTMLButtonElement).disabled = on;
