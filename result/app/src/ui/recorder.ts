@@ -74,18 +74,21 @@ import { h } from "./dom.ts";
 import { type FileLock, songCache, songInfoOf, usbPane } from "./files.ts";
 import { identifyShared } from "./identify.ts";
 import { whileShown } from "./screens/common.ts";
-import { songSelectData } from "./screens/music.ts";
+import { scoreViewAvailable, showScoreView, songSelectData } from "./screens/music.ts";
 import { isRecState, MUSIC_CMD, MUSIC_MODE, playerBar, type PlayerView, STATE_TEXT } from "./screens/songctl.ts";
 import { KsoError } from "../protocol/kso.ts";
 import { KSO_TEXT, midToKsoFile } from "./midikso.ts";
 import { type ListId, pianoModel, type PlayerSource, TABLE_TEXT } from "./recmodel.ts";
 import { PIANO_RC, type RecPart, recSender } from "./recsend.ts";
+import { viewSongAsScore } from "./recscore.ts";
 import { songList } from "./recsongs.ts";
 import { usbSource } from "./recusb.ts";
 import { saveSheet } from "./savesheet.ts";
 import { KINDS, kindOf } from "./songkinds.ts";
 import { transport, type TransportTarget } from "./transport.ts";
 import { usbAnyRunning, usbPlayback } from "./usbplay.ts";
+
+declare const __NO_SCORE__: boolean | undefined;
 
 /** ● would record part 2 of a song that has no part 1 */
 const PART2_TEXT = "Song {n} has no part 1, and this take goes into part 2. Record into part 1 instead?";
@@ -440,6 +443,10 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
   const list = songList(ctx, lock, m, pb, {
     tap: (n) => void tapSong(n),
     save: (n) => openSave(n),
+    // 「악보로 보기」 (ui/recscore.ts): where the score view is - not in the panel's bundle (__NO_SCORE__)
+    score: typeof __NO_SCORE__ === "undefined" && scoreViewAvailable(ctx) ? (n, btn) => void viewSongAsScore(ctx, n, btn, {
+      lock, out: list.status, refused: refuseTable, open: () => { showScoreView(); ctx.showTab?.("music"); },
+    }) : undefined,
     refuseTable,
     readNg: () => readNg(),
     restoreOf: () => ({ song: Math.max(0, stockSel()), part: store.get(partP, 0x7f)?.[0] }),

@@ -251,6 +251,8 @@ function show(id: TabId): void {
   revealTab(on);
 }
 
+ctx.showTab = (id) => { if ((TAB_IDS as readonly string[]).includes(id)) show(id as TabId); };
+
 ctx.rerender = () => {
   renderChrome();
   power.redraw(); // field 2026-11-15: 「To standby」 stayed English after switching the panel to Korean

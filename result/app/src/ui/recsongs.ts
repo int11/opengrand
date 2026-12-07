@@ -17,6 +17,8 @@ export interface SongListDeps {
   tap(n: number): void;
   /** 「USB로 저장」 for song n */
   save(n: number): void;
+  /** 「악보로 보기」 for song n (ui/recscore.ts) - absent where the score view is not; `btn` is busy meanwhile */
+  score?(n: number, btn: HTMLButtonElement): void;
   /** true = refused (the reason is under the bar) */
   refuseTable(): boolean;
   /** OpenGrand: read the song table (op 1E 01); false = no answer */
@@ -94,6 +96,7 @@ export function songList(ctx: AppContext, lock: FileLock, m: PianoModel, pb: Usb
       // one way out, one format list (ui/savesheet.ts): MID, KSO (the piano's own format - a lossless backup that
       // loads back with 24 09), MP3, WAV
       KINDS.piano.saveTo.length ? h("button", { "data-act": "song-save", onclick: () => d.save(n) }, t("Save to USB")) : null,
+      d.score ? h("button", { "data-act": "rec-song-score", onclick: (e: Event) => d.score!(n, e.currentTarget as HTMLButtonElement) }, t("View as score")) : null,
       canDelete && both ? h("button", { class: "danger", "data-act": "song-delete-p1", onclick: (e: Event) => delSong(n, 0, e.currentTarget) }, t("Delete part 1")) : null,
       canDelete && both ? h("button", { class: "danger", "data-act": "song-delete-p2", onclick: (e: Event) => delSong(n, 1, e.currentTarget) }, t("Delete part 2")) : null,
       canDelete && i?.hasData ? h("button", { class: "danger", "data-act": "song-delete", onclick: (e: Event) => delSong(n, 0x7f, e.currentTarget) }, t("Delete")) : null,

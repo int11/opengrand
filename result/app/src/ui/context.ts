@@ -30,6 +30,8 @@ export interface AppContext {
   usbFiles: string[];
   /** the app entry's pieces the Settings tab's 「앱 · 화면」 card works (main.ts); absent in screen tests */
   app?: AppHooks;
+  /** open a tab by its id (main.ts); absent in screen tests */
+  showTab?(id: string): void;
 }
 
 export interface AppHooks {
