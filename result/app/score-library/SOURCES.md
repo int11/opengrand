@@ -139,8 +139,8 @@ license: the typesetter's public domain dedication (`PD`) or Creative Commons At
 (`CC-BY-SA-*`). A CC BY-SA file stays under its CC BY-SA license after the conversion (it is a modified version);
 its credit (title, typesetter, license with link, source, "converted ... (modified)") is in the file's `<rights>`,
 in its `attribution` in `index.json` (the app shows it under the score) and in [NOTICE](NOTICE). The conversion keeps the notes, rhythm, voices, clefs,
-keys, meters, ties, tuplets, grace notes, slurs, dynamics, hairpins, articulations and single-note fingerings;
-repeats are written out in full (the app follows a score in drawing order). Every file was compared note by note
+keys, meters, ties, tuplets, grace notes, slurs, dynamics, hairpins, articulations, single-note fingerings and
+repeat signs (repeat barlines, 1st / 2nd endings; the app plays them expanded). Every file was compared note by note
 (pitch and onset) with the MIDI file Mutopia publishes for the same edition and is listed only when at least 98 % of
 its notes match in both directions and its meters and key signatures are the MIDI's.
 

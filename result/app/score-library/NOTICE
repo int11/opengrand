@@ -11,7 +11,7 @@ Public domain files (index.json "license": "PD" or "CC0-1.0") need no credit.
 Creative Commons Attribution-ShareAlike files (index.json "license": "CC-BY-SA-2.5", "CC-BY-SA-3.0",
 "CC-BY-SA-4.0"): these scores were typeset for the Mutopia Project (https://www.mutopiaproject.org) by
 the typesetters named below and licensed by them under CC BY-SA. OpenGrand converted them from
-LilyPond to MusicXML (modified: format conversion, repeats written out in full). The converted files
+LilyPond to MusicXML (modified: format conversion). The converted files
 remain under the same CC BY-SA license as their source (ShareAlike), separately from the app code; you
 may share and adapt them under that license. License texts:
   CC BY-SA 2.5  https://creativecommons.org/licenses/by-sa/2.5/legalcode
