@@ -6,7 +6,7 @@
 // the same with one piece as with a hundred and fifty; the list scrolls inside its own box.
 import { t } from "../i18n.ts";
 import {
-  FAVORITES_KEY, RECENT_KEY, type LibraryPiece, collections, composers, fetchCatalog, filterPieces, knownIds, loadIds, pushRecent, saveIds,
+  FAVORITES_KEY, RECENT_KEY, type LibraryPiece, collections, composers, fetchCatalog, filterPieces, knownIds, licenseLabel, loadIds, pushRecent, saveIds,
   sortPieces, toggleId,
 } from "../score/library.ts";
 import { h } from "./dom.ts";
@@ -83,7 +83,8 @@ export function scoreLibrary(deps: ScoreLibraryDeps): ScoreLibrary {
 
   const row = (p: LibraryPiece) => {
     const fav = favs.includes(p.id);
-    const sub = [p.composer, [p.collection, p.number].filter(Boolean).join(" "), p.difficulty ? t("Level {n}", { n: p.difficulty }) : ""]
+    // a license that asks for credit is named in the row; its full credit line is shown with the score
+    const sub = [p.composer, [p.collection, p.number].filter(Boolean).join(" "), p.difficulty ? t("Level {n}", { n: p.difficulty }) : "", licenseLabel(p.license)]
       .filter(Boolean).join(" · ");
     const item = h("button", { type: "button", class: "item score-lib-item", "data-piece": p.id, onclick: () => void pick(p) },
       h("span", { class: "score-lib-title" }, p.title), h("span", { class: "score-lib-sub" }, sub));

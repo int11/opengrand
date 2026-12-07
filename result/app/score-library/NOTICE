@@ -1,0 +1,92 @@
+Score library - licenses of the score files
+============================================
+
+The files in this folder are data shipped next to the OpenGrand app. They are not part of the app's
+code and are not covered by the app's license (GPL-3.0 with the exception in LICENSE-EXCEPTION.md, or
+a commercial license). Each file keeps the license of the edition it was made from; SOURCES.md lists
+every file with its source and license.
+
+Public domain files (index.json "license": "PD" or "CC0-1.0") need no credit.
+
+Creative Commons Attribution-ShareAlike files (index.json "license": "CC-BY-SA-2.5", "CC-BY-SA-3.0",
+"CC-BY-SA-4.0"): these scores were typeset for the Mutopia Project (https://www.mutopiaproject.org) by
+the typesetters named below and licensed by them under CC BY-SA. OpenGrand converted them from
+LilyPond to MusicXML (modified: format conversion, repeats written out in full). The converted files
+remain under the same CC BY-SA license as their source (ShareAlike), separately from the app code; you
+may share and adapt them under that license. License texts:
+  CC BY-SA 2.5  https://creativecommons.org/licenses/by-sa/2.5/legalcode
+  CC BY-SA 3.0  https://creativecommons.org/licenses/by-sa/3.0/legalcode
+  CC BY-SA 4.0  https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+  score-library/mutopia/mutopia-schumann-op68-01.mxl
+      “Mélodie”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-647, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=647), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-02.mxl
+      “Marche militaire”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-650, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=650), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-03.mxl
+      “Chanson fredonnée”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2011/09/18-651, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=651), licensed CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-04.mxl
+      “Un choral”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-782, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=782), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-05.mxl
+      “Petite pièce”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-653, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=653), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-06.mxl
+      “Pauvre orpheline”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-687, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=687), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-07.mxl
+      “Chanson du chasseur”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/05/20-691, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=691), licensed CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-08.mxl
+      “Le cavalier sauvage”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-655, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=655), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-09.mxl
+      “Chanson populaire”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-675, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=675), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-10.mxl
+      “Le gai laboureur”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-659, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=659), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-11.mxl
+      “Sicilienne”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-783, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=783), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-12.mxl
+      “Le Père Fouettard”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-784, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=784), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-13.mxl
+      “Mai, cher Mai”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-662, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=662), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-14.mxl
+      “Petite étude”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-786, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=786), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-16.mxl
+      “Premier chagrin”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-676, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=676), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-18.mxl
+      “Chant des moissonneurs”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-663, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=663), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-25.mxl
+      “Échos du théâtre”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-787, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=787), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-26.mxl
+      “* * *”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-788, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=788), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-32.mxl
+      “Shéhérazade”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-692, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=692), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-schumann-op68-36.mxl
+      “Chant de marins italiens”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/11-688, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=688), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op28-03.mxl
+      “Prelude in G major, Op. 28 No. 3”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2017/01/10-2159, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2159), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op28-05.mxl
+      “Prelude in D major, Op. 28 No. 5”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2017/01/10-2160, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2160), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op28-08.mxl
+      “Prelude in F-sharp minor, Op. 28 No. 8”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2017/01/25-2166, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2166), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op28-10.mxl
+      “Prelude in C-sharp minor, Op. 28 No. 10”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2017/02/10-2171, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2171), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op28-11.mxl
+      “Prelude in B major, Op. 28 No. 11”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2017/02/15-2172, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2172), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op28-12.mxl
+      “Prelude in G-sharp minor, Op. 28 No. 12”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2017/02/15-2173, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2173), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op28-14.mxl
+      “Prelude in E-flat minor, Op. 28 No. 14”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2017/03/29-2175, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2175), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op28-17.mxl
+      “Prelude in A-flat major, Op. 28 No. 17”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2017/06/28-2190, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2190), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op28-18.mxl
+      “Prelude in F minor, Op. 28 No. 18”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2017/06/28-2191, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2191), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op28-19.mxl
+      “Prelude in E-flat major, Op. 28 No. 19”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2017/06/28-2192, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2192), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op9-2.mxl
+      “Nocturne in E-flat major, Op. 9 No. 2”, edition typeset by Renato Biolcati Rinaldi for the Mutopia Project (Mutopia-2014/12/18-1590, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1590), licensed CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-chopin-op72-1.mxl
+      “Nocturne in E minor, Op. 72 No. 1”, edition typeset by Benjamin D. Esham for the Mutopia Project (Mutopia-2017/01/04-509, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=509), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-mozart-k545-2.mxl
+      “Sonata in C major, K. 545 – II. Andante”, edition typeset by Alejandro Sierra for the Mutopia Project (Mutopia-2007/07/22-1007, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1007), licensed CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-mozart-k545-3.mxl
+      “Sonata in C major, K. 545 – III. Rondo (Allegretto)”, edition typeset by Alejandro Sierra for the Mutopia Project (Mutopia-2007/08/22-1027, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1027), licensed CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-bwv772.mxl
+      “Invention No. 1 in C major, BWV 772”, edition typeset by jeff covey for the Mutopia Project (Mutopia-2008/06/15-40, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=40), licensed CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-bwv-anh131.mxl
+      “Air in F major, BWV Anh. 131”, edition typeset by Anonymous for the Mutopia Project (Mutopia-2006/05/17-767, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=767), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.

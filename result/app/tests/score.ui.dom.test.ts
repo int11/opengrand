@@ -48,7 +48,7 @@ const piece = (id: string, composer: string, title: string, collection = "", num
 const THREE = [
   piece("bach-772", "Bach, Johann Sebastian", "Invention No. 1 in C major", "Inventions BWV 772–786", "1", 3),
   piece("bach-773", "Bach, Johann Sebastian", "Invention No. 2 in C minor", "Inventions BWV 772–786", "2", 3),
-  { ...piece("lvb-elise", "Beethoven, Ludwig van", "Für Elise", "", "WoO 59", 2), attribution: "Engraved by A. Person (CC BY 4.0)" },
+  { ...piece("lvb-elise", "Beethoven, Ludwig van", "Für Elise", "", "WoO 59", 2), license: "CC-BY-SA-4.0", attribution: "Engraved by A. Person (CC BY-SA 4.0)" },
 ];
 let catalog: unknown[] = THREE;
 let fetched: string[] = [];
@@ -118,6 +118,7 @@ test("library: the list with search, composer filter, favorites and recent; a pi
   assert.deepEqual(rows(el), ["bach-772", "bach-773", "lvb-elise"], "sorted by composer, collection, number");
   assert.equal(q("#score-lib-count").textContent, "3 pieces");
   assert.equal(q('[data-piece="bach-772"] .score-lib-sub').textContent, "Bach, Johann Sebastian · Inventions BWV 772–786 1 · Level 3");
+  assert.equal(q('[data-piece="lvb-elise"] .score-lib-sub').textContent, "Beethoven, Ludwig van · WoO 59 · Level 2 · CC BY-SA 4.0", "a license that asks for credit is named");
   // search: accents and case ignored
   const search = q<HTMLInputElement>("#score-lib-q");
   search.value = "fur elise";
@@ -170,7 +171,7 @@ test("library: the list with search, composer filter, favorites and recent; a pi
   q<HTMLButtonElement>('[data-piece="lvb-elise"]').click();
   await tick(30);
   assert.equal(q("#score-title").textContent, "Für Elise");
-  assert.equal(q("#score-attrib").textContent, "Engraved by A. Person (CC BY 4.0)");
+  assert.equal(q("#score-attrib").textContent, "Engraved by A. Person (CC BY-SA 4.0)");
   act("score-library");
   tab("recent");
   assert.deepEqual(rows(el), ["lvb-elise", "bach-773"]);

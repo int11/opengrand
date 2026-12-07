@@ -43,6 +43,10 @@ Included in this repository:
   Minuet in G major, BWV Anh. 114 (result/app/score-samples/minuet_g.musicxml) - the music is in the
       public domain; this MusicXML encoding was written for OpenGrand and is dedicated to the public
       domain (CC0 1.0).
+  Score library (result/app/score-library/mutopia/*.mxl) - MusicXML converted from Mutopia Project
+      editions: public domain, or Creative Commons Attribution-ShareAlike 2.5/3.0/4.0 by their
+      typesetters. The CC BY-SA files stay under CC BY-SA (modified by the conversion), separately
+      from the GPL code; each file's credit is in result/app/score-library/NOTICE and SOURCES.md.
 
 Fetched at build time - remote app and desktop shell (npm):
   TypeScript            Apache License 2.0 - Microsoft Corporation

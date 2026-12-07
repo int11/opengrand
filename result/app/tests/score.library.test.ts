@@ -166,6 +166,32 @@ test("index.json: every entry is well formed, its file exists, its license is ac
   }
 });
 
+test("CC BY-SA files: full credit in index.json, SOURCES.md, NOTICE and the file itself", async () => {
+  const { readScoreFile } = await import("../src/score/mxl.ts");
+  const sources = readFileSync(join(APP, "score-library", "SOURCES.md"), "utf8");
+  const notice = readFileSync(join(APP, "score-library", "NOTICE"), "utf8");
+  const sa = L.parseCatalog(INDEX).filter((p) => /^CC-BY-SA-/.test(p.license));
+  for (const p of sa) {
+    const label = L.licenseLabel(p.license);
+    assert.match(label, /^CC BY-SA \d\.\d$/, p.id);
+    // title, author of the edition, license with link, source, and that it was changed
+    assert.ok(p.attribution.includes(p.title), `${p.id}: title in the credit`);
+    assert.match(p.attribution, /typeset by \S/, `${p.id}: typesetter in the credit`);
+    assert.ok(p.attribution.includes(label) && p.attribution.includes(`creativecommons.org/licenses/by-sa/${p.license.slice(-3)}/`), `${p.id}: license and link`);
+    assert.ok(p.source && p.attribution.includes(p.source), `${p.id}: source link`);
+    assert.match(p.attribution, /\(modified\)/, `${p.id}: marked as changed`);
+    assert.doesNotMatch(p.attribution, /@/, `${p.id}: no e-mail address`);
+    const row = sources.split("\n").find((l) => l.startsWith(`| ${p.id} |`)) ?? "";
+    assert.ok(row.includes(`| ${p.license} |`) && /\| yes/.test(row), `${p.id}: SOURCES.md row with license and credit`);
+    assert.ok(notice.includes(p.file) && notice.includes(p.attribution), `${p.id}: credit in NOTICE`);
+    const xml = await readScoreFile(new Uint8Array(readFileSync(join(APP, p.file))));
+    assert.ok(xml.includes(label), `${p.id}: license in the file's <rights>`);
+  }
+  assert.equal(L.licenseLabel("PD"), "");
+  assert.equal(L.licenseLabel("CC0-1.0"), "");
+  assert.equal(L.licenseLabel("CC-BY-4.0"), "CC BY 4.0");
+});
+
 test("every library file renders in the real engine: measures drawn, a MIDI note per drawn note", async () => {
   const { createEngine } = await import("../src/score/engine.ts");
   const { readScoreFile } = await import("../src/score/mxl.ts");

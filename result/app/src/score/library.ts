@@ -89,6 +89,12 @@ export async function fetchPiece(p: Pick<LibraryPiece, "file">, fetchFn: Fetch =
   return readScoreFile(new Uint8Array(await r.arrayBuffer()));
 }
 
+/** The license as people read it ("CC BY-SA 3.0"); "" for public domain / CC0, which ask for no notice. */
+export function licenseLabel(id: string): string {
+  const m = /^CC-BY(-SA)?-(\d\.\d)$/.exec(id);
+  return m ? `CC BY${m[1] ? "-SA" : ""} ${m[2]}` : "";
+}
+
 /** Lower case, accents dropped (ü → u, é → e), so "fur elise" finds "Für Elise". */
 export function fold(s: string): string {
   return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").toLowerCase();
