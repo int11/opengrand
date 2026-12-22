@@ -54,6 +54,15 @@ test("a full view makes the tabs inert and leaves the notices usable; closing it
   view.remove();
   await tick(5);
   assert.ok(!doc.body.classList.contains("fullview-open"));
+  // the score view's own element: class fv, beside <body>
+  const fv = doc.createElement("div");
+  fv.className = "fv";
+  doc.documentElement.append(fv);
+  await tick(5);
+  assert.ok(doc.body.classList.contains("fullview-open"));
+  fv.remove();
+  await tick(5);
+  assert.ok(!doc.body.classList.contains("fullview-open"));
 });
 
 test("the panel bundle carries neither the full views nor their host", async () => {
