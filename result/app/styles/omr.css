@@ -1,0 +1,42 @@
+/* A PDF or photo made into a score (src/import/omrpanel.ts). App only, not in the panel's bundle. The second value of
+   each var() is for a page that has no tokens of that name. */
+.omr { max-width: 640px; }
+.omr h3 { margin: 0 0 8px; font-size: 20px; letter-spacing: 0; text-transform: none; color: var(--ink, #f5f5f5); overflow-wrap: anywhere; }
+.omr h3:focus { outline: none; }
+.omr-lead { display: block; margin: 8px 0; font-size: 16px; }
+.omr-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.omr-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 144px; margin: 12px 0; padding: 16px; border: 1px dashed #6b6b6b; border-radius: 16px; background: var(--s1, #151515); color: var(--dim, #a6a6a6); text-align: center; cursor: pointer; }
+.omr-drop strong { font-size: 18px; color: var(--ink, #f5f5f5); }
+.omr-drop.small { min-height: 48px; padding: 8px 16px; }
+.omr-drop.small strong { font-size: 16px; }
+.omr-drop:hover, .omr-drop.over { border-color: var(--teal, #35b5c1); background: var(--s2, #232323); }
+.omr-input:focus + .omr-drop { outline: 2px solid var(--teal, #35b5c1); outline-offset: 2px; }
+.omr-files { list-style: none; margin: 8px 0; padding: 0; counter-reset: page; }
+.omr-files li { display: flex; align-items: center; min-height: 52px; border-bottom: 1px solid var(--line, #2e2e2e); counter-increment: page; }
+.omr-files li::before { content: counter(page); flex: none; width: 28px; color: var(--dim, #a6a6a6); font-variant-numeric: tabular-nums; }
+/* the page number is often at the end of the name: wrap, never cut */
+.omr-files .omr-name { flex: 1; min-width: 0; padding: 8px 0; line-height: 1.3; overflow-wrap: anywhere; }
+.omr-files button { flex: none; width: 44px; min-height: 44px; margin-left: 4px; padding: 0; background: none; font-size: 18px; }
+.omr-files button:hover { background: var(--s2, #232323); }
+.omr-status:empty, .omr-said:empty { display: none; }
+.omr-status { margin: 12px 0; color: var(--warn, #f3d58a); }
+.omr progress { display: block; margin: 12px 0 20px; }
+.omr-steps { margin: 12px 0; padding-left: 24px; }
+.omr-steps li { margin: 0 0 12px; }
+.omr-steps code { display: inline-block; max-width: 100%; margin: 0 8px 8px 0; padding: 8px 12px; overflow-x: auto; white-space: nowrap; vertical-align: middle; border-radius: 8px; background: var(--s2, #232323); font-size: 14px; -webkit-user-select: all; user-select: all; }
+.omr-steps button { min-height: 44px; margin-bottom: 8px; }
+.omr-said { margin-left: 8px; color: var(--ok, #37c477); font-size: 14px; }
+.omr a { color: var(--teal, #35b5c1); }
+.omr-bars { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); grid-gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.omr-bars button { display: block; width: 100%; min-height: 56px; padding: 8px 12px; text-align: left; border-radius: 10px; background: var(--s2, #232323); }
+.omr-bars button:hover { background: var(--s3, #333333); }
+.omr-bars b, .omr-bars span { display: block; }
+.omr-bars b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.omr-bars span { font-size: 13px; color: var(--warn, #f3d58a); }
+.omr-notes { margin: 12px 0; padding-left: 20px; font-size: 14px; color: var(--dim, #a6a6a6); overflow-wrap: anywhere; }
+.omr-notes li { margin: 4px 0; }
+.omr-act { display: flex; flex-wrap: wrap; margin: 16px -4px 0; }
+.omr-act button { margin: 4px; min-height: 48px; }
+.omr-detail { margin: 8px 0 12px; font-size: 14px; color: var(--dim, #a6a6a6); }
+.omr-detail summary { padding: 10px 0; cursor: pointer; }
+.omr-detail pre { max-height: 200px; margin: 0; padding: 12px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; background: var(--s1, #151515); font-size: 12px; }

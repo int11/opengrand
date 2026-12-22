@@ -1,0 +1,292 @@
+// Converters: programs the user installed that turn one kind of file into another (a PDF or photo of a score into
+// MusicXML). The app ships none of them (size, AGPL): it looks for them in their usual install places, runs them and
+// hands the result to the page. Node only, no Electron, so node --test can run it with made-up programs.
+//
+// What the page can do is small on purpose: name a converter from the list below and give it file contents. Commands
+// and arguments are fixed here, are passed as an array (never a shell), and the files get names of our own in a fresh
+// temp folder that is removed afterwards. The page never sees a path.
+//
+// To add one, put an entry in CONVERTERS:
+//   kind      what it is for ("sheet": pictures of a score -> MusicXML); the page picks by it
+//   accept    input types it can read (keys of TYPES)
+//   exe       program name without .exe; dirs(env, platform) = folders to look in besides PATH
+//   override  environment variable with the full path of the program
+//   args      (input names, output folder) => arguments; the working directory is the output folder
+//   output    pattern of the result files
+//   progress  (line, state) => progress or null; reads one line the program printed. `state` lives as long as the job and starts as { files: count }
+"use strict";
+
+const childProcess = require("node:child_process");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+
+const PREFIX = "opengrand-conv-";
+const LIMITS = { files: 60, fileBytes: 100 << 20, totalBytes: 300 << 20, outputBytes: 64 << 20, idleMs: 15 * 60_000, totalMs: 120 * 60_000 };
+
+const starts = (...sig) => (b) => sig.every((v, i) => v === null || b[i] === v);
+const TYPES = {
+  pdf: (b) => Buffer.from(b.subarray(0, 1024)).includes("%PDF-"),
+  png: starts(0x89, 0x50, 0x4e, 0x47),
+  jpg: starts(0xff, 0xd8, 0xff),
+  wav: starts(0x52, 0x49, 0x46, 0x46, null, null, null, null, 0x57, 0x41, 0x56, 0x45),
+};
+
+const home = (env) => env.USERPROFILE || env.HOME || os.homedir();
+/** where `uv tool install` and pipx put programs */
+const pythonToolDirs = (env) => [env.UV_TOOL_BIN_DIR, env.XDG_BIN_HOME, path.join(home(env), ".local", "bin")];
+
+const AUDIVERIS_STEPS = ["LOAD", "BINARY", "SCALE", "GRID", "HEADERS", "STEM_SEEDS", "BEAMS", "LEDGERS", "HEADS", "STEMS", "REDUCTION", "CUE_BEAMS", "TEXTS", "MEASURES", "CHORDS", "CURVES", "SYMBOLS", "LINKS", "RHYTHMS", "PAGE"];
+
+const CONVERTERS = {
+  homr: {
+    kind: "sheet",
+    accept: ["pdf", "png", "jpg"],
+    exe: "homr",
+    override: "OPENGRAND_HOMR",
+    dirs: (env) => pythonToolDirs(env),
+    args: (files) => ["--no-title", ...files], // joins the pages in the order given
+    output: /\.musicxml$/i,
+    progress(line, s) {
+      let m;
+      if (/^Downloading \d+ models/.test(line)) return { stage: "download" };
+      if ((m = /^Merging (\d+) files/.exec(line))) s.pages = +m[1];
+      else if (/^Processing /.test(line)) (s.page = (s.page ?? 0) + 1), (s.done = 0), (s.staves = 0);
+      else if ((m = /^Systems after the repair of the layout: \[([\d, ]*)\]/.exec(line))) s.staves = m[1].split(",").reduce((a, v) => a + (+v || 0), 0);
+      else if (/^Inference Time Tromr/.test(line)) s.done++;
+      else return null;
+      if (!s.page) return { stage: "start", pages: s.pages };
+      // finding the staves is about a fifth of a page's work, reading them the rest
+      const part = s.staves ? 0.2 + 0.8 * Math.min(1, s.done / s.staves) : 0;
+      return { stage: "read", page: s.page, pages: s.pages, frac: s.pages ? (s.page - 1 + part) / s.pages : undefined };
+    },
+  },
+  audiveris: {
+    kind: "sheet",
+    accept: ["pdf", "png", "jpg"],
+    exe: "Audiveris",
+    override: "OPENGRAND_AUDIVERIS",
+    dirs: (env, platform) =>
+      platform === "win32"
+        ? [env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA].filter(Boolean).map((d) => path.join(d, "Audiveris"))
+        : ["/opt/audiveris/bin", "/Applications/Audiveris.app/Contents/MacOS"],
+    args: (files, out) => ["-batch", "-transcribe", "-export", "-output", out, "--", ...files],
+    output: /\.mxl$/i,
+    progress(line, s) {
+      let m;
+      if ((m = /\| (\d+) sheets? in /.exec(line))) s.pages = (s.pages ?? 0) + +m[1];
+      if (!(m = /\[(.*?)\]\s+StepMonitoring\s+\d+\s+\| (\w+)/.exec(line))) return null;
+      const at = AUDIVERIS_STEPS.indexOf(m[2]);
+      if (at < 0) return null;
+      s.seen ??= new Map(); // sheet -> share of its steps done
+      s.seen.set(m[1], at / AUDIVERIS_STEPS.length);
+      const pages = Math.max(s.pages ?? 1, s.seen.size, s.files ?? 1);
+      return { stage: "read", page: s.seen.size, pages, frac: [...s.seen.values()].reduce((a, v) => a + v, 0) / pages };
+    },
+  },
+};
+
+const isFile = (p) => {
+  try {
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/** Full path of the converter's program, or null. Only real programs: a .cmd / .bat would need a shell. */
+function findProgram(conv, env = process.env, platform = process.platform) {
+  const own = env[conv.override];
+  if (own) return path.isAbsolute(own) && isFile(own) ? own : null;
+  const name = platform === "win32" ? `${conv.exe}.exe` : conv.exe;
+  const dirs = [...conv.dirs(env, platform), ...(env.PATH || env.Path || "").split(platform === "win32" ? ";" : ":")];
+  for (const d of dirs) {
+    // relative PATH entries would mean "wherever the app was started"
+    if (d && path.isAbsolute(d) && isFile(path.join(d, name))) return path.join(d, name);
+  }
+  return null;
+}
+
+/** The bytes and type of each input, or an error code. The type comes from the content, not from the name. */
+function checkInputs(conv, files, limits = LIMITS) {
+  if (!Array.isArray(files) || !files.length || files.length > limits.files) return { error: "badinput" };
+  let total = 0;
+  const out = [];
+  for (const f of files) {
+    const data = f?.data;
+    if (!(data instanceof Uint8Array) || !data.length) return { error: "badinput" };
+    total += data.length;
+    if (data.length > limits.fileBytes || total > limits.totalBytes) return { error: "toobig" };
+    const type = conv.accept.find((t) => TYPES[t](data));
+    if (!type) return { error: "badtype" };
+    out.push({ data, type });
+  }
+  return { files: out };
+}
+
+/** Stops the program and everything it started (`wait`: before returning, when the app is about to be gone). */
+function killTree(child, platform, wait = false) {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+  if (platform === "win32") {
+    const cmd = [path.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }];
+    if (wait) childProcess.spawnSync(...cmd);
+    else childProcess.spawn(...cmd).on("error", () => child.kill());
+  } else {
+    try {
+      process.kill(-child.pid, "SIGKILL"); // its own process group (detached below)
+    } catch {
+      child.kill("SIGKILL");
+    }
+  }
+}
+
+function createConverters({ converters = CONVERTERS, env = process.env, platform = process.platform, tmpRoot = os.tmpdir(), limits: lim = {}, log = () => {} } = {}) {
+  const limits = { ...LIMITS, ...lim };
+  let job = null; // one at a time: these programs take all the memory and cores they can get
+  let swept = false;
+
+  /** folders a crash or a power cut left behind (a day old: another copy of the app may be at work) */
+  function sweep() {
+    if (swept) return;
+    swept = true;
+    try {
+      for (const n of fs.readdirSync(tmpRoot)) {
+        if (!n.startsWith(PREFIX)) continue;
+        const d = path.join(tmpRoot, n), st = fs.lstatSync(d);
+        if (st.isDirectory() && Date.now() - st.mtimeMs > 86_400_000) fs.rmSync(d, { recursive: true, force: true });
+      }
+    } catch (e) {
+      log(`converters: old folders not removed: ${e.code || e}`);
+    }
+  }
+
+  function list() {
+    sweep();
+    return Object.entries(converters).map(([id, c]) => ({ id, kind: c.kind, accept: [...c.accept], found: !!findProgram(c, env, platform) }));
+  }
+
+  /** The results in page order. Symbolic links and odd sizes are left alone. */
+  async function collect(dir, conv) {
+    const names = (await fs.promises.readdir(dir)).filter((n) => conv.output.test(n)).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    const out = [];
+    for (const name of names) {
+      const st = await fs.promises.lstat(path.join(dir, name));
+      if (st.isFile() && st.size && st.size <= limits.outputBytes) out.push({ name, data: new Uint8Array(await fs.promises.readFile(path.join(dir, name))) });
+    }
+    return out;
+  }
+
+  /** { ok: true, outputs: [{ name, data }] } or { ok: false, error, detail }; never rejects. */
+  async function run(jobId, id, files, onProgress = () => {}) {
+    const fail = (error, detail = "") => ({ ok: false, error, detail });
+    if (typeof jobId !== "string" || !/^[\w-]{1,64}$/.test(jobId)) return fail("badinput");
+    if (typeof id !== "string" || !Object.hasOwn(converters, id)) return fail("unknown");
+    if (job) return fail("busy");
+    const conv = converters[id];
+    const input = checkInputs(conv, files, limits);
+    if (input.error) return fail(input.error);
+    const program = findProgram(conv, env, platform);
+    if (!program) return fail("notfound");
+
+    const me = (job = { id: jobId, stop: null, kill: null, dir: null });
+    let dir = null;
+    const tail = []; // last lines, for the error text
+    try {
+      dir = me.dir = await fs.promises.mkdtemp(path.join(tmpRoot, PREFIX));
+      const names = [];
+      for (const [i, f] of input.files.entries()) {
+        const n = `in${String(i + 1).padStart(3, "0")}.${f.type}`;
+        await fs.promises.writeFile(path.join(dir, n), f.data, { flag: "wx" });
+        names.push(n);
+      }
+      if (me.stop) return fail(me.stop);
+      const code = await new Promise((resolve, reject) => {
+        const child = childProcess.spawn(program, conv.args(names, dir), {
+          cwd: dir,
+          env: { ...env, PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" },
+          shell: false,
+          windowsHide: true,
+          detached: platform !== "win32", // a process group of its own, so that cancel reaches its children
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+        const state = { files: names.length };
+        const kill = (why, wait) => ((me.stop ??= why), killTree(child, platform, wait));
+        me.kill = kill;
+        let idle = setTimeout(kill, limits.idleMs, "timeout");
+        const whole = setTimeout(kill, limits.totalMs, "timeout");
+        const line = (l) => {
+          if (!l.trim()) return;
+          tail.push(l.slice(0, 300));
+          if (tail.length > 12) tail.shift();
+          const p = conv.progress(l, state);
+          if (p && !me.stop) onProgress({ job: jobId, ...p });
+        };
+        for (const s of [child.stdout, child.stderr]) {
+          let rest = "";
+          s.setEncoding("utf8");
+          s.on("data", (d) => {
+            clearTimeout(idle);
+            idle = setTimeout(kill, limits.idleMs, "timeout");
+            const lines = (rest + d).split(/[\r\n]+/);
+            rest = lines.pop().slice(-4096);
+            lines.forEach(line);
+          });
+          s.on("end", () => line(rest));
+        }
+        const end = (fn) => (v) => (clearTimeout(idle), clearTimeout(whole), fn(v));
+        child.on("error", end(reject));
+        child.on("close", end(resolve));
+        try {
+          if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); // the piano link goes first
+        } catch {
+          /* not allowed: normal priority */
+        }
+      });
+      if (me.stop) return fail(me.stop);
+      const outputs = await collect(dir, conv);
+      // a result counts even with an exit code: Audiveris reports trouble on one page that way
+      if (outputs.length) return { ok: true, outputs, exitCode: code };
+      return fail(code ? "failed" : "nooutput", scrub(tail, dir, env));
+    } catch (e) {
+      log(`converters: ${id}: ${e.message || e}`);
+      return fail(me.stop || "failed", scrub([String(e.code || e.message || e)], dir, env));
+    } finally {
+      if (dir) {
+        // Windows keeps a killed program's files open for a moment
+        await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }).catch((e) => log(`converters: temp folder not removed: ${e.code || e}`));
+      }
+      if (job === me) job = null;
+    }
+  }
+
+  /** Stops the job (any job without an id: the page that asked is gone). True if there was one. */
+  function cancel(jobId) {
+    if (!job || (jobId !== undefined && job.id !== jobId)) return false;
+    job.stop ??= "cancelled";
+    job.kill?.("cancelled");
+    return true;
+  }
+
+  /** The app quits: stop the job and remove its folder before the process is gone. */
+  function dispose() {
+    if (!job) return;
+    job.stop ??= "cancelled";
+    job.kill?.("cancelled", true);
+    try {
+      if (job.dir) fs.rmSync(job.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch (e) {
+      log(`converters: temp folder not removed: ${e.code || e}`); // the next start's sweep takes it
+    }
+  }
+
+  return { list, run, cancel, dispose };
+}
+
+/** The program's last words without the user's folders in them. */
+function scrub(lines, dir, env) {
+  let s = lines.join("\n");
+  for (const p of [dir, home(env)]) if (p) s = s.split(p).join("…");
+  return s.slice(-1500);
+}
+
+module.exports = { CONVERTERS, LIMITS, TYPES, findProgram, checkInputs, createConverters };

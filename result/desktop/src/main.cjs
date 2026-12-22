@@ -12,6 +12,7 @@ const path = require("node:path");
 const policy = require("./policy.cjs");
 const updatePolicy = require("./updatepolicy.cjs");
 const { createUpdater } = require("./selfupdate.cjs");
+const { createConverters } = require("./converters.cjs");
 
 const log = (...a) => console.log("[ca79-desktop]", ...a);
 
@@ -255,6 +256,7 @@ ipcMain.on("bt:page", (e) => {
   inApp.cancelUntil = 0;
   reconnectArm = null;
   finishBluetooth("");
+  converters.cancel(); // its result has nobody to go to
 });
 ipcMain.on("bt:choose", (e, id) => {
   if (!fromApp(e)) return;
@@ -417,6 +419,19 @@ ipcMain.handle("upd:open", (e) => {
   return true;
 });
 
+// Converters the user installed (converters.cjs): score pictures -> MusicXML. The page names one and sends file contents.
+const converters = createConverters({ log });
+ipcMain.handle("conv:list", (e) => (fromApp(e) ? converters.list() : []));
+ipcMain.handle("conv:run", (e, job, id, files) => {
+  if (!fromApp(e)) return { ok: false, error: "refused", detail: "" };
+  return converters.run(job, id, files, (p) => {
+    if (!e.sender.isDestroyed()) e.sender.send("conv:progress", p);
+  });
+});
+ipcMain.on("conv:cancel", (e, job) => {
+  if (fromApp(e) && typeof job === "string") converters.cancel(job);
+});
+
 let mainWindow = null;
 
 // Window bounds survive restarts; the default is wide enough for the desktop layout (side nav at >= 900 px).
@@ -493,6 +508,7 @@ if (!app.requestSingleInstanceLock()) {
   // automation runs, whose test tool may start the exe again right away
   let helperPending = false;
   app.on("will-quit", (e) => {
+    converters.dispose();
     if (helperPending || !updater || opt.automation) return;
     const started = updater.apply({ relaunch: false });
     if (!started) return;
