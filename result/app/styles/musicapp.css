@@ -52,6 +52,9 @@
   .mu-row { position: relative; }
   .mu-txt { padding-right: 56px; }
   .mu-row > .mu-star, .mu-row > .row-more { position: absolute; top: 84px; right: 0; margin: 0; }
+  /* an imported score has no picture: only the word for its kind */
+  .mu-row[data-bare] .mu-kind { justify-content: flex-start; height: auto; background: none; }
+  .mu-row[data-bare] > .row-more { top: 24px; }
 }
 @media (min-width: 900px) { .mu-open:hover, .mu-more:hover { background: var(--s1); } }
 

@@ -164,7 +164,7 @@ function converter(ctx: AppContext, by: Importer): Live {
         // nothing on the screen is closed for it: a recording may run there
         const free = !document.querySelector("html > .fv");
         toast(t("「{name}」 is now in Sheet music.", { name: plain(open) }), 8000,
-          free ? { label: t("Open"), run: () => void keptOpen(key).then((o) => ctx.views!.openScore(o ?? open), () => ctx.views!.openScore(open)) } : undefined);
+          free ? { label: t("Open it"), run: () => void keptOpen(key).then((o) => ctx.views!.openScore(o ?? open), () => ctx.views!.openScore(open)) } : undefined);
       }, (e) => {
         if (l.kept === kept) l.kept = null; // Open tries again
         if (!shown()) line(w.title, cannotKeep(e), true);

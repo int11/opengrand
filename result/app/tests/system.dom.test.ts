@@ -262,7 +262,7 @@ test("settings layout: a 「전원」 card with the auto power-off; the piano's 
   i18n.setLang("ko");
   const el = S.settingsScreen(store, ctx);
   const titles = [...el.querySelectorAll(":scope > section > h3")].map((h) => h.textContent);
-  assert.deepEqual(titles.slice(0, 6), ["앱 · 화면", "튜닝 · 키 트랜스포즈", "스피커 / 헤드폰", "전원", "MIDI", "시스템"]);
+  assert.deepEqual(titles.slice(0, 6), ["앱 · 화면", "튜닝 · 조옮김", "스피커 / 헤드폰", "전원", "MIDI", "시스템"]);
   assert.ok(!titles.includes("블루투스") && !titles.includes("Bluetooth"), "no Bluetooth card on Settings");
   const power = el.querySelector<HTMLElement>("#power-settings")!;
   assert.equal(field<HTMLSelectElement>(power, "자동 전원 꺼짐").tagName, "SELECT", "the stock auto power-off row is in 「전원」");

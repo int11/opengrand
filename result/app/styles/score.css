@@ -3,7 +3,7 @@
    with the display scale and on a tablet, so the paper itself is never scaled by the page. */
 .fv {
   --u: calc(1px * var(--ui-scale, 1));
-  --fs1: #151515; --fs2: #232323; --fline: #2e2e2e; --fink: #f5f5f5; --fdim: #a6a6a6; --fteal: #35b5c1; --frec: #e23d40;
+  --fs1: #151515; --fs2: #232323; --fline: #2e2e2e; --fink: #f5f5f5; --fdim: #a6a6a6; --fteal: #35b5c1; --frec: #d93538;
   position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 200; overflow: hidden;
   background: #000; color: var(--fink); font-size: calc(16 * var(--u)); line-height: 1.4; outline: none;
   -webkit-user-select: none; user-select: none;

@@ -66,7 +66,7 @@ export function roll(): Roll {
       g.fillRect(a, y(n.key) + 1, Math.max(3, b - a), Math.max(3, row - 2));
     }
     g.globalAlpha = 1;
-    g.fillStyle = "#e23d40";
+    g.fillStyle = "#d93538";
     g.fillRect(Math.round(x0), 0, 2, ch);
   };
 

@@ -49,7 +49,7 @@ export function keptRows(list: HTMLElement, attr: string): (r: KeptRow) => HTMLE
         x.querySelector(".row-more")!.setAttribute("aria-expanded", String(on));
       }
     } });
-    return h("div", { class: "mu-row", [attr]: r.id },
+    return h("div", { class: "mu-row", [attr]: r.id, "data-bare": r.picture.dataset.none },
       h("button", { type: "button", class: "mu-open", "data-act": r.acts[0], onclick: () => r.open() },
         r.picture,
         h("span", { class: "mu-txt" }, h("span", { class: "mu-name" }, r.title), h("span", { class: "mu-sub" }, r.sub))),
