@@ -11,8 +11,8 @@ const INFO = "info";
 const DATA = "data";
 
 export interface KeptInfo { id: string; title: string; created: number }
-/** The texts of the failures. */
-export interface KeptWords { none(): string; blocked(e: string): string; full(): string; gone(): string }
+/** The texts of the failures; `held`: another window of the app keeps the database from being opened. */
+export interface KeptWords { none(): string; blocked(e: string): string; full(): string; gone(): string; held(): string }
 
 export interface KeptStore<I extends KeptInfo, D extends object> {
   /** newest first */
@@ -47,28 +47,37 @@ export function keptStore<I extends KeptInfo, D extends object>(idb: IDBFactory 
     return new Error(x?.name === "QuotaExceededError" ? say.full() : say.blocked(x?.message || x?.name || "?"));
   };
   let db: Promise<IDBDatabase> | null = null;
-  const open = (): Promise<IDBDatabase> => (db ??= new Promise<IDBDatabase>((res, rej) => {
-    if (!idb) return rej(new Error(say.none()));
-    let req: IDBOpenDBRequest;
-    try {
-      req = idb.open(name, 1); // throws in a sandboxed page
-    } catch (e) {
-      return rej(reason(e));
-    }
-    req.onupgradeneeded = () => {
-      for (const s of [INFO, DATA]) req.result.createObjectStore(s, { keyPath: "id" });
-    };
-    req.onerror = () => rej(reason(req.error));
-    req.onsuccess = () => {
-      // another window with a newer app upgrades, or the browser drops the connection: open again at the next call
-      req.result.onversionchange = () => { req.result.close(); db = null; };
-      req.result.onclose = () => { db = null; };
-      res(req.result);
-    };
-  }).catch((e) => {
-    db = null; // asked again next time
-    throw e;
-  }));
+  const open = (): Promise<IDBDatabase> => db ?? (db = connect());
+  const connect = (): Promise<IDBDatabase> => {
+    const forget = () => { if (db === mine) db = null; }; // a newer connection stays
+    const mine: Promise<IDBDatabase> = new Promise<IDBDatabase>((res, rej) => {
+      if (!idb) return rej(new Error(say.none()));
+      let req: IDBOpenDBRequest;
+      try {
+        req = idb.open(name, 1); // throws in a sandboxed page
+      } catch (e) {
+        return rej(reason(e));
+      }
+      req.onupgradeneeded = () => {
+        for (const s of [INFO, DATA]) req.result.createObjectStore(s, { keyPath: "id" });
+      };
+      req.onerror = () => rej(reason(req.error));
+      // a window that does not let go of an older version: without this the call would wait for it, saying nothing
+      let gaveUp = false;
+      req.onblocked = () => { gaveUp = true; rej(new Error(say.held())); };
+      req.onsuccess = () => {
+        if (gaveUp) return req.result.close(); // the next call opens its own
+        // another window with a newer app upgrades, or the browser drops the connection: open again at the next call
+        req.result.onversionchange = () => { req.result.close(); forget(); };
+        req.result.onclose = forget;
+        res(req.result);
+      };
+    }).catch((e) => {
+      forget(); // asked again next time
+      throw e;
+    });
+    return mine;
+  };
 
   /** One transaction; the result is what `f` put into its box when the transaction is complete (on disk). */
   const tx = async <T>(mode: IDBTransactionMode, stores: string[], f: (get: (s: string) => IDBObjectStore, box: { v: T }) => void, init: T): Promise<T> => {
@@ -78,7 +87,10 @@ export function keptStore<I extends KeptInfo, D extends object>(idb: IDBFactory 
       try {
         const x = d.transaction(stores, mode);
         x.oncomplete = () => res(box.v);
-        x.onabort = x.onerror = () => rej(reason(x.error));
+        // a failed request's error comes first, when the transaction has none yet; the abort that follows ends it
+        let why: unknown = null;
+        x.onerror = (e) => { why ??= (e.target as IDBRequest | null)?.error; };
+        x.onabort = () => rej(reason(x.error ?? why));
         f((s) => x.objectStore(s), box);
       } catch (e) {
         db = null;
@@ -88,8 +100,28 @@ export function keptStore<I extends KeptInfo, D extends object>(idb: IDBFactory 
   };
 
   const subs = new Set<() => void>();
-  const changed = () => {
+  const tell = () => {
     for (const f of [...subs]) f();
+  };
+  // another window of the app shows the same list: it hears of a change here, and this one of a change there
+  let bus: BroadcastChannel | null | undefined;
+  const channel = (): BroadcastChannel | null => {
+    if (bus !== undefined) return bus;
+    bus = null;
+    if (idb && typeof BroadcastChannel === "function") {
+      try {
+        bus = new BroadcastChannel(name);
+        bus.onmessage = tell;
+        (bus as { unref?(): void }).unref?.(); // Node (the tests): it does not keep the process running
+      } catch {
+        bus = null; // a page that may store nothing: this window only
+      }
+    }
+    return bus;
+  };
+  const changed = () => {
+    tell();
+    channel()?.postMessage(1);
   };
 
   return {
@@ -141,6 +173,7 @@ export function keptStore<I extends KeptInfo, D extends object>(idb: IDBFactory 
     },
     onChange(fn) {
       subs.add(fn);
+      channel();
       return () => subs.delete(fn);
     },
   };

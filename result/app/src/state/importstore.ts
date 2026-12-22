@@ -21,6 +21,7 @@ export function idbImportStore(idb: IDBFactory | null | undefined): ImportStore 
     blocked: (e) => t("The browser does not let the app keep imported scores: {e}", { e }),
     full: () => t("This device has no room left for the score."),
     gone: () => t("The score is no longer there."),
+    held: () => t("Another window of the app holds the storage. Close it and try again."),
   });
 }
 
