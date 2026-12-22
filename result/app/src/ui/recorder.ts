@@ -129,6 +129,8 @@ export interface RecorderHost {
   root: HTMLElement;
   /** something the bar shows may have changed */
   changed?(): void;
+  /** the screen has left the page, but its word on what the piano plays or records is still asked for */
+  needed?(): boolean;
   /** the panel's built-in player (ui/builtin.ts) stops before the piano plays or records */
   stopOthers?(): void;
 }
@@ -753,7 +755,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   let seen = false;
   const offMsg = store.onMessage((msg) => {
     if (el.isConnected) seen = true;
-    else if (seen) return void offMsg(); // the screen was replaced
+    else if (seen && !host.needed?.()) return void offMsg(); // the screen was replaced
     if (msg.v1 !== 0x52) return;
     if (msg.v2 === 0x08 || msg.v2 === 0x03) answered(); // Music, MusicProgress
     // field 2026-11-23: right after a USB stop the bar said 「재생 중 · 곡 2 · 13/13마디」 for a second or two - the USB
@@ -841,7 +843,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     let on = false;
     const off = s.onMidi((msg) => {
       if (el.isConnected) on = true;
-      else if (on) return void off(); // the screen was replaced
+      else if (on && !host.needed?.()) return void off(); // the screen was replaced
       const n = parseRecorderNotice(msg);
       if (!n || !m.rec) return;
       answered();

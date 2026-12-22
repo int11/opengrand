@@ -67,6 +67,8 @@ const onUnload = (e: BeforeUnloadEvent) => {
 export interface RecordView {
   readonly root: HTMLElement;
   readonly open: boolean;
+  /** something is being played into it (from the count-in on) */
+  readonly recording: boolean;
   close(): void;
 }
 
@@ -500,5 +502,5 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     // it was still being kept, or could not be: tried again
     void keepNow(last).then((ok) => { last.stays ||= ok; if (!dead && res === last) drawSaved(); });
   } else setup();
-  return { root, get open() { return me.open; }, close: () => me.close() };
+  return { root, get open() { return me.open; }, get recording() { return !!cap; }, close: () => me.close() };
 }
