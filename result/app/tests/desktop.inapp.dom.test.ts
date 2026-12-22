@@ -60,7 +60,7 @@ test("desktop: 「연결」 → the dialog searches and lists; Close cancels qui
   assert.equal(requests, 1, "requestDevice inside the click");
   await tick(20);
   const dlg = doc.querySelector<HTMLElement>("#picker")!;
-  assert.equal(doc.querySelectorAll("dialog").length, 1, "one dialog");
+  assert.equal(doc.querySelectorAll("dialog[open]").length, 1, "one dialog");
   assert.equal(dlg.querySelector("#bt-pair"), null);
   assert.equal(dlg.querySelector<HTMLElement>("#bt-scan")!.dataset.state, "scanning");
   listener!([{ deviceId: "BB:02", deviceName: "KAWAI CA79" }, { deviceId: "AA:01", deviceName: "Headphones" }]);

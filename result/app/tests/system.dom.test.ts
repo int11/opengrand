@@ -50,7 +50,7 @@ test("settings load defaults, repair bad values and survive a throwing storage",
   assert.equal(s.scale, 100);
   localStorage.setItem("ca79ng.settings", JSON.stringify({ brightness: 99, scale: 7, autoOffMin: 7, startTab: "nope", lang: "xx" }));
   const r = settings.loadSettings();
-  assert.deepEqual([r.brightness, r.scale, r.autoOffMin, r.startTab, r.lang], [10, 100, 0, "sound", "en"]);
+  assert.deepEqual([r.brightness, r.scale, r.autoOffMin, r.startTab, r.lang], [10, 100, 0, "music", "en"]);
   // the Piano tab is in the Sound tab since 2026-11-09: a stored "piano" start screen opens the Sound tab
   localStorage.setItem("ca79ng.settings", JSON.stringify({ startTab: "piano" }));
   assert.equal(settings.loadSettings().startTab, "sound");
@@ -124,6 +124,22 @@ test("startup screen choice is persisted and offers every tab", () => {
   assert.equal(sel.options.length, settings.TAB_IDS.length);
   change(sel, "metronome");
   assert.equal(settings.loadSettings().startTab, "metronome");
+  change(sel, "sound");
+  assert.equal(settings.loadSettings().startTab, "sound", "chosen on purpose: kept");
+});
+
+test("startup screen nobody chose: Music in the app, also when an older version saved its own default; Sound on the piano's panel", async () => {
+  assert.equal(settings.DEFAULT_SETTINGS.startTab, "music");
+  const of = (v: unknown, S = settings) => S.loadSettings({ getItem: () => JSON.stringify(v) } as unknown as Storage).startTab;
+  assert.equal(of({}), "music");
+  assert.equal(of({ lang: "ko", startTab: "sound" }), "music", "saved along with the language, never chosen");
+  assert.equal(of({ startTab: "sound", startSet: true }), "sound");
+  assert.equal(of({ startTab: "chords" }), "chords");
+  (globalThis as Record<string, unknown>).kwmcore = {};
+  const panel = await import("../src/state/settings.ts?panel" as string) as typeof settings;
+  delete (globalThis as Record<string, unknown>).kwmcore;
+  assert.equal(of({}, panel), "sound");
+  assert.equal(of({ startTab: "music" }, panel), "music");
 });
 
 test("language: switching to Japanese/Korean persists, re-renders and translates every UI string", async () => {
