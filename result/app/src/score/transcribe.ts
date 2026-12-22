@@ -545,7 +545,15 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   const touch = shares.length >= 8 ? Math.min(0.95, Math.max(0.55, shares[shares.length >> 1])) : 0.87;
   const staves = parts.map((ps) => {
     const len = { ends, pieces: pieces(false), restPieces: pieces(true), touch, ms: qms / DIV, beat };
-    const out = ps.map((p) => ({ p, ...writtenEnd(p.tick, p.hold, p.next, { ...len, pedal: pedalled(p.off), second: p.second }) }));
+    // nothing follows a staff's last chord: it is weighed against the rests up to its bar line, and a key held on past
+    // that line is no reason for a tie unless it sounds more than twice as long as the bar has room
+    const lastBar = (p: Part) => {
+      let end = (Math.floor(p.tick / measureTicks + 1e-9) + 1) * measureTicks;
+      while (p.hold / touch > 2 * (end - p.tick)) end += measureTicks;
+      return end;
+    };
+    const nextOf = (p: Part) => (p.next === Infinity && !p.second ? lastBar(p) : p.next);
+    const out = ps.map((p) => ({ p, ...writtenEnd(p.tick, p.hold, nextOf(p), { ...len, pedal: pedalled(p.off), second: p.second }) }));
     // a second voice that nothing sounds against is the first voice
     const first = out.filter((x) => !x.p.second);
     const chords: QChord[] = [];

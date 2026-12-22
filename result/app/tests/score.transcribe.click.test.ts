@@ -91,3 +91,15 @@ test("pedal: a quick change is one line ending where the next begins, a real lif
   const types = [...toMusicXml(rec, asApp).xml.matchAll(/<pedal type="(\w+)" line="yes"/g)].map((m) => m[1]);
   assert.deepEqual(types, Array.from({ length: 5 }, () => ["start", "stop"]).flat());
 });
+
+test("the first note stands on the beat, the last one is a plain note up to its bar line, however long it is held", () => {
+  const tune: [number, number, number][] = [[0, 1, 60], [1, 1, 62], [2, 1, 64], [3, 1, 65], [4, 1, 67], [5, 1, 67], [6, 2, 67], [8, .5, 69], [8.5, .5, 67], [9, 1, 65], [10, 1, 64], [11, 1, 62], [12, 4, 60]];
+  for (const late of [-30, 0, 40, 80]) for (const held of [0.8, 1, 1.15, 1.4]) {
+    const notes: PerfNote[] = tune.map(([q, d, pitch]) => { const on = ORIGIN + q * 600 + late; return { on, off: on + d * 600 * (q === 12 ? held : 0.88), pitch, vel: 64, ch: 0 }; });
+    const { xml, transcription: tr } = toMusicXml({ events: [], notes, pedals: [], length: ORIGIN + 20 * 600, meter: METER, countIn: ORIGIN }, asApp);
+    const all = tr.staves.flat().sort((a, b) => a.start - b.start), what = `${late} ms, held ${held}`;
+    assert.equal(all[0].start, 0, what);
+    assert.deepEqual([all[all.length - 1].start, all[all.length - 1].dur], [144, 48], what);
+    assert.ok(!/<tie |<type>32nd/.test(xml), what);
+  }
+});
