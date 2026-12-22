@@ -9,7 +9,7 @@
 //     bar. With a fixed `grid`: followTempo and chooseGrid.
 //  4. hands: beam search over the onsets in time order; at each one the chord is cut at one pitch (upper part right
 //     hand, lower part left - hands do not cross inside one chord), cost = distance of each hand's mean pitch from
-//     where it was + a stretch penalty (> a fifth, steep > an octave) + a pull to its side of middle C + a jump
+//     where it was + a stretch penalty (> a fifth, steep > an octave) + a light pull to its side of middle C + a jump
 //     penalty - a bonus for cutting at the chord's widest gap.
 //  5. voices and written lengths (voices.ts): a second voice where keys are held against moving ones.
 //  6. key: Temperley's profiles on the duration-weighted pitch classes; a long part in another key gets its own signature
@@ -198,10 +198,13 @@ export function chooseGrid(pos: number[], qms: number, grid: Grid): Map<number, 
 interface Held { pitch: number; off: number }
 interface Hyp { cost: number; posR: number; posL: number; heldR: Held[]; heldL: Held[]; cut: number; up: Hyp | null }
 
+/** Costs of splitHands (per semitone where they multiply a distance), chosen on the tuning half of the library. */
+const HANDS = { near: 0.3, keep: 0.7, stretch: 0.25, side: 0.2, off: 7, gap: 0.45, jump: 1.5, jumpAt: 12, reach: 3, cross: 1, idle: 0.5 };
+
 /** Staff (0 = right/treble, 1 = left/bass) for each note of each onset group (pitches sorted low to high). `times` = when
  * each group is struck and each of its keys let go: a hand cannot reach far from the keys it still holds. */
 export function splitHands(groups: number[][], beam = 24, times?: { t: number; off: number[] }[]): number[][] {
-  const MID = 60;
+  const MID = 60, K = HANDS;
   let hyps: Hyp[] = [{ cost: 0, posR: 67, posL: 50, heldR: [], heldL: [], cut: 0, up: null }];
   const none: Held[] = [];
   groups.forEach((ps, gi) => {
@@ -219,27 +222,32 @@ export function splitHands(groups: number[][], beam = 24, times?: { t: number; o
         for (const [m, cnt, lo, hi, pos, held] of [[meanR, nR, ps[k], ps[n - 1], h.posR, hr], [meanL, k, ps[0], ps[k - 1], h.posL, hl]] as const) {
           if (!cnt) continue;
           const wide = hi - lo;
-          c += Math.abs(m - pos) * 0.5 + (wide > 12 ? (wide - 12) * 6 : 0);
+          c += Math.abs(m - pos) * K.near + (wide > 12 ? (wide - 12) * 6 : 0);
           // a stretched hand costs, a compact one does not
-          if (wide > 7) c += (wide - 7) * 0.4;
+          if (wide > 7) c += (wide - 7) * K.stretch;
           for (const x of held) {
             const reach = Math.max(hi - x.pitch, x.pitch - lo);
-            if (reach > 13) c += Math.min(6, (reach - 13) * 1.5);
+            if (reach > 13) c += Math.min(6, (reach - 13) * K.reach);
           }
         }
         // each hand stays on its side of middle C
-        for (let i = k; i < n; i++) c += Math.max(0, MID - 5 - ps[i]) * 1.5;
-        for (let i = 0; i < k; i++) c += Math.max(0, ps[i] - (MID + 4)) * 1.5;
+        for (let i = k; i < n; i++) c += Math.max(0, MID - K.off - ps[i]) * K.side;
+        for (let i = 0; i < k; i++) c += Math.max(0, ps[i] - (MID + K.off)) * K.side;
         // the cut goes where the chord has its widest gap
-        if (k > 0 && k < n) c -= 0.3 * (ps[k] - ps[k - 1]);
+        if (k > 0 && k < n) c -= K.gap * (ps[k] - ps[k - 1]);
         // a hand's nearest note far from where it was is a jump
-        if (nR && Math.abs(ps[k] - h.posR) > 12) c += 3;
-        if (k && Math.abs(ps[k - 1] - h.posL) > 12) c += 3;
+        if (nR && Math.abs(ps[k] - h.posR) > K.jumpAt) c += K.jump;
+        if (k && Math.abs(ps[k - 1] - h.posL) > K.jumpAt) c += K.jump;
+        // the hands seldom pass each other
+        if (nR && ps[k] < h.posL) c += K.cross;
+        if (k && ps[k - 1] > h.posR) c += K.cross;
+        // one voice each rather than a lone hand playing chords
+        if (n > 1 && (!nR || !k)) c += K.idle;
         const hold = (i: number): Held => ({ pitch: ps[i], off: tm!.off[i] });
         next.push({
           cost: h.cost + c,
-          posR: nR ? 0.4 * h.posR + 0.6 * meanR : h.posR,
-          posL: k ? 0.4 * h.posL + 0.6 * meanL : h.posL,
+          posR: nR ? K.keep * h.posR + (1 - K.keep) * meanR : h.posR,
+          posL: k ? K.keep * h.posL + (1 - K.keep) * meanL : h.posL,
           heldR: tm && nR ? [...hr, ...ps.slice(k).map((_, i) => hold(k + i))] : hr,
           heldL: tm && k ? [...hl, ...ps.slice(0, k).map((_, i) => hold(i))] : hl,
           cut: k,
