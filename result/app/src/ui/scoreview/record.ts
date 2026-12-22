@@ -59,6 +59,8 @@ const undraft = (r: Result) => { drafts = drafts.filter((d) => d !== r); };
 export interface RecordView {
   readonly root: HTMLElement;
   readonly open: boolean;
+  /** something is being played into it (from the count-in on) */
+  readonly recording: boolean;
   close(): void;
 }
 
@@ -475,5 +477,5 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     showResult();
     if (last.slot.busy) void keepNow(last).then(() => { if (!dead && res === last) drawSaved(); }); // it was still being kept
   } else setup();
-  return { root, get open() { return me.open; }, close: () => me.close() };
+  return { root, get open() { return me.open; }, get recording() { return !!cap; }, close: () => me.close() };
 }

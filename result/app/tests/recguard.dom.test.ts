@@ -305,6 +305,30 @@ test("the Music tab's stop says that it was replaced", async () => {
   assert.ok(p.cmds.includes(2));
 });
 
+test("another tab is shown: what the piano plays and records is still known, and ended first", async () => {
+  const { p, ctx, el, to } = await world();
+  await to(1);
+  el.remove();
+  assert.equal(await ctx.hush!(), true);
+  assert.ok(p.cmds.includes(2), "the piano song is stopped");
+  await to(2);
+  assert.equal(ctx.hush!(), null);
+  await to(4); // begun at the piano meanwhile
+  assert.ok(ctx.pianoRec!());
+  ctx.views!.openScore({ kind: "file", name: "x.musicxml", data: new TextEncoder().encode(xmlOf()) });
+  await tick(100);
+  p.midi.length = 0;
+  act("play");
+  await tick(200);
+  assert.deepEqual(p.midi, [], "nothing sounds into it");
+  await to(2);
+  assert.equal(ctx.pianoRec!(), null);
+  // the next Music tab takes over
+  const mine = ctx.hush;
+  document.body.append(musicScreen(ctx.store, ctx));
+  assert.notEqual(ctx.hush, mine);
+});
+
 test("the save sheet makes no file when its stop was replaced", async () => {
   const pp = await pianoPair();
   const store = new ParamStore();
