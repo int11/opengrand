@@ -116,3 +116,9 @@ test("tab changes: a replaced tab leaves no control binding behind", async () =>
   open("settings");
   assert.equal(boundControls(), one, "bindings of replaced tabs are still in the map");
 });
+
+test("the rail's status line is short; the whole line is its tooltip", () => {
+  const st = doc.querySelector<HTMLElement>("header .status")!;
+  assert.ok(st.dataset.brief && st.dataset.brief.length <= 14, st.dataset.brief);
+  assert.equal(st.title, st.textContent);
+});

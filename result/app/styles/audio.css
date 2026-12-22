@@ -1,12 +1,12 @@
 /* A piano recording made into a score (src/import/audiopanel.ts). App only, not in the panel's bundle. The second value
    of each var() is for a page that has no tokens of that name. */
 .audioimp { max-width: 640px; }
-.audioimp h3 { margin: 0 0 8px; font-size: 20px; letter-spacing: 0; text-transform: none; color: var(--ink, #f5f5f5); overflow-wrap: anywhere; }
+.audioimp h3 { margin: 0 0 8px; font-size: var(--fs-h2); letter-spacing: 0; text-transform: none; color: var(--ink, #f5f5f5); overflow-wrap: anywhere; }
 .audioimp h3:focus { outline: none; }
-.audioimp-lead { display: block; margin: 8px 0; font-size: 16px; font-variant-numeric: tabular-nums; }
+.audioimp-lead { display: block; margin: 8px 0; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
 .audioimp-input { position: absolute; width: 1px; height: 1px; opacity: 0; }
 .audioimp-drop { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 144px; margin: 12px 0; padding: 16px; border: 1px dashed #6b6b6b; border-radius: 16px; background: var(--s1, #151515); color: var(--dim, #a6a6a6); text-align: center; cursor: pointer; }
-.audioimp-drop strong { font-size: 18px; color: var(--ink, #f5f5f5); }
+.audioimp-drop strong { font-size: var(--fs-lg); color: var(--ink, #f5f5f5); }
 .audioimp-drop:hover, .audioimp-drop.over { border-color: var(--teal, #35b5c1); background: var(--s2, #232323); }
 .audioimp-input:focus-visible + .audioimp-drop { outline: 2px solid var(--teal, #35b5c1); outline-offset: 2px; }
 .audioimp-status { margin: 12px 0; color: var(--warn, #f3d58a); }
