@@ -3,24 +3,25 @@
 // tick 0 = beat 1 of bar 1 (the end of the count-in), a pickup has negative ticks.
 //
 // Steps:
-//  1. tempo / meter: the given ones (metronome, count-in), or estimateTempo (optional, simple grid search); then
-//     followTempo adapts phase and period to the player onset by onset (a player drifts from any fixed grid).
-//  2. chords: onsets within chordMs of a group's first onset are one onset (their mean).
-//  3. grid per quarter beat: the subdivision (1, 2, 4 straight; 3, 6 triplets) with the least cost = squared
-//     timing error (in units of SIGMA_MS) + a complexity penalty; onsets snap to it (the next downbeat included).
-//  4. ends: a note held >= 3/4 of the way to the next onset on its staff lasts to it (legato); otherwise its
-//     value = held / 0.9 from the snapped onset, snapped to quarters (>= 1.75 quarters) or eighths / triplet eighths.
-//  5. hands: beam search over the onsets in time order; at each one the chord is cut at one pitch (upper part right
+//  1. ornaments (ornaments.ts): trills, mordents, turns and grace notes become a sign on their main note.
+//  2. chords: onsets within chordMs of a group's first onset are one onset (their mean); a rolled chord is one onset too.
+//  3. beats (beats.ts): trackBeats follows the player from the given tempo and bar 1, or findMeter looks for beat and
+//     bar. With a fixed `grid`: followTempo and chooseGrid.
+//  4. hands: beam search over the onsets in time order; at each one the chord is cut at one pitch (upper part right
 //     hand, lower part left - hands do not cross inside one chord), cost = distance of each hand's mean pitch from
 //     where it was + a stretch penalty (> a fifth, steep > an octave) + a pull to its side of middle C + a jump
 //     penalty - a bonus for cutting at the chord's widest gap.
-//  6. key: Krumhansl-Kessler profiles on the duration-weighted pitch classes (key.ts).
+//  5. voices and written lengths (voices.ts): a second voice where keys are held against moving ones.
+//  6. key: Temperley's profiles on the duration-weighted pitch classes (key.ts).
 //  7. damper pedal: CC 64 crossing 64 = down / up, snapped to the grid.
+import { findMeter, onsetFeatures, trackBeats, type Group } from "./beats.ts";
 import type { Meter, PerfNote, PerfPedal, Recording } from "./capture.ts";
 import { estimateKey, keyName, keyOf, type Key } from "./key.ts";
+import { DIV, noteValues, onTriplet } from "./notevalues.ts";
+import { foldOrnaments, type FoldedNote, type OrnamentMark } from "./ornaments.ts";
+import { splitVoices, writtenEnd, type VoiceOnset } from "./voices.ts";
 
-/** Ticks per quarter note: 1, 2, 3, 4 and 6 subdivisions all land on whole ticks. */
-export const DIV = 12;
+export { DIV };
 
 export type Grid = "auto" | 1 | 2 | 3 | 4 | 6;
 
@@ -39,15 +40,24 @@ export interface TranscribeOptions {
   pedal?: boolean;
   /** follow the player's tempo from the given one (default true; false = a fixed grid from the origin) */
   follow?: boolean;
+  /** nobody played to the given tempo (no metronome was running): `meter` counts for its time signature only, tempo and
+   * bar 1 are looked for */
+  free?: boolean;
 }
 
 export interface QChord {
   /** tick of the onset */
   start: number;
-  /** ticks until it ends (the next onset on the staff at most) */
+  /** ticks until it ends (the next onset of its voice at most) */
   dur: number;
   /** MIDI keys, low to high */
   pitches: number[];
+  /** 2 = the staff's second (lower) voice; it may overlap the first */
+  voice?: 2;
+  /** grace notes before it, in order */
+  graces?: number[];
+  mark?: OrnamentMark;
+  staccato?: boolean;
 }
 
 export interface Transcription {
@@ -56,11 +66,13 @@ export interface Transcription {
   key: Key;
   /** ticks of the pickup before bar 1 (0 = none; whole beats) */
   pickup: number;
+  /** ticks of a beat: a quarter, in 3/8, 6/8, 9/8, 12/8 a dotted quarter */
+  beatTicks: number;
   /** ticks of a full bar */
   measureTicks: number;
   /** [right hand / treble, left hand / bass] */
   staves: [QChord[], QChord[]];
-  /** quarter beats (index = floor(tick / DIV)) written with a triplet grid */
+  /** quarter beats (index = floor(tick / DIV)) with triplet onsets */
   tripletBeats: Set<number>;
   /** damper pedal changes */
   pedals: { tick: number; down: boolean }[];
@@ -77,18 +89,16 @@ export interface TranscribeReport {
   key: string;
   notes: number;
   onsets: number;
-  /** number of beats with each chosen subdivision */
+  /** number of beats with each subdivision */
   grid: Record<string, number>;
   /** notes per staff */
   staffNotes: [number, number];
-  /** mean |onset - grid| in ms */
+  /** mean distance of the onsets from an even course through their neighbours, in ms */
   meanErrorMs: number;
 }
 
 export const SIGMA_MS = 25;
 const GRID_PENALTY: Record<number, number> = { 1: 0, 2: 0.3, 4: 1.2, 3: 1.6, 6: 3.5 };
-
-interface Group { t: number; notes: PerfNote[] }
 
 /** Onset groups (chords): each note joins the group whose first onset is within chordMs. */
 export function groupOnsets(notes: PerfNote[], chordMs: number): Group[] {
@@ -181,46 +191,65 @@ export function chooseGrid(pos: number[], qms: number, grid: Grid): Map<number, 
   return out;
 }
 
-interface Hyp { cost: number; posR: number; posL: number; assign: number[] }
+interface Held { pitch: number; off: number }
+interface Hyp { cost: number; posR: number; posL: number; heldR: Held[]; heldL: Held[]; cut: number; up: Hyp | null }
 
-/** Staff (0 = right/treble, 1 = left/bass) for each note of each onset group (pitches sorted low to high). */
-export function splitHands(groups: number[][], beam = 24): number[][] {
+/** Staff (0 = right/treble, 1 = left/bass) for each note of each onset group (pitches sorted low to high). `times` = when
+ * each group is struck and each of its keys let go: a hand cannot reach far from the keys it still holds. */
+export function splitHands(groups: number[][], beam = 24, times?: { t: number; off: number[] }[]): number[][] {
   const MID = 60;
-  let hyps: Hyp[] = [{ cost: 0, posR: 67, posL: 50, assign: [] }];
-  for (const ps of groups) {
+  let hyps: Hyp[] = [{ cost: 0, posR: 67, posL: 50, heldR: [], heldL: [], cut: 0, up: null }];
+  const none: Held[] = [];
+  groups.forEach((ps, gi) => {
     const next: Hyp[] = [];
+    const tm = times?.[gi];
+    const sum = [0];
+    for (const p of ps) sum.push(sum[sum.length - 1] + p);
+    const n = ps.length;
     for (const h of hyps) {
+      const hr = tm ? h.heldR.filter((x) => x.off > tm.t + 40) : none, hl = tm ? h.heldL.filter((x) => x.off > tm.t + 40) : none;
       // cut k: ps[0..k) left, ps[k..) right
-      for (let k = 0; k <= ps.length; k++) {
-        const L = ps.slice(0, k), R = ps.slice(k);
-        const mean = (a: number[]) => a.reduce((s, x) => s + x, 0) / a.length;
+      for (let k = 0; k <= n; k++) {
+        const nR = n - k, meanR = nR ? (sum[n] - sum[k]) / nR : 0, meanL = k ? sum[k] / k : 0;
         let c = 0;
-        if (R.length) c += Math.abs(mean(R) - h.posR) * 0.5 + (R[R.length - 1] - R[0] > 12 ? (R[R.length - 1] - R[0] - 12) * 6 : 0);
-        if (L.length) c += Math.abs(mean(L) - h.posL) * 0.5 + (L[L.length - 1] - L[0] > 12 ? (L[L.length - 1] - L[0] - 12) * 6 : 0);
-        // a stretched hand costs, a compact one does not
-        if (R.length > 1 && R[R.length - 1] - R[0] > 7) c += (R[R.length - 1] - R[0] - 7) * 0.4;
-        if (L.length > 1 && L[L.length - 1] - L[0] > 7) c += (L[L.length - 1] - L[0] - 7) * 0.4;
+        for (const [m, cnt, lo, hi, pos, held] of [[meanR, nR, ps[k], ps[n - 1], h.posR, hr], [meanL, k, ps[0], ps[k - 1], h.posL, hl]] as const) {
+          if (!cnt) continue;
+          const wide = hi - lo;
+          c += Math.abs(m - pos) * 0.5 + (wide > 12 ? (wide - 12) * 6 : 0);
+          // a stretched hand costs, a compact one does not
+          if (wide > 7) c += (wide - 7) * 0.4;
+          for (const x of held) {
+            const reach = Math.max(hi - x.pitch, x.pitch - lo);
+            if (reach > 13) c += Math.min(6, (reach - 13) * 1.5);
+          }
+        }
         // each hand stays on its side of middle C
-        for (const p of R) c += Math.max(0, MID - 5 - p) * 1.5;
-        for (const p of L) c += Math.max(0, p - (MID + 4)) * 1.5;
+        for (let i = k; i < n; i++) c += Math.max(0, MID - 5 - ps[i]) * 1.5;
+        for (let i = 0; i < k; i++) c += Math.max(0, ps[i] - (MID + 4)) * 1.5;
         // the cut goes where the chord has its widest gap
-        if (k > 0 && k < ps.length) c -= 0.3 * (ps[k] - ps[k - 1]);
+        if (k > 0 && k < n) c -= 0.3 * (ps[k] - ps[k - 1]);
         // a hand's nearest note far from where it was is a jump
-        if (R.length && Math.abs(R[0] - h.posR) > 12) c += 3;
-        if (L.length && Math.abs(L[L.length - 1] - h.posL) > 12) c += 3;
+        if (nR && Math.abs(ps[k] - h.posR) > 12) c += 3;
+        if (k && Math.abs(ps[k - 1] - h.posL) > 12) c += 3;
+        const hold = (i: number): Held => ({ pitch: ps[i], off: tm!.off[i] });
         next.push({
           cost: h.cost + c,
-          posR: R.length ? 0.4 * h.posR + 0.6 * mean(R) : h.posR,
-          posL: L.length ? 0.4 * h.posL + 0.6 * mean(L) : h.posL,
-          assign: [...h.assign, k],
+          posR: nR ? 0.4 * h.posR + 0.6 * meanR : h.posR,
+          posL: k ? 0.4 * h.posL + 0.6 * meanL : h.posL,
+          heldR: tm && nR ? [...hr, ...ps.slice(k).map((_, i) => hold(k + i))] : hr,
+          heldL: tm && k ? [...hl, ...ps.slice(0, k).map((_, i) => hold(i))] : hl,
+          cut: k,
+          up: h,
         });
       }
     }
-    next.sort((a, b) => a.cost - b.cost || a.assign.join().localeCompare(b.assign.join()));
+    next.sort((a, b) => a.cost - b.cost); // stable: equal costs keep the order of the search
     hyps = next.slice(0, beam);
-  }
-  const best = hyps[0].assign;
-  return groups.map((ps, i) => ps.map((_, j) => (j < best[i] ? 1 : 0)));
+  });
+  const cuts: number[] = [];
+  for (let h: Hyp | null = hyps[0]; h?.up; h = h.up) cuts.push(h.cut);
+  cuts.reverse();
+  return groups.map((ps, i) => ps.map((_, j) => (j < cuts[i] ? 1 : 0)));
 }
 
 /** Damper pedal down/up times (CC 64 crossing 64). */
@@ -287,78 +316,209 @@ export function followTempo(times: number[], qms: number, origin: number, alpha 
   return { q, period: P };
 }
 
-export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcription {
-  let meter = o.meter ?? rec.meter;
-  let origin = o.origin ?? (meter ? rec.countIn : undefined);
-  let estimated = false;
-  if (!meter || origin === undefined) {
-    const e = estimateTempo(rec.notes);
-    estimated = !meter;
-    meter ??= e.meter;
-    origin ??= e.origin;
+/** Rolled chords as one onset: three keys or more struck upwards one after the other and all held. */
+export function joinRolled(groups: Group[]): Group[] {
+  const out: Group[] = [];
+  const low = (g: Group) => Math.min(...g.notes.map((n) => n.pitch)), high = (g: Group) => Math.max(...g.notes.map((n) => n.pitch));
+  for (let i = 0; i < groups.length; ) {
+    let j = i;
+    while (j + 1 < groups.length && groups[j + 1].t - groups[j].t <= 62 && high(groups[j]) < high(groups[j + 1]) && low(groups[i]) < low(groups[j + 1])) j++;
+    for (; j > i; j--) {
+      const notes = groups.slice(i, j + 1).flatMap((g) => g.notes);
+      const last = groups[j].t, step = (last - groups[i].t) / (j - i);
+      const alone = j + 1 >= groups.length || groups[j + 1].t - last > 1.6 * step;
+      if (alone && notes.length >= 3 && new Set(notes.map((n) => n.pitch)).size === notes.length && notes.every((n) => n.off > last + 70)) {
+        out.push({ t: groups[i].t, notes });
+        break;
+      }
+    }
+    if (j === i) out.push(groups[i]);
+    i = j + 1;
   }
-  const qms = 60000 / meter.bpm;
-  const minStep = o.grid && o.grid !== "auto" ? qms / o.grid : qms / 6;
-  const chordMs = Math.min(o.chordMs ?? 40, 0.5 * (o.grid === "auto" || !o.grid ? qms / 4 : minStep));
-  const notes = rec.notes.filter((n) => n.off > n.on || n.off === n.on);
-  const groups = groupOnsets(notes, chordMs);
-  const fixed = (t: number) => (t - origin!) / qms;
-  const qOf = o.follow === false ? fixed : followTempo(groups.map((g) => g.t), qms, origin).q;
-  const subs = chooseGrid(groups.map((g) => qOf(g.t)), qms, o.grid ?? "auto");
-  const snap = (x: number, s: number) => {
-    const b = Math.floor(x + 1e-9);
-    return Math.round((b + Math.round((x - b) * s) / s) * DIV);
-  };
+  return out;
+}
 
-  // onsets on the grid; groups landing on one tick merge (a key struck twice keeps its longer note)
-  const byTick = new Map<number, Map<number, { off: number; on: number }>>();
-  let errSum = 0;
-  for (const g of groups) {
-    const x = qOf(g.t);
-    const s = subs.get(Math.floor(x + 1e-9)) ?? 2;
-    const tick = snap(x, s);
-    errSum += Math.abs(tick / DIV - x) * qms;
-    const m = byTick.get(tick) ?? byTick.set(tick, new Map()).get(tick)!;
-    for (const n of g.notes) {
-      const prev = m.get(n.pitch);
-      if (!prev || n.off - n.on > prev.off - prev.on) m.set(n.pitch, { on: n.on, off: n.off });
+interface Timing {
+  /** tick of each onset group */
+  ticks: number[];
+  /** ticks at any time */
+  tickAt: (t: number) => number;
+  /** subdivisions of each beat that has onsets */
+  subs: Map<number, number>;
+  ternary: boolean;
+}
+
+/** Ticks of the groups by tracker position (24 per beat), linear in between. */
+function timing(groups: Group[], r: { pos: number[]; modes: Map<number, number> }, period: number, beat: number, ternary: boolean): Timing {
+  const ticks = r.pos.map((p) => (p * beat) / 24);
+  const ts: number[] = [], ks: number[] = [];
+  groups.forEach((g, i) => { if (!i || (g.t > ts[ts.length - 1] && ticks[i] > ks[ks.length - 1])) { ts.push(g.t); ks.push(ticks[i]); } });
+  const rate = beat / period;
+  // the tempo after the last onset: that of the last four beats
+  const n = ts.length - 1;
+  let j = n;
+  while (j > 0 && ks[n] - ks[j] < 4 * beat) j--;
+  const after = n > 0 ? (ks[n] - ks[j]) / (ts[n] - ts[j]) : rate;
+  const tickAt = (t: number) => {
+    if (n < 0) return t * rate;
+    if (t <= ts[0]) return ks[0] + (t - ts[0]) * rate;
+    if (t >= ts[n]) return ks[n] + (t - ts[n]) * after;
+    let lo = 0, hi = n;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (ts[m] <= t) lo = m; else hi = m; }
+    return ks[lo] + ((t - ts[lo]) / (ts[hi] - ts[lo])) * (ks[hi] - ks[lo]);
+  };
+  return { ticks, tickAt, subs: r.modes, ternary };
+}
+
+export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcription {
+  const given = o.meter ?? rec.meter;
+  let meter = given;
+  let origin = o.origin ?? (meter ? rec.countIn : undefined);
+  const free = !meter || origin === undefined || !!o.free;
+  const steps = typeof o.grid === "number" ? o.grid : 0;
+
+  // onsets: ornaments folded, chords and rolled chords together
+  const notes = foldOrnaments(rec.notes.filter((n) => n.off >= n.on));
+  const widest = !free ? (60000 / meter!.bpm) * (steps ? 0.5 / steps : 0.125) : Infinity;
+  const groups = joinRolled(groupOnsets(notes, Math.min(o.chordMs ?? 40, widest)));
+  const compound = (m: Meter) => m.beatType === 8 && m.beats % 3 === 0;
+
+  let time: Timing;
+  const F = onsetFeatures(groups);
+  // the same key again is a new onset
+  const apart = groups.map((g, i) => i > 0 && g.notes.some((x) => groups[i - 1].notes.some((y) => y.pitch === x.pitch)));
+  let found: Timing | null = null;
+  if (free) {
+    const f = groups.length >= 4 ? findMeter(groups, F, { apart, beats: given?.beats, beatType: given?.beatType }) : null;
+    if (f) {
+      const quarter = f.ternary ? f.period / 1.5 : f.period;
+      const same = given && given.beats * f.beatType === f.beats * given.beatType;
+      meter = { bpm: Math.round(600000 / quarter) / 10, beats: same ? given.beats : f.beats, beatType: same ? given.beatType : f.beatType };
+      found = timing(groups, f, f.period, f.ternary ? 18 : DIV, f.ternary);
+      origin = groups[0].t - (f.pos[0] / 24) * f.period;
+    } else {
+      const e = estimateTempo(notes);
+      meter = given ? { ...given, bpm: e.meter.bpm } : e.meter;
+      origin = e.origin;
     }
   }
-  const ticks = [...byTick.keys()].sort((a, b) => a - b);
-  const pitchGroups = ticks.map((t) => [...byTick.get(t)!.keys()].sort((a, b) => a - b));
-  const hands = splitHands(pitchGroups);
-
-  const triplet = (b: number) => {
-    const s = subs.get(b);
-    return s === 3 || s === 6;
-  };
-  const staves: [QChord[], QChord[]] = [[], []];
-  for (const st of [0, 1] as const) {
-    const ons: { tick: number; notes: { pitch: number; on: number; off: number }[] }[] = [];
-    ticks.forEach((t, i) => {
-      const ns = pitchGroups[i].filter((_, j) => hands[i][j] === st).map((p) => ({ pitch: p, ...byTick.get(t)!.get(p)! }));
-      if (ns.length) ons.push({ tick: t, notes: ns });
-    });
-    ons.forEach((c, i) => {
-      const nextTick = i + 1 < ons.length ? ons[i + 1].tick : Infinity;
-      const off = Math.max(...c.notes.map((n) => n.off));
-      const on = Math.min(...c.notes.map((n) => n.on));
-      // releases come early (detached playing, ~75-100 % of the value): the value is taken as held / 0.9 from the
-      // snapped onset, on quarters for values of 1.75 quarters and more, else on eighths (triplet eighths)
-      const held = qOf(off) - qOf(on);
-      const value = held / 0.9;
-      let end: number;
-      if (nextTick !== Infinity && held >= (0.75 * (nextTick - c.tick)) / DIV) end = nextTick;
-      else {
-        const x = c.tick / DIV + value;
-        end = snap(x, value >= 1.75 ? 1 : triplet(Math.floor(x + 1e-9)) ? 3 : 2);
-      }
-      const s0 = subs.get(Math.floor(c.tick / DIV)) ?? 2;
-      end = Math.max(end, c.tick + DIV / Math.min(s0, 4));
-      end = Math.min(end, nextTick);
-      staves[st].push({ start: c.tick, dur: end - c.tick, pitches: c.notes.map((n) => n.pitch).sort((a, b) => a - b) });
-    });
+  const mt = meter!;
+  const qms = 60000 / mt.bpm;
+  if (steps) {
+    // a fixed grid
+    const fixed = (t: number) => (t - origin!) / qms;
+    const q = o.follow === false ? fixed : followTempo(groups.map((g) => g.t), qms, origin!).q;
+    const subs = chooseGrid(groups.map((g) => q(g.t)), qms, steps as Grid);
+    const ticks = groups.map((g) => (Math.round(q(g.t) * steps) * DIV) / steps);
+    time = { ticks, tickAt: (t) => q(t) * DIV, subs, ternary: false };
+  } else if (found) time = found;
+  else {
+    const ternary = compound(mt), period = ternary ? qms * 1.5 : qms;
+    const r = trackBeats(groups, F, { known: { origin: origin!, period }, ternary, apart, rigid: o.follow === false })[0] ?? { pos: [], modes: new Map<number, number>() };
+    time = timing(groups, r, period, ternary ? 18 : DIV, ternary);
+    if (o.follow === false) time.tickAt = (t) => ((t - origin!) / qms) * DIV;
   }
+  const beat = time.ternary ? 18 : DIV;
+  const subOf = (tick: number) => time.subs.get(Math.floor(tick / beat + 1e-9)) ?? 1;
+
+  // notes at each tick; the same key twice at one tick is one note
+  const byTick = new Map<number, Map<number, FoldedNote & { all: number[] }>>();
+  groups.forEach((g, i) => {
+    const m = byTick.get(time.ticks[i]) ?? byTick.set(time.ticks[i], new Map()).get(time.ticks[i])!;
+    for (const n of g.notes as FoldedNote[]) {
+      const p = m.get(n.pitch);
+      if (!p) m.set(n.pitch, { ...n, all: [n.index] });
+      else { p.on = Math.min(p.on, n.on); p.off = Math.max(p.off, n.off); p.all.push(n.index); }
+    }
+  });
+  const ticks = [...byTick.keys()].sort((a, b) => a - b);
+  const columns = ticks.map((t) => [...byTick.get(t)!.values()].sort((a, b) => a.pitch - b.pitch));
+  const hands = splitHands(columns.map((c) => c.map((n) => n.pitch)), 24, columns.map((c) => ({ t: Math.min(...c.map((n) => n.on)), off: c.map((n) => n.off) })));
+
+  // voices and lengths
+  const measureTicks = (DIV * 4 * mt.beats) / mt.beatType;
+  const downs = damperChanges(rec.pedals);
+  const pedalled = (t: number) => {
+    let lo = 0, hi = downs.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (downs[m].t <= t) lo = m + 1; else hi = m; }
+    return lo > 0 && downs[lo - 1].down;
+  };
+  const pieces = (rest: boolean) => (from: number, to: number) => {
+    const bf = Math.floor(from / DIV), bt = Math.floor(to / DIV), tf = onTriplet(from), tt = onTriplet(to);
+    const tri = (b: number) => (b === bf && tf) || (b === bt && tt);
+    let c = 0;
+    for (let s = from; s < to; ) {
+      const e = Math.min(to, (Math.floor(s / measureTicks + 1e-9) + 1) * measureTicks);
+      c += noteValues(s, e - s, tri, { beat, bar: measureTicks, rest }).length;
+      s = e;
+    }
+    return c;
+  };
+  const ends = (from: number, to: number): number[] => {
+    const out: number[] = [];
+    for (let b = Math.floor(from / beat + 1e-9); b * beat < to; b++) {
+      let m = time.subs.get(b) ?? 1;
+      m = time.ternary ? Math.max(m, 3) : m === 1 ? 2 : m;
+      if (steps) m = steps;
+      for (let k = 1; k <= m; k++) { const e = b * beat + (k * beat) / m; if (e > from + 1e-9 && e < to - 1e-9) out.push(e); }
+    }
+    if (to !== Infinity) out.push(to);
+    return out;
+  };
+  const cols: { col: number; onset: VoiceOnset }[][] = [[], []];
+  columns.forEach((c, i) => {
+    for (const st of [0, 1]) {
+      const ns = c.filter((_, j) => hands[i][j] === st);
+      if (!ns.length) continue;
+      cols[st].push({ col: i, onset: {
+        tick: ticks[i],
+        notes: ns.map((n) => ({ pitch: n.pitch, hold: time.tickAt(n.off) - time.tickAt(n.on) })),
+        mark: ns.find((n) => n.mark)?.mark,
+        graces: ns.flatMap((n) => n.graces ?? []).map((x) => rec.notes[x].pitch),
+      } });
+    }
+  });
+  interface Part { tick: number; next: number; col: number; second: boolean; pitches: number[]; hold: number; off: number; onset: VoiceOnset; top: boolean }
+  const parts: Part[][] = cols.map((os) => {
+    const cuts = splitVoices(os.map((x) => x.onset));
+    const out: Part[] = [];
+    os.forEach(({ col, onset }, i) => {
+      for (const second of [false, true]) {
+        const ns = second ? onset.notes.slice(0, cuts[i]) : onset.notes.slice(cuts[i]);
+        if (!ns.length) continue;
+        const hs = ns.map((n) => n.hold).sort((a, b) => a - b);
+        const offs = columns[col].filter((n) => ns.some((x) => x.pitch === n.pitch)).map((n) => n.off).sort((a, b) => a - b);
+        out.push({ tick: onset.tick, next: Infinity, col, second, pitches: ns.map((n) => n.pitch), hold: hs[hs.length >> 1], off: offs[offs.length >> 1], onset, top: !second || cuts[i] === onset.notes.length });
+      }
+    });
+    for (const second of [false, true]) {
+      const v = out.filter((p) => p.second === second);
+      v.forEach((p, i) => { if (i + 1 < v.length) p.next = v[i + 1].tick; });
+    }
+    return out;
+  });
+  // the share of a written value this player holds: from the notes that follow each other closely
+  const shares = parts.flat().filter((p) => p.next - p.tick <= beat && p.hold < 1.05 * (p.next - p.tick)).map((p) => p.hold / (p.next - p.tick)).sort((a, b) => a - b);
+  const touch = shares.length >= 8 ? Math.min(0.95, Math.max(0.55, shares[shares.length >> 1])) : 0.87;
+  const staves = parts.map((ps) => {
+    const len = { ends, pieces: pieces(false), restPieces: pieces(true), touch, ms: qms / DIV, beat };
+    const out = ps.map((p) => ({ p, ...writtenEnd(p.tick, p.hold, p.next, { ...len, pedal: pedalled(p.off), second: p.second }) }));
+    // a second voice that nothing sounds against is the first voice
+    const first = out.filter((x) => !x.p.second);
+    const chords: QChord[] = [];
+    let i = 0;
+    for (const x of out) {
+      const { p } = x;
+      let second = p.second;
+      if (second) {
+        while (i < first.length && first[i].end <= p.tick) i++;
+        if (i >= first.length || first[i].p.tick >= x.end) second = false;
+      }
+      const g = p.top ? p.onset.graces : undefined, mark = p.top ? p.onset.mark : undefined;
+      chords.push({ start: p.tick, dur: x.end - p.tick, pitches: p.pitches, ...(second ? { voice: 2 as const } : {}), ...(g?.length ? { graces: g } : {}), ...(mark ? { mark } : {}), ...(x.stacc && !mark ? { staccato: true } : {}) });
+    }
+    return chords.sort((a, b) => a.start - b.start || (a.voice ?? 1) - (b.voice ?? 1));
+  }) as [QChord[], QChord[]];
 
   // key
   const key = o.key
@@ -366,27 +526,25 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
     : estimateKey(notes.map((n) => ({ pitch: n.pitch, weight: Math.min(2000, Math.max(50, n.off - n.on)) })));
 
   // bars
-  const measureTicks = (DIV * 4 * meter.beats) / meter.beatType;
-  const beatTicks = (DIV * 4) / meter.beatType;
-  const first = Math.min(0, ...staves.flat().map((c) => c.start));
-  let pickup = first < 0 ? Math.ceil(-first / beatTicks) * beatTicks : 0;
+  const countTicks = time.ternary && mt.beatType === 8 ? beat / 3 : (DIV * 4) / mt.beatType;
+  const first = Math.min(0, ...staves.map((s) => s[0]?.start ?? 0));
+  let pickup = first < 0 ? Math.ceil(-first / countTicks) * countTicks : 0;
   // a "pickup" of a whole bar or more is played bars before bar 1: keep it as full bars (pickup = the remainder)
-  const fullBefore = Math.floor(pickup / measureTicks);
-  pickup -= fullBefore * measureTicks;
-  if (fullBefore > 0) {
-    const shift = fullBefore * measureTicks;
+  const shift = Math.floor(pickup / measureTicks) * measureTicks;
+  pickup -= shift;
+  if (shift > 0) {
     for (const s of staves) for (const c of s) c.start += shift;
-    origin -= shift / DIV * qms;
+    origin = origin! - (shift / DIV) * qms;
   }
-  const shiftTicks = fullBefore * measureTicks;
+  const placed: { note: number; tick: number; staff: 0 | 1 }[] = [];
+  columns.forEach((c, i) => c.forEach((n, j) => { for (const x of n.all) placed.push({ note: x, tick: ticks[i] + shift, staff: hands[i][j] as 0 | 1 }); }));
 
   // pedal
   const pedals: { tick: number; down: boolean }[] = [];
   if (o.pedal ?? true) {
-    for (const p of damperChanges(rec.pedals)) {
-      const x = qOf(p.t) + shiftTicks / DIV;
-      const s = Math.min(subs.get(Math.floor(x + 1e-9)) ?? 2, 4);
-      const tick = Math.max(-pickup, snap(x, s));
+    for (const p of downs) {
+      const x = time.tickAt(p.t), m = time.ternary ? 3 : Math.min(Math.max(2, subOf(x)), 4);
+      const tick = Math.max(-pickup, Math.round((x / beat) * m) * (beat / m) + shift);
       const last = pedals[pedals.length - 1];
       if (last && last.tick === tick && last.down !== p.down && !p.down) { pedals.pop(); continue; } // down and up at once: nothing
       pedals.push({ tick, down: p.down });
@@ -394,28 +552,38 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   }
 
   const tripletBeats = new Set<number>();
-  for (const [b, s] of subs) if (s === 3 || s === 6) tripletBeats.add(b + shiftTicks / DIV);
+  if (!time.ternary) for (const t of ticks) if (onTriplet(t)) tripletBeats.add(Math.floor((t + shift) / DIV));
   const grid: Record<string, number> = {};
-  for (const s of subs.values()) grid[s] = (grid[s] ?? 0) + 1;
+  for (const s of time.subs.values()) grid[s] = (grid[s] ?? 0) + 1;
+  let err = 0, errs = 0;
+  for (let i = 1; i + 1 < groups.length; i++) {
+    const d = time.ticks[i + 1] - time.ticks[i - 1];
+    if (d <= 0) continue;
+    err += Math.abs(groups[i].t - groups[i - 1].t - ((time.ticks[i] - time.ticks[i - 1]) / d) * (groups[i + 1].t - groups[i - 1].t));
+    errs++;
+  }
+  const count = (s: QChord[]) => s.reduce((a, c) => a + c.pitches.length, 0);
   return {
-    meter,
-    origin,
+    meter: mt,
+    origin: origin!,
     key,
     pickup,
+    beatTicks: beat,
     measureTicks,
     staves,
     tripletBeats,
     pedals,
+    placed,
     report: {
-      tempoEstimated: estimated,
-      bpm: meter.bpm,
-      meter: `${meter.beats}/${meter.beatType}`,
+      tempoEstimated: free,
+      bpm: mt.bpm,
+      meter: `${mt.beats}/${mt.beatType}`,
       key: keyName(key),
-      notes: notes.length,
+      notes: rec.notes.length,
       onsets: groups.length,
       grid,
-      staffNotes: [staves[0].reduce((s, c) => s + c.pitches.length, 0), staves[1].reduce((s, c) => s + c.pitches.length, 0)],
-      meanErrorMs: groups.length ? Math.round((errSum / groups.length) * 10) / 10 : 0,
+      staffNotes: [count(staves[0]), count(staves[1])],
+      meanErrorMs: errs ? Math.round((err / errs) * 10) / 10 : 0,
     },
   };
 }

@@ -113,10 +113,11 @@ export function trackBeats(gs: Group[], F: Float64Array[], o: TrackOptions = {})
     if ((m === 3 || m === 6) !== (last === 3 || last === 6) && last > 1 && m > 1) p += o.ternary ? 0 : K.switchMode * 0.5;
     return p;
   };
-  // level likelihood ratios
+  // level likelihood ratios; the features compare with the neighbours, so they say little in a handful of notes
+  const few = K.level * Math.min(1, n / 24);
   const lev = F.map((x) => {
     const b = logit(W_BEAT, x), h = Math.max(b + 0.03, logit(W_HALF, x));
-    return [Math.log(b / 0.336), Math.log((h - b) / 0.315), Math.log(Math.max(0.03, 1 - h) / 0.35)].map((v) => -K.level * v);
+    return [Math.log(b / 0.336), Math.log((h - b) / 0.315), Math.log(Math.max(0.03, 1 - h) / 0.35)].map((v) => -few * v);
   });
   const levelOf = (f: number) => (f === 0 ? 0 : SUB[f] <= 3 && (!o.ternary || f !== 12) ? 1 : 2);
   let hyps: H[] = [];
@@ -229,7 +230,7 @@ export interface Candidate { r: TrackResult; m: number; off: number; ternary: bo
 // What speaks for a bar reading; weights fitted (softmax over the candidates of a piece) on the tuning half of the library.
 // Order = the x of meterCandidates.
 const W_METER = [
-  -0.4, -0.3, 2.22, 0.25, -3.45, 2.21, -2.16, -0.73, -0.91, 1.65, 0.31, 0.28, -0.59, 0.4, -0.17, 0.9, -0.1, -0.65, 0.19, -0.97, 1.33, -1.7, 1.98,
+  -0.39, -0.32, 1.67, 0.35, -2.2, 1.37, -0.53, -0.59, -0.61, 1.7, 0.53, 0.38, -0.78, 0.56, -0.41, 0.98, -0.58, -0.66, 0.12, -0.81, 1.42, -1.75, 1.21,
 ];
 
 /** Every bar reading of every beat reading, with what speaks for it. */
@@ -314,7 +315,7 @@ export function findMeter(gs: Group[], F: Float64Array[], o: { apart?: boolean[]
   // a time signature that is known: readings with that bar, when there are any
   const fits = o.beats ? all.filter((c) => (c.ternary ? c.m * 1.5 : c.m) * o.beatType! === o.beats! * 4) : [];
   for (const c of fits.length ? fits : all) {
-    let s = 0;
+    let s = -4 * Math.max(0, Math.log(c.period / 920)); // beats of more than a second are rarely what is meant
     for (let i = 0; i < c.x.length; i++) s += W_METER[i] * c.x[i];
     if (s > bs + 1e-9) { bs = s; best = c; }
   }
