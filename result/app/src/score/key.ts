@@ -50,11 +50,71 @@ export function estimateKey(notes: { pitch: number; weight?: number }[]): Key & 
       const rot = h.map((_, i) => prof[(i - t + 12) % 12]);
       const s = corr(h, rot);
       // ties: fewer accidentals in the signature, then major
-      const fifths = minor ? majorFifths((t + 3) % 12) : majorFifths(t);
+      const fifths = minor ? (t === 3 ? -6 : majorFifths((t + 3) % 12)) : majorFifths(t); // E flat minor, not D sharp
       if (s > best.score + 1e-9 || (Math.abs(s - best.score) <= 1e-9 && Math.abs(fifths) < Math.abs(best.fifths))) best = { fifths, minor, tonic: t, score: s };
     }
   }
   return best;
+}
+
+/** Costs of keySections: a change of signature (in log likelihood of notes weighted by quarters), sharpness of the
+ * profiles, fewest bars of a part. On the tuning half of the library: 4 of 7 pieces with a change found, 1 of 55 others split. */
+export const SECTION = { change: 16, power: 1.5, bars: 8 };
+
+/**
+ * Where the key signature changes: a path over the bars through the 24 keys, bar by bar likelihood of the notes against
+ * the cost of a change. A passing modulation does not pay for the change; a minore / maggiore part does. Returns the
+ * first bar and key of each part (one part = the estimate of the whole).
+ */
+export function keySections(bars: { pitch: number; weight: number }[][], o = SECTION): { bar: number; key: Key }[] {
+  const all = bars.flat();
+  const whole = (ns: { pitch: number; weight: number }[]): Key => { const { fifths, minor } = estimateKey(ns); return keyOf(fifths, minor); };
+  const one = [{ bar: 0, key: whole(all) }];
+  if (bars.length < 2 * o.bars) return one;
+  const states: Key[] = [], logp: number[][] = [];
+  for (const minor of [false, true]) for (let t = 0; t < 12; t++) {
+    const prof = (minor ? MINOR : MAJOR).map((x) => x ** o.power), sum = prof.reduce((a, b) => a + b, 0);
+    states.push(keyOf(minor ? (t === 3 ? -6 : majorFifths((t + 3) % 12)) : majorFifths(t), minor));
+    logp.push(Array.from({ length: 12 }, (_, pc) => Math.log(prof[(pc - t + 12) % 12] / sum)));
+  }
+  const n = states.length;
+  let cost: number[] = new Array(n).fill(0);
+  const from: number[][] = [];
+  for (const b of bars) {
+    const h = new Array(12).fill(0);
+    for (const x of b) h[((x.pitch % 12) + 12) % 12] += Math.min(2, x.weight);
+    const next: number[] = [], f: number[] = [];
+    for (let k = 0; k < n; k++) {
+      let bi = k, bc = cost[k];
+      for (let j = 0; j < n; j++) {
+        if (j === k) continue;
+        // relative keys share the signature
+        const c = cost[j] + (states[j].fifths === states[k].fifths ? 2 : o.change);
+        if (c < bc - 1e-9) { bc = c; bi = j; }
+      }
+      for (let pc = 0; pc < 12; pc++) if (h[pc]) bc -= h[pc] * logp[k][pc];
+      next.push(bc); f.push(bi);
+    }
+    cost = next; from.push(f);
+  }
+  let k = cost.indexOf(Math.min(...cost));
+  const path = new Array<number>(bars.length);
+  for (let b = bars.length - 1; b >= 0; b--) { path[b] = k; k = from[b][k]; }
+  // parts with one signature; a short one belongs to the part before it
+  const cuts: number[] = [0];
+  for (let b = 1; b < bars.length; b++) if (states[path[b]].fifths !== states[path[b - 1]].fifths) cuts.push(b);
+  for (let i = 0; i < cuts.length && cuts.length > 1; ) {
+    const len = (cuts[i + 1] ?? bars.length) - cuts[i];
+    if (len >= o.bars) { i++; continue; }
+    cuts.splice(i === 0 ? 1 : i, 1);
+    i = 0;
+  }
+  const out: { bar: number; key: Key }[] = [];
+  cuts.forEach((c, i) => {
+    const key = whole(bars.slice(c, cuts[i + 1] ?? bars.length).flat());
+    if (!out.length || out[out.length - 1].key.fifths !== key.fifths) out.push({ bar: c, key });
+  });
+  return out.length > 1 ? out : one;
 }
 
 export interface Spelled { step: string; alter: number; octave: number }

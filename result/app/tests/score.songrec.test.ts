@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { soundingNotes } from "./_mxlnotes.ts";
 import { buildSmf, note, sig, tempo } from "./fixtures/kso_cases.ts";
 
-const { smfToKso, ksoToSmf } = await import("../src/protocol/kso.ts");
+const { smfToKso, ksoToSmf, parseKso } = await import("../src/protocol/kso.ts");
 const { smfToSong, ksoToSong, songFileToScore } = await import("../src/score/songrec.ts");
 const { toMusicXml } = await import("../src/score/musicxml.ts");
 
@@ -103,4 +103,64 @@ test("songFileToScore picks the reader by the file name", () => {
   assert.equal(songFileToScore("a.KSO", kso).rec.notes.length, 20);
   assert.equal(songFileToScore("a.mid", smf).rec.notes.length, 20);
   assert.throws(() => songFileToScore("a.mid", Uint8Array.of(1, 2, 3)));
+});
+
+/** 4/4 at ♩=120, 24 notes: eighths filling three bars, bar `at` first; the file runs on to `bars` bars. */
+function eighths(at: number, bars: number, first = 0): Uint8Array {
+  const ev: Ev[] = [tempo(0, 120), sig(0, 4, 4)];
+  for (let i = 0; i < 24; i++) ev.push(...note(0, at * 4 * Q + (i * Q) / 2 + (i ? 0 : first), 40, 60 + ((i * 5) % 12)));
+  ev.push([bars * 4 * Q, 0xb0, 64, 0]);
+  return buildSmf(0, Q, [ev]);
+}
+const barCount = (xml: string) => new Set([...xml.matchAll(/<measure number="(\d+)"/g)].map((m) => m[1])).size;
+
+test("a song the piano counts as 4 bars with one silent bar, before or after the playing, is 3 bars with all 24 notes", () => {
+  for (const at of [0, 1]) {
+    const kso = smfToKso(eighths(at, 4)).kso;
+    assert.equal(parseKso(kso).bars, 4);
+    const s = ksoToSong(kso);
+    assert.equal(s.rec.notes.length, 24);
+    const { xml } = toMusicXml(s.rec, s.opts);
+    assert.equal(barCount(xml), 3);
+    const got = sound(xml);
+    assert.equal(got.length, 24);
+    assert.deepEqual(got.map((n) => [n[0], n[1]]), Array.from({ length: 24 }, (_, i) => [i / 2, 60 + ((i * 5) % 12)]));
+  }
+});
+
+test("a first note struck just before the bar line opens that bar, not a bar of rests", () => {
+  const s = ksoToSong(smfToKso(eighths(1, 4, -5)).kso);
+  assert.equal(s.opts.origin, 2000);
+  const { xml } = toMusicXml(s.rec, s.opts);
+  assert.equal(barCount(xml), 3);
+  assert.equal(sound(xml).length, 24);
+  assert.equal(sound(xml)[0][0], 0);
+  // an upbeat of a 16th is an upbeat
+  assert.equal(ksoToSong(smfToKso(eighths(1, 4, -24)).kso).opts.origin, 0);
+});
+
+test("the same key in both parts: each part's note keeps its own length", () => {
+  const smf = buildSmf(0, Q, [[tempo(0, 120), sig(0, 4, 4), ...note(0, 0, 90, 60), ...note(2, 0, 380, 60), ...note(0, Q, 90, 64), ...note(2, 2 * Q, 90, 64), ...note(0, 2 * Q + 30, 90, 64)] as Ev[]]);
+  const s = smfToSong(smf);
+  assert.equal(s.rec.notes.length, 5);
+  const ms = (t: number) => (t * 500) / Q;
+  assert.deepEqual(s.rec.notes.map((n) => [n.pitch, n.ch, Math.round(n.off - n.on)]), [[60, 0, 90], [60, 2, 380], [64, 0, 90], [64, 2, 90], [64, 0, 90]].map(([p, c, d]) => [p, c, Math.round(ms(d))]));
+});
+
+test("a song whose playing ignores its tempo (metronome off) is left to the tempo estimate; one that keeps to it is not", () => {
+  // eighths at 97.3 bpm in a song that says 120
+  const at = (i: number) => Math.round((i * Q * 120) / 97.3 / 2) + human[i % human.length];
+  const loose: Ev[] = [tempo(0, 120), sig(0, 4, 4)], tight: Ev[] = [...loose];
+  for (let i = 0; i < 64; i++) {
+    loose.push(...note(0, 10 + at(i), 40, 60 + ((i * 5) % 12)));
+    tight.push(...note(0, 10 + (i * Q) / 2 + human[i % human.length], 40, 60 + ((i * 5) % 12)));
+  }
+  const s = smfToSong(buildSmf(0, Q, [loose]));
+  assert.equal(s.grid, false);
+  assert.deepEqual(s.opts, {});
+  const { transcription: tr } = toMusicXml(s.rec, s.opts);
+  assert.equal(tr.report.tempoEstimated, true);
+  assert.ok([97.3 / 2, 97.3, 97.3 * 2].some((b) => Math.abs(tr.report.bpm - b) < b * 0.02), String(tr.report.bpm));
+  assert.equal(smfToSong(buildSmf(0, Q, [loose]), { grid: true }).grid, true, "asked for");
+  assert.equal(smfToSong(buildSmf(0, Q, [tight])).grid, true);
 });
