@@ -35,8 +35,15 @@ export function writeJson(key: string, value: unknown, storage: Storage | null =
 
 // ---------------- System settings ----------------
 
-export const TAB_IDS = ["sound", "music", "metronome", "technician", "chords", "files", "bluetooth", "settings", "info"] as const;
+export const TAB_IDS = ["sound", "music", "metronome", "technician", "chords", "bluetooth", "settings", "info"] as const;
 export type TabId = (typeof TAB_IDS)[number];
+/** Tabs that went into another one: stored start tabs, ?tab= links and callers of ctx.showTab keep working. */
+const MOVED_TABS: Record<string, TabId> = { piano: "sound", files: "music", recorder: "music" };
+/** The tab an id names today, or null when it names none. */
+export function tabOf(id: unknown): TabId | null {
+  if (typeof id !== "string") return null;
+  return (TAB_IDS as readonly string[]).includes(id) ? (id as TabId) : Object.prototype.hasOwnProperty.call(MOVED_TABS, id) ? MOVED_TABS[id] : null;
+}
 
 export interface AppSettings {
   lang: Lang;
@@ -75,7 +82,7 @@ export function loadSettings(storage: Storage | null = safeStorage()): AppSettin
   s.brightness = clampInt(s.brightness, 1, 10, DEFAULT_SETTINGS.brightness);
   if (!SCALES.includes(s.scale)) s.scale = 100;
   if (!AUTO_OFF_MINUTES.includes(s.autoOffMin)) s.autoOffMin = 0;
-  if (!(TAB_IDS as readonly string[]).includes(s.startTab)) s.startTab = "sound"; // "piano": the Piano tab is in the Sound tab since 2026-11-09
+  s.startTab = tabOf(s.startTab) ?? DEFAULT_SETTINGS.startTab;
   if (typeof s.autoWake !== "boolean") s.autoWake = true;
   return s;
 }

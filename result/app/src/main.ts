@@ -4,7 +4,7 @@ import { setLang, t } from "./i18n.ts";
 import { PianoSession } from "./protocol/session.ts";
 import { registerServiceWorker } from "./pwa.ts";
 import { attachPanelCache } from "./state/panelcache.ts";
-import { TAB_IDS, type TabId } from "./state/settings.ts";
+import { TAB_IDS, type TabId, tabOf } from "./state/settings.ts";
 import { ParamStore } from "./state/store.ts";
 import { AUTO_RECONNECT, BOOT_NOTICE, ConnectionManager, connView, watchConnects, type ConnState, type LinkChoice } from "./state/connection.ts";
 import { androidAvailable, androidCandidate, listAndroid, onShellLifecycle, panelInfo, scanBle, setBacklight } from "./transport/android.ts";
@@ -22,7 +22,9 @@ import { bindStore } from "./ui/controls.ts";
 import { createScope, inScope, type Scope } from "./ui/scope.ts";
 import { DisplayController } from "./ui/display.ts";
 import { h } from "./ui/dom.ts";
-import { recorderScreen } from "./ui/recorder.ts";
+import { fullViewHost } from "./ui/fullviewhost.ts";
+import { initRecordingStore } from "./state/recstore.ts";
+import { createFullViews } from "./ui/scoreview/index.ts";
 import { APP_VERSION, infoScreen } from "./ui/info.ts";
 import { confirmLoaderOnConnect } from "./ui/otaloader.ts";
 import { installPanelScreenGlobals } from "./ui/panelscreenbox.ts";
@@ -44,6 +46,8 @@ import { installTapGuard } from "./ui/tapguard.ts";
 import { TAB_TITLES, metronomeScreen, musicScreen, settingsScreen, soundScreen, vtScreen } from "./ui/screens.ts";
 import { selfUpdateHub } from "./features/selfupdate.ts";
 import { selfUpdateBanner } from "./ui/selfupdatebox.ts";
+
+declare const __NO_SCORE__: boolean | undefined;
 
 const store = new ParamStore();
 bindStore(store);
@@ -79,8 +83,6 @@ const screens: Record<TabId, () => HTMLElement> = {
   metronome: () => metronomeScreen(store, beatEvents),
   technician: () => vtScreen(store, ctx),
   chords: () => chordScreen(ctx),
-  // 「레코더」 (the tab id stays "files": stored start tabs, ?tab=files links and test drivers keep working)
-  files: () => recorderScreen(ctx),
   // 「블루투스」: BT audio sources / AUTOCALL / this app's BLE-MIDI link / the piano's BT settings (ui/bluetooth.ts)
   bluetooth: () => bluetoothPage(() => (session ? new BtPort(new NgClient(session)) : null), {
     store, link: () => (session && linkKind ? { kind: linkKind, name: linkName } : null),
@@ -94,7 +96,7 @@ const screens: Record<TabId, () => HTMLElement> = {
 // show them in one bottom row that scrolls sideways (#tabbar), wide screens list them on the left. The row shows
 // a fade on the side that has more tabs (nav.fade-l / nav.fade-r) and keeps the open tab in view.
 const tabbar = h("div", { class: "tabs", id: "tabbar" });
-const nav = h("nav", {}, tabbar);
+const nav = h("nav", { "aria-label": "OpenGrand" }, tabbar);
 function navFade(): void {
   const max = tabbar.scrollWidth - tabbar.clientWidth;
   nav.classList.toggle("fade-l", max > 2 && tabbar.scrollLeft > 2);
@@ -188,8 +190,12 @@ const btAudio = btAudioBadge(() => session, conn, () => show("bluetooth"));
 const powerNote = h("p", { class: "muted", id: "power-note", hidden: true });
 const power = powerButton(() => session, conn, {
   say: (m) => { powerNote.textContent = m; powerNote.hidden = !m; },
-  changed: () => { btAudio.refresh(); if (current === "settings") show(current); },
+  changed: (st) => { standbyNote.hidden = st !== "standby"; btAudio.refresh(); if (current === "settings") show(current); },
 });
+// the header's power button is behind a full view (score, recording): there the standby state gets a banner (styles.css)
+const wakeBtn = h("button", { class: "primary", onclick: () => power.el.click() });
+const standbyText = h("span", {});
+const standbyNote = h("div", { class: "banner", id: "standby-note", role: "status", hidden: true }, standbyText, wakeBtn);
 // another controller bound at the same time (session-core payloads): "Panel also connected" / on the panel
 // "App also connected". This side's stock port when the payload does not say: the panel builds are port 3,
 // a Web Bluetooth link is port 2 (the BLE-MIDI module); other links are left to the payload's answer.
@@ -212,7 +218,7 @@ watchConnects(conn, {
   connected: () => {
     connectedOnce = true;
     updWatch.pianoRunning();
-    usbPlayback(ctx); // follow the USB players from the connect on, not only while the Recorder tab is open (ui/usbplay.ts)
+    usbPlayback(ctx); // follow the USB players from the connect on, not only while its tab is open (ui/usbplay.ts)
     // panel UI loader (panelui/uiloader.js): this UI version reached the piano → keep it
     (globalThis as unknown as { CA79UI?: { confirm(): void } }).CA79UI?.confirm();
     // the same for a loader this app uploaded over Bluetooth: it reached the app again → confirm it (op 0x0F);
@@ -233,6 +239,8 @@ function renderChrome(): void {
   logBtn.textContent = t("Close MIDI log");
   renderConn();
   takeover.render(conn.state);
+  standbyText.textContent = t("The piano is in standby.");
+  wakeBtn.textContent = t("Wake");
 }
 
 function show(id: TabId): void {
@@ -242,16 +250,18 @@ function show(id: TabId): void {
   const el = inScope(scope, screens[id]);
   screenScope?.dispose();
   screenScope = scope;
-  main.replaceChildren(el);
+  // the Music tab draws its own heading (library / songs / files switch)
+  main.replaceChildren(...(id === "music" ? [] : [h("h1", { class: "screen-title" }, t(TAB_TITLES[id]))]), el);
   let on: HTMLElement | null = null;
   tabbar.querySelectorAll<HTMLElement>("button[data-tab]").forEach((b) => {
-    b.classList.toggle("on", b.dataset.tab === id);
-    if (b.dataset.tab === id) on = b;
+    const cur = b.dataset.tab === id;
+    b.classList.toggle("on", cur);
+    if (cur) { b.setAttribute("aria-current", "page"); on = b; } else b.removeAttribute("aria-current");
   });
   revealTab(on);
 }
 
-ctx.showTab = (id) => { if ((TAB_IDS as readonly string[]).includes(id)) show(id as TabId); };
+ctx.showTab = (id) => { const tab = tabOf(id); if (tab) show(tab); };
 
 ctx.rerender = () => {
   renderChrome();
@@ -266,7 +276,14 @@ ctx.rerender = () => {
 const header = h("header", {}, h("strong", { class: "brand" }, "OpenGrand"), h("div", { class: "hinfo" }, status, coBound.el), btAudio.el, power.el, ...(kwmShell ? [] : [connectBtn]));
 // online self-update (phone app, Windows desktop app): checks on its own schedule, banner once a new version is ready
 const upHub = selfUpdateHub();
-root.append(header, takeover.el, ...(upHub ? [selfUpdateBanner(upHub)] : []), wakeNote, powerNote, reconnectNote, loaderNote, nav, main, updScreen.el);
+const notices = h("div", { id: "notices" }, takeover.el, standbyNote, ...(upHub ? [selfUpdateBanner(upHub)] : []), wakeNote, powerNote, reconnectNote, loaderNote);
+root.append(header, notices, nav, main, updScreen.el);
+// full views over the tabs (ui/fullviews.ts): score and recording. Not in the panel bundle - it has no score view
+if (typeof __NO_SCORE__ === "undefined") {
+  initRecordingStore();
+  ctx.views = createFullViews(ctx);
+  fullViewHost([header, nav, main]);
+}
 if (embedded) document.body.classList.add("panel");
 if (kwmShell) document.body.classList.add("kwm");
 
@@ -551,9 +568,8 @@ function installLifecycle(): void {
 const qs = new URLSearchParams(location.search);
 const tabArg = (): TabId => {
   const q = qs.get("tab");
-  // the Piano tab is in the Sound tab since 2026-11-09; the Recorder tab is the tab that was 「USB 메모리」 (id "files")
-  const v = q === "piano" ? "sound" : q === "recorder" ? "files" : q ?? current;
-  return (TAB_IDS as readonly string[]).includes(v) ? (v as TabId) : (TAB_IDS[Number(v)] ?? current);
+  // a tab that went into another one opens that one (state/settings.ts tabOf)
+  return q === null ? current : tabOf(q) ?? TAB_IDS[Number(q)] ?? current;
 };
 if (qs.has("sim")) void openWebSocket(`ws://${location.host}/midi`).then((l) => conn.attach(l)).then(() => show(tabArg()));
 else if (qs.has("tab")) show(tabArg());
