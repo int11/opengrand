@@ -361,7 +361,8 @@ test("music tab on the panel: Stop on a new screen ends Concert Magic started fr
   document.body.append(a);
   byText(a, "button", "Concert Magic").click();
   (rows(a)[0].querySelector("button") as HTMLButtonElement).click();
-  await tick(30);
+  // not a fixed wait: with every test file running at once the shell's answers can take longer
+  for (let i = 0; i < 200 && !sent.includes("F0 40 7F 31 08 02 52 1D 7F 05 F7"); i++) await tick(10);
   assert.ok(sent.includes("F0 40 7F 31 08 02 52 1D 7F 05 F7"));
   a.remove();
   const b = S.musicScreen(store);
