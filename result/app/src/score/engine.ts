@@ -5,6 +5,8 @@ import { VerovioToolkit } from "verovio/esm";
 import type { LayoutOptions, Rendered, ScoreEngine } from "./load.ts";
 import type { ExpansionMap, TimemapEntry } from "./timeline.ts";
 import { dropStrokes, shortGraces } from "./graces.ts";
+import { startRepeats } from "./repeats.ts";
+import { withTempo } from "./tempo.ts";
 import { markTuplets } from "./tuplets.ts";
 
 /** Verovio's page width in its units for `o` (CSS px = units x scale / 100). */
@@ -47,7 +49,7 @@ export async function createEngine(): Promise<ScoreEngine> {
       tk.setOptions(options(o));
       const graces = shortGraces(xml);
       plain = graces.plain;
-      if (!tk.loadData(markTuplets(graces.xml)) || tk.getPageCount() < 1) return null;
+      if (!tk.loadData(withTempo(startRepeats(markTuplets(graces.xml)), o.bpm)) || tk.getPageCount() < 1) return null;
       const timemap = tk.renderToTimemap({ includeMeasures: true, includeRests: false }) as TimemapEntry[];
       if (!timemap.some((e) => e.measureOn)) return null; // read, but no measure in it (not a score Verovio understood)
       // repeats are played expanded: the timemap and the MIDI have every pass, the SVG the measures once
