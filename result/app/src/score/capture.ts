@@ -211,7 +211,7 @@ export function fromBar1(smf: Uint8Array): Uint8Array {
   const bar = sig ? (ppq * 4 * sig[0]) / 2 ** sig[1] : ppq * 4;
   const sorted = [...events].sort((a, b) => a.tick - b.tick || a.seq - b.seq);
   const played = sorted.filter((e) => e.status < 0xf0).map((e) => ({ t: e.tick, msg: Uint8Array.of(e.status, e.d1, e.d2) }));
-  const { notes } = notesOf(played, played.at(-1)?.t ?? 0);
+  const { notes } = notesOf(played, played.length ? played[played.length - 1].t : 0);
   const first = notes.filter((n) => n.on < bar1 - ppq / 8 || n.off <= bar1).reduce((a, n) => Math.min(a, n.on), bar1);
   const start = bar1 - Math.ceil((bar1 - first) / bar) * bar;
 

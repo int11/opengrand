@@ -144,3 +144,19 @@ test("fromBar1: without a count-in, and a file from elsewhere, as it is", () => 
   const smf = toSmf(recordingOf([at(2500, 0x90, 60, 80), at(3000, 0x80, 60, 0)], { meter: { bpm: 120, beats: 4, beatType: 4 } }));
   assert.equal(fromBar1(smf), smf);
 });
+
+test("a MID of this app on the USB memory becomes a piano song from its bar 1 on; another MID as it is", async () => {
+  const { midToKsoFile } = await import("../src/ui/midikso.ts");
+  const smf = toSmf(recordingOf([at(2400, 0x90, 60, 80), at(2900, 0x80, 60, 0)], { countIn: 2400, meter: { bpm: 100, beats: 4, beatType: 4 } }));
+  const other = smf.slice();
+  other[Buffer.from(smf).indexOf("bar 1") + 4] = 0x32; // "bar 2": not our marker
+  const first = async (mid: Uint8Array) => {
+    const disk = new Map<string, Uint8Array>([["TAKE.MID", mid]]);
+    const fa = { read: async (n: string) => disk.get(n)!, write: async (n: string, d: Uint8Array) => disk.set(n, d), delete: async (n: string) => disk.delete(n) };
+    const { name } = await midToKsoFile(fa, "TAKE.MID", ["TAKE.MID"]);
+    assert.equal(disk.get("TAKE.MID"), mid, "the file itself stays");
+    return readSmf(ksoToSmf(disk.get(name)!, { leadBar: false })).events.find((e) => (e.status & 0xf0) === 0x90)!.tick;
+  };
+  assert.equal(await first(smf), 0);
+  assert.equal(await first(other), 384);
+});

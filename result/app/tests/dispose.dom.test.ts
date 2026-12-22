@@ -279,3 +279,29 @@ test("header power button: a reply from the previous piano is not applied after 
   assert.equal(pb.state(), "on", "piano 1's standby reply was applied to piano 2's button");
   assert.deepEqual(said, [], "piano 1's reply was reported");
 });
+
+test("header power button: another language → its label and the line about a refused press at once", async () => {
+  i18n.setLang("en");
+  const p = await ngPiano("3B 77 3F", (op, sub, _m, out) => {
+    if (op === 0x19 && sub === 0x00) out("F0 7D 43 41 37 39 59 00 00 00 F7");
+    if (op === 0x19 && sub === 0x01) out("F0 7D 43 41 37 39 59 01 7F 00 F7");
+  });
+  const fns: ((s: { phase: string; gen: number }) => void)[] = [];
+  const conn = { state: { phase: "ready", gen: 1 }, onChange: (fn: (s: { phase: string; gen: number }) => void) => fns.push(fn) };
+  const said: string[] = [];
+  const pb = powerButton(() => p.session, conn as never, { say: (m) => said.push(m) });
+  fns.forEach((fn) => fn(conn.state));
+  await until(() => !pb.el.hidden && pb.state() === "on");
+  pb.redraw();
+  assert.deepEqual(said, [], "nothing to say again");
+  pb.el.click();
+  await until(() => said.length === 1);
+  assert.equal(said[0], "The piano rejected this value.");
+  i18n.setLang("ko");
+  pb.redraw();
+  assert.equal(said[1], i18n.t("The piano rejected this value."));
+  assert.notEqual(said[1], said[0]);
+  i18n.setLang("en");
+  conn.state = { phase: "lost", gen: 1 };
+  fns.forEach((fn) => fn(conn.state));
+});

@@ -1,10 +1,11 @@
 // A MIDI file on the USB memory into a piano song (「피아노에 넣기」 on a MID row): the piano takes only its own KSO
-// into a recorder song (24 09 answers 0xF0 for a MID), so the app reads the MID (24 04), converts it
+// into a recorder song (24 09 answers 0xF0 for a MID), so the app reads the MID (24 04), converts it (a recording of this app from its bar 1 on)
 // (protocol/kso.ts smfToKso), checks the result (checkKso), writes it next to the MID as <name>.KSO (24 05) and reads
 // that file back to compare - the caller then imports it with 24 09 <song> 03.
 // A KSO the piano did not write is never imported unless checkKso passes: a bad one can make the piano format all
 // ten songs at its next power-on.
 import { checkKso, KsoError, smfToKso } from "../protocol/kso.ts";
+import { fromBar1 } from "../score/capture.ts";
 import { freeName } from "./audiorec.ts";
 
 /** English source strings for the converter's refusals (translated by the caller). */
@@ -26,7 +27,7 @@ export async function midToKsoFile(fa: MidKsoFiles, name: string, files: readonl
   const smf = await fa.read(name);
   const dot = name.lastIndexOf(".");
   const base = dot > name.lastIndexOf("\\") ? name.slice(0, dot) : name;
-  const r = smfToKso(smf, { name: base.slice(base.lastIndexOf("\\") + 1) });
+  const r = smfToKso(fromBar1(smf), { name: base.slice(base.lastIndexOf("\\") + 1) });
   const bad = checkKso(r.kso);
   if (bad) throw new KsoError("kso", bad);
   const out = freeName(files, base, "KSO");

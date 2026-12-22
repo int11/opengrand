@@ -19,7 +19,7 @@ export interface PowerButton {
   state(): StandbyStateName | "";
   /** ask 19 00 again (after another way changed the state) */
   refresh(): void;
-  /** redraw the label in the current language (the header is not rebuilt on a language change) */
+  /** redraw the label and the line of `say` in the current language (the header is not rebuilt on a language change) */
   redraw(): void;
   /** the 10 s 19 00 poll is running (only while shown: live link to a piano with the power feature) */
   polling(): boolean;
@@ -49,6 +49,7 @@ export function powerButton(session: () => PianoSession | null, conn: { state: C
   let gen = "";
   let poll: ReturnType<typeof setInterval> | null = null;
   let attachSeq = 0;
+  let refused: StandbyReply | null | undefined; // what `say` told last; undefined: nothing
   const draw = () => {
     const sleeping = st === "standby";
     const waking = st === "waking";
@@ -130,7 +131,8 @@ export function powerButton(session: () => PianoSession | null, conn: { state: C
     el.disabled = true;
     const r = await new NgPower(new NgClient(s)).standby(wake ? "wake" : "enter");
     if (bound !== s) return; // the app switched pianos meanwhile: this reply is the previous piano's
-    opts.say?.(r?.rc === PolicyResult.Ok ? "" : powerRcText(r));
+    refused = r?.rc === PolicyResult.Ok ? undefined : r;
+    opts.say?.(refused === undefined ? "" : powerRcText(refused));
     if (r) set(r.state);
     draw();
   });
@@ -141,5 +143,5 @@ export function powerButton(session: () => PianoSession | null, conn: { state: C
     gen = now;
     void attach();
   });
-  return { el, state: () => st, refresh: () => void query(), redraw: () => draw(), polling: () => poll !== null };
+  return { el, state: () => st, refresh: () => void query(), redraw: () => { draw(); if (refused !== undefined) opts.say?.(powerRcText(refused)); }, polling: () => poll !== null };
 }

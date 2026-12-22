@@ -20,4 +20,11 @@ test("remembered BLE piano, no getDevices(): the app says it cannot reconnect by
   assert.equal(doc.querySelector("header .status")?.textContent, "Not connected");
   assert.equal(chooser, 0, "no chooser without a user gesture");
   assert.equal(localStorage.getItem("ca79ng.lastLink") !== null, true, "the piano is still remembered");
+  // the line stays through a language change: it says the same in the other language
+  const { ctx } = (globalThis as unknown as { __ca79: { ctx: import("../src/ui/context.ts").AppContext } }).__ca79;
+  ctx.updateSettings({ lang: "ko" });
+  assert.match(note.textContent ?? "", /^CA79 BLE.*[가-힣]/);
+  assert.equal(note.hidden, false);
+  assert.equal(doc.querySelector<HTMLElement>("#autowake-note")!.hidden, true);
+  ctx.updateSettings({ lang: "en" });
 });
