@@ -105,7 +105,8 @@ gen-fresh:
 # firmware, app and the emulator round trips in one parallel run (longest first, so the app's tests overlap
 # the round trips instead of waiting for them)
 BASE_CMDS := 'fw::$(MAKE) -C result/firmware check' \
-             'app::cd result/app && npm run typecheck && npm test' 'desktop::cd result/desktop && npm test'
+             'app::cd result/app && npm run typecheck && npm test' 'desktop::cd result/desktop && npm test' \
+             'release-scan::python3 -I scripts/test_release_scan.py'
 
 check: check-prep
 	@$(RUN) --name check $(BASE_CMDS) $(call stock_cmds,$(STOCK_FAST))

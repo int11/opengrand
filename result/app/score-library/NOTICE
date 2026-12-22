@@ -6,6 +6,10 @@ code and are not covered by the app's license (GPL-3.0 with the exception in LIC
 a commercial license). Each file keeps the license of the edition it was made from; SOURCES.md lists
 every file with its source and license.
 
+The pictures incipits/<id>.svg show the first bars of the score with the same id. Each is made from that score
+(modified: cut to its first bars and drawn as a picture) and has the same license and the same credit as the
+score: the credit below for <folder>/<id>.mxl is also the credit for incipits/<id>.svg.
+
 Public domain files (index.json "license": "PD" or "CC0-1.0") need no credit.
 
 Creative Commons Attribution-ShareAlike files (index.json "license": "CC-BY-SA-2.5", "CC-BY-SA-3.0",
@@ -150,6 +154,8 @@ may share and adapt them under that license. License texts:
       “French Suite No. 6 – Sarabande”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2014/04/27-1935, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1935), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-bwv817-4.mxl
       “French Suite No. 6 – Gavotte”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2014/04/27-1935, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1935), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+  score-library/mutopia/mutopia-bwv817-5.mxl
+      “French Suite No. 6 – Polonaise”, edition typeset by Javier Ruiz-Alma and Knute Snortum for the Mutopia Project (Mutopia-2014/04/27-1935, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1935), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-bwv817-6.mxl
       “French Suite No. 6 – Menuet”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2014/04/27-1935, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1935), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-bwv817-7.mxl
@@ -329,7 +335,7 @@ may share and adapt them under that license. License texts:
   score-library/mutopia/mutopia-satie-gnossienne-1.mxl
       “Gnossienne No. 1”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2015/07/23-2035, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2035), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-satie-gnossienne-2.mxl
-      “Gnossienne No. 2”, edition typeset by Frédéric Duperray for the Mutopia Project (Mutopia-2023/03/07, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2023/03/07), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
+      “Gnossienne No. 2”, edition typeset by Frédéric Duperray for the Mutopia Project (Mutopia-2023/03/07, https://github.com/MutopiaProject/MutopiaProject/blob/2144afd6/ftp/SatieE/Gnossienne/no_2/no_2.ly), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-satie-gnossienne-3.mxl
       “Gnossienne No. 3”, edition typeset by Frédéric Duperray for the Mutopia Project (Mutopia-2016/08/17-2131, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2131), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-satie-enfantillages-1.mxl
@@ -344,12 +350,8 @@ may share and adapt them under that license. License texts:
       “Danse maigre”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2015/06/22-2022, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2022), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-satie-croquis-3.mxl
       “Españaña”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2015/06/22-2023, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2023), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
-  score-library/mutopia/mutopia-rachmaninoff-op23-05.mxl
-      “Prelude in G minor, Op. 23 No. 5”, edition typeset by Joram Berger for the Mutopia Project (Mutopia-2015/09/28-2001, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2001), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-rachmaninoff-op23-08.mxl
       “Prelude in A-flat major, Op. 23 No. 8”, edition typeset by Glen Larsen for the Mutopia Project (Mutopia-2015/10/21-2057, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2057), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
-  score-library/mutopia/mutopia-rachmaninoff-op23-09.mxl
-      “Prelude in E-flat minor, Op. 23 No. 9”, edition typeset by Joram Berger for the Mutopia Project (Mutopia-2015/09/29-2052, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2052), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-rachmaninoff-op23-10.mxl
       “Prelude in G-flat major, Op. 23 No. 10”, edition typeset by Joshua Nichols for the Mutopia Project (Mutopia-2015/10/24-2058, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2058), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-scriabin-op16-1.mxl
@@ -362,12 +364,6 @@ may share and adapt them under that license. License texts:
       “Prelude, Op. 16 No. 4”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/17-762, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=762), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-scriabin-op16-5.mxl
       “Prelude, Op. 16 No. 5”, edition typeset by Philippe Hézaine for the Mutopia Project (Mutopia-2007/02/17-763, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=763), licensed CC BY-SA 2.5 (https://creativecommons.org/licenses/by-sa/2.5/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
-  score-library/mutopia/mutopia-mussorgsky-pictures-04.mxl
-      “Il vecchio castello”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2016/12/31-475, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=475), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
-  score-library/mutopia/mutopia-mussorgsky-pictures-06.mxl
-      “Tuileries”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2016/12/31-475, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=475), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
-  score-library/mutopia/mutopia-mussorgsky-pictures-07.mxl
-      “Bydło”, edition typeset by Knute Snortum for the Mutopia Project (Mutopia-2016/12/31-475, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=475), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
   score-library/mutopia/mutopia-strauss-op314.mxl
       “The Blue Danube (main theme)”, edition typeset by Nikos Kouremenos for the Mutopia Project (Mutopia-2014/03/24-519, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=519), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified); this file is under the same license.
 
@@ -377,8 +373,6 @@ to MusicXML (modified: format conversion). License texts:
   CC BY 3.0  https://creativecommons.org/licenses/by/3.0/legalcode
   CC BY 4.0  https://creativecommons.org/licenses/by/4.0/legalcode
 
-  score-library/mutopia/mutopia-bwv817-5.mxl
-      “French Suite No. 6 – Polonaise”, edition typeset by Javier Ruiz-Alma for the Mutopia Project (Mutopia-2014/04/27-1935, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1935), licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Converted from LilyPond to MusicXML by OpenGrand (modified).
   score-library/mutopia/mutopia-chopin-op33-1.mxl
       “Mazurka in G-sharp minor, Op. 33 No. 1”, edition typeset by Ryan Prince for the Mutopia Project (Mutopia-2009/06/21-1682, https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1682), licensed CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/). Converted from LilyPond to MusicXML by OpenGrand (modified).
   score-library/mutopia/mutopia-schumann-op15-02.mxl

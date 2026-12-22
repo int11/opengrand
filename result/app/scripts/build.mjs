@@ -46,6 +46,10 @@ for (const f of readdirSync("score-samples")) copyFileSync(join("score-samples",
 // the score library (src/score/library.ts): its list and files are fetched when opened, not bundled
 rmSync(join(DIST, "score-library"), { recursive: true, force: true });
 cpSync("score-library", join(DIST, "score-library"), { recursive: true });
+// what everything in dist/ is licensed under (src/ui/licenses.ts shows these files; the list of parts is docs/NOTICE)
+rmSync(join(DIST, "licenses"), { recursive: true, force: true });
+cpSync("../../docs/licenses", join(DIST, "licenses"), { recursive: true });
+for (const [from, to] of [["LICENSE", "GPL-3.0.txt"], ["LICENSE-EXCEPTION.md", "LICENSE-EXCEPTION.txt"], ["docs/NOTICE", "NOTICE.txt"]]) copyFileSync(join("../..", from), join(DIST, "licenses", to));
 
 // Audio -> notes (src/import/audio.ts): a module worker of its own with ONNX Runtime Web (MIT), whose WebAssembly
 // (15 MB) is copied as it ships, and the models (audio-models/). All fetched on use, none precached. The accurate model

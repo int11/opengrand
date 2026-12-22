@@ -43,10 +43,17 @@ result/
 │   ├── ports/target/    실기 포트 골격 (메모리맵·드라이버 TODO 명시)
 │   ├── tools/           업데이트 컨테이너 패커/검증기
 │   └── tests/           단위·통합 테스트
+├── stockfw/             스톡 이미지 확장 · 이미지 빌드 · 에뮬레이터 라운드 트립
+├── desktop/             Windows 데스크톱 셸 (Electron)
 └── app/                 OpenGrand 컨트롤러 앱 (TypeScript)
     ├── src/protocol/    SysEx 코덱·세션·BLE-MIDI 패킷 코덱 (순수 TS, Node에서 테스트)
     ├── src/transport/   WebMIDI · WebBluetooth(BLE-MIDI) · AndroidBridge · WebSocket(sim)
-    ├── src/ui/          화면 (Piano / Sound / Music / Metronome / VT / Settings / Connect)
+    ├── src/state/       설정 · 연결 상태 · 파라미터 미러 · 저장한 녹음과 가져온 악보
+    ├── src/score/       악보 엔진 · 재생 · 녹음 · 채보(연주 → 악보) · 파일 읽기와 쓰기
+    ├── src/import/      피아노 음원 · PDF와 그림 악보 가져오기
+    ├── src/ui/          탭 (Sound / Music / Metronome / Technician / Chords / Bluetooth / Settings / Information) + 전체 화면 악보·녹음
+    ├── score-library/   곡 모음과 출처 표
+    ├── audio-models/    음원 모델
     ├── android/         얇은 Kotlin 셸 (WebView + android.media.midi 브리지, 패널 모드)
     └── tests/
 ```
@@ -103,7 +110,24 @@ result/
   - `WebSocketLink` (펌웨어 시뮬레이터 개발용)
 - **상태 계층**: 파라미터 저장소 미러(피아노가 진실 원천), 낙관적 업데이트 + ACK 실패 시 롤백.
 - **UI**: 프레임워크 없는 경량 컴포넌트(의존성 최소화, 패널의 구형 WebView에서도 동작). 480×800 패널 레이아웃과 폰 레이아웃을 같은 코드로.
-- **Android 셸**: 원본은 122개 명령 브리지 + 앱 내부 SMF 플레이어/녹음기였다. 새 설계는 브리지를 **MIDI 전송 + 패널 기기 기능(백라이트·USB 경로·APK 업데이트) 10여 개**로 줄이고, 연주 기능은 펌웨어로 일원화한다.
+- **Android 셸**: 원본은 122개 명령 브리지 + 앱 내부 SMF 플레이어/녹음기였다. 새 설계는 브리지를 **MIDI 전송 + 패널 기기 기능(백라이트·USB 경로·APK 업데이트) 10여 개**로 줄인다. 녹음기 곡과 USB 곡의 재생은 펌웨어가 맡고, 악보 재생과 악보용 녹음은 앱이 맡는다(2.4).
+
+### 2.4 악보 · 녹음 · 가져오기
+
+```
+ 곡 모음 · MusicXML/MXL ─────────────┐
+ 피아노에서 온 MIDI ─> capture ─┐    ├─> 악보(MusicXML) ─> Verovio ─> 화면 + 시간표 ─> player ─> MIDI ─> 피아노
+ MIDI · KSO 파일 ────> songrec ─┼─> transcribe ─> musicxml ─┘
+ 피아노 음원 ─> 워커(ONNX 모델) ─┘
+ PDF · 그림 ─> 데스크톱 변환기(homr · Audiveris, 사용자가 설치) ─> omrclean ─> 악보(MusicXML)
+```
+
+- **따로 실린 파일**: Verovio(LGPL-3.0, wasm 내장 JS), ONNX Runtime wasm, 음원 모델, 곡 모음은 앱 번들 밖의 파일이고 처음 쓸 때 불러온다. Verovio는 npm 패키지의 파일을 고치지 않고 복사한다(사용자가 바꿔 넣을 수 있어야 한다).
+- **녹음의 원본은 MIDI**다. 악보는 거기서 다시 만들 수 있는 결과물이다. 마디와 박은 메트로놈 템포에서 시작해 연주를 따라가고, 메트로놈이 없으면 추정한다.
+- **서버 없음**: 채보 · 음원 인식 · 악보 그리기는 모두 기기 안에서 한다.
+- **패널 번들**: 내장 패널용 빌드(`scripts/bundlecore.ts`, `__NO_SCORE__`)에는 악보 · 가져오기 · 제3자 라이브러리가 들어가지 않는다. 크기 한도는 `tests/panelui.test.ts`가 지킨다.
+- **데스크톱 셸**: `app/dist`를 자체 프로토콜로 띄우고 BLE 선택 창 · 자동 업데이트 · 변환기 다리를 맡는다. 화면은 변환기 이름과 파일 내용만 넘기고 경로 · 명령은 넘기지 못한다(`desktop/src/converters.cjs`).
+- **배포물의 고지**: `dist/licenses/`에 NOTICE와 라이선스 전문이 들어가고 정보 탭의 「오픈소스 라이선스」가 연다.
 
 ## 3. 원본 대비 의도적 변경 (설계 결정)
 
@@ -111,7 +135,7 @@ result/
 |---|---|---|---|
 | 업데이트 이미지 | 헤더 없는 raw 파티션 이미지 | `CA79NG.UPD` 컨테이너 (매직, 버전, 섹션 표, SHA-256, 서명 슬롯) + A/B 슬롯 | 손상·오기록 방지, 롤백 |
 | UI 번들 | 원본 앱 고유 형식 | 평문 번들 + 무결성 해시(서명 매니페스트) | 숨기기 대신 무결성 보장 |
-| SMF 재생·녹음 위치 | 폰 앱(Java 10 ms 스레드)·피아노 양쪽 | 펌웨어 하나로 일원화, 앱은 원격 제어 | 타이밍 정확도·중복 제거 |
+| SMF 재생·녹음 위치 | 폰 앱(Java 10 ms 스레드)·피아노 양쪽 | 녹음기 곡과 USB 곡은 펌웨어, 앱은 원격 제어. 악보 재생과 악보용 녹음만 앱(2.4) | 타이밍 정확도·중복 제거. 악보는 화면의 마디와 재생이 맞아야 한다 |
 | 앱 브리지 | 122 명령, `setTimeStampLatency` 등 no-op 존재 | 최소 브리지 + 표준 Web MIDI 형태 | 유지보수성 |
 | 패널 링크 | USB-MIDI(usb2 bind/unbind) [추론] | 동일하게 USB-MIDI class-compliant (패널을 일반 컨트롤러로 취급) | 호환 + 단순 |
 | 파라미터 정의 | 앱 JSON / 펌웨어 C 표 / 매뉴얼 중복 | SSOT JSON → 코드 생성 | 불일치 제거 |
@@ -120,4 +144,5 @@ result/
 
 - 펌웨어: 모듈 단위 테스트(파서, 라우터, kproto, 저장소, 터치커브, 튜닝, 메트로놈, 레코더, 업데이트 컨테이너, KV 저장소 전원차단 시뮬레이션).
 - 통합: 앱의 `session.ts` 를 Node에서 돌려 시뮬레이터 프로세스와 실제 SysEx 로 접속 → 전체 파라미터 동기화·Set/ACK·변경 통지 검증.
-- 앱: 코덱 왕복 테스트, BLE-MIDI 패킷 테스트(타임스탬프 랩어라운드, SysEx 분할), 세션 재시도 테스트(가짜 링크).
+- 앱: 코덱 왕복 테스트, BLE-MIDI 패킷 테스트(타임스탬프 랩어라운드, SysEx 분할), 세션 재시도 테스트(가짜 링크), 악보 재생 · 채보 테스트, 곡 모음 전체를 엔진으로 그려 보는 테스트.
+- 배포물: `scripts/release_scan.py`가 APK와 데스크톱 zip의 파일을 경로별로 대조한다(시험 `scripts/test_release_scan.py`).
