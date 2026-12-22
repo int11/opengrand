@@ -82,7 +82,7 @@ From the repository root:
 
 | Command | What it does |
 |---|---|
-| `make check` | fast checks: generated files fresh, image build + check, firmware host tests, app typecheck + tests, desktop tests, quick emulator round trips (in parallel) |
+| `make check` | fast checks: generated files fresh, image build + check, firmware host tests, app typecheck + tests, desktop tests, release scan tests, quick emulator round trips (in parallel) |
 | `make check-full` | everything, including the slow emulator round trips - run this before flashing anything |
 | `make image` | builds the images `opengrand_install.SYS`, `ota_stage1.c79` and `ota_main.c79` (plus `ota_loader_v4.SYS`, stage-0 alone, which the install image is built from, and the emulator test payloads) into `result/stockfw/build/` (toolchain check, extension code, patch, verify) |
 | `make image-check` | `make image`, then compares every image with `result/stockfw/ARTIFACTS.md` |
@@ -120,6 +120,20 @@ npm run build                      # -> result/app/dist/ (installable PWA)
 npm run dev                        # http://localhost:8079 ; http://localhost:8079/?sim uses the simulator
 ```
 
+`dist/` is about 54 MB in 1,591 files, not counting the source maps (`*.map`). The app opens with its own script
+(0.96 MB) and loads the rest when it is used:
+
+| In `dist/` | Comes from |
+|---|---|
+| `app-*.js`, `styles-*.css`, `sw.js` | `src/`, `styles/`, `scripts/sw.js` |
+| `score-verovio-*.js`, `score-engine-*.js`, `score-worker-*.js` | npm package `verovio` (copied unchanged) and `src/score/` |
+| `audio-worker-*.js`, `audio-ort-*.wasm`, `audio-models/` | `src/import/`, npm package `onnxruntime-web` (copied unchanged), `audio-models/` |
+| `score-library/`, `score-samples/` | the same folders in `result/app/` |
+| `licenses/` | `docs/NOTICE`, `LICENSE`, `LICENSE-EXCEPTION.md`, `docs/licenses/` |
+
+A new third-party part needs an entry in `docs/NOTICE`, its license text in `docs/licenses/`, and a line in the list of
+`src/ui/licenses.ts` (`tests/licenses.dom.test.ts` checks that the listed files ship).
+
 Web MIDI and Web Bluetooth only work in a secure context: `https://...` or `http://localhost`. To install
 on a phone, either serve `dist/` from any HTTPS static host, or forward the dev server over USB debugging
 (`adb reverse tcp:8079 tcp:8079`) and open `http://localhost:8079` in Chrome on the phone.
@@ -131,8 +145,16 @@ cd result/desktop
 npm ci
 npm test                 # shell policy tests (plain Node)
 npm run desktop          # builds the web app and starts it in Electron
-npm run dist:win         # portable .exe in result/desktop/dist-electron/ (cross-builds from Linux)
+npm run dist:win         # portable .exe (122 MB) and .zip (171 MB) in result/desktop/dist-electron/ (cross-builds from Linux)
 ```
+
+Turning a PDF or picture into a score needs a program the user installs. It is not part of the build and not in the
+packages. The app looks for it in `PATH` and in the usual install folders:
+
+- homr: `uv tool install --python 3.12 "homr[cpu]"` (downloads its models on first use)
+- Audiveris: the installer from its [releases page](https://github.com/Audiveris/audiveris/releases)
+
+`OPENGRAND_HOMR` and `OPENGRAND_AUDIVERIS` name the program directly.
 
 ## 7. Android app
 
@@ -144,7 +166,8 @@ cd android
 ./gradlew testPhoneDebugUnitTest
 ```
 
-Point Gradle at your SDK with `ANDROID_HOME` or `android/local.properties` (`sdk.dir=...`, git-ignored).
+Point Gradle at your SDK with `ANDROID_HOME` or `android/local.properties` (`sdk.dir=...`, git-ignored). The phone APK is
+22.7 MB (debug build). Source maps are left out of it.
 
 ## 8. Releases and the in-app update (maintainers)
 
@@ -159,6 +182,20 @@ machine, `~/.android/debug.keystore`; a build from another machine needs an unin
 node scripts/release_build.mjs            # builds the APK + Windows zip, runs the leak checks, writes update.json
                                           # into dist-release/<tag>/ and prints the gh release command
 ```
+
+The script runs `scripts/release_scan.py` on the APK and the zip and stops on any finding. To run it alone (one to two
+minutes per archive):
+
+```bash
+python3 -I scripts/release_scan.py --sys target/CAx9_P06.SYS --apk <phone.apk> --zip <OpenGrand-win-x64.zip>
+python3 -I scripts/test_release_scan.py    # its tests, no archive needed
+```
+
+The scan knows every file of the web build by path. These changes need an edit in the script:
+
+- a new kind of file in `dist/`: a line in `RE_WEB`. This includes a new license text
+- a new version of `verovio` or `onnxruntime-web`: the SHA-256 of the file in `node_modules`, in `UPSTREAM` and in
+  `scripts/leakcheck.allow`
 
 Apps up to Android 1.2.0 / desktop 0.3.0 still require a signature in `update.json`; the script adds it while the old
 key file (`result/stockfw/secrets/update_ed25519.pem`, never in the repository) exists.

@@ -36,7 +36,8 @@ plus a new, independent remote app.
 | **Recorder songs** | No single-song delete, no copy to USB | List, play, delete, export as Standard MIDI Files |
 | **Power from the sofa** | Walk to the piano | Standby and wake from the app |
 | **Several controllers** | - | Phone, PC and the built-in panel stay in sync |
-| **App size** | Android app about 85 MB | Android app 3 MB; the web app is 0.6 MB (about 150 KB compressed) and opens in well under a second |
+| **Sheet music** | - | 780 free piano scores, your own MusicXML files, and scores made from recordings; the piano plays them |
+| **App size** | Android app about 85 MB | Android app 23 MB. The app's own code is 0.96 MB (0.29 MB compressed); the score engine, the scores and the audio model load on first use |
 | **Where it runs** | iOS, Android | Web (installable PWA), Windows, Android |
 | **Updates** | USB stick | Over Bluetooth, two slots (A/B) with automatic fallback |
 
@@ -61,6 +62,14 @@ OpenGrand does not run on iOS (no Web Bluetooth there).
 
 **Remote app (web / Windows / Android)**
 - Full panel-style control of sounds, effects, metronome, recorder and settings over Bluetooth MIDI or USB.
+- **Sheet music** - full-screen score view. The piano plays the score over MIDI and the score follows. Bar strip,
+  section repeat, tempo, one hand muted, transpose, metronome, count-in, page turn with the piano's pedals.
+- **Score library** - 780 piano pieces from the public domain or under Creative Commons licenses, with search and
+  favorites. Sources and licenses: [SOURCES.md](result/app/score-library/SOURCES.md).
+- **Record to score** - records what you play over MIDI and writes it as a score. Save as MusicXML or MIDI, or put it
+  into the piano (needs a USB memory in the piano).
+- **Import** - MusicXML, MIDI and KSO files, piano audio, and sheet music as PDF or picture. See
+  [Import: what to expect](#import-what-to-expect).
 - **Bluetooth audio source switching** - see the paired audio sources and hand the speaker over from one
   device (phone, tablet, TV) to another.
 - **Recorder song manager** - list, play, delete single internal recorder songs and export them as Standard
@@ -69,7 +78,15 @@ OpenGrand does not run on iOS (no Web Bluetooth there).
 - **Settings profiles** - save settings and choose what the piano restores at startup.
 - **Bluetooth firmware updates** - upload, confirm and roll back the extension from the app.
 - Runs as an installable web app (PWA) in Chrome, as a portable Windows app, and as an Android app.
-  A built-in simulator lets you try the app without a piano.
+  A built-in simulator lets you try the app without a piano (with the development server, see [Quick start](#quick-start)).
+
+### Import: what to expect
+
+| Source | Where | Conditions |
+|---|---|---|
+| MusicXML, MXL, MIDI, KSO | every app | MusicXML keeps the notation. MIDI and KSO hold no notation, so the app estimates it. |
+| Piano audio (mp3, wav, ...) | every app | Solo piano only, 20 minutes at most. Computed on the device. The result is a draft with wrong notes: note onset F1 0.67 on 8 recordings of the MAESTRO test split and 0.79 on 6 recordings of SMD (1.0 = no errors, onset within 50 ms). Both sets are clean recordings of a Disklavier. Phone recordings were not measured. |
+| Sheet music as PDF, scan or photo | Windows app | Needs [homr](https://github.com/liebharc/homr) or [Audiveris](https://github.com/Audiveris/audiveris), which you install yourself; the app shows how. Not included in OpenGrand. Results contain errors; the app lists bars to check. |
 
 **Advanced: replacement LCD panel UI** - the same app can replace the screen shown on the piano's built-in
 touch panel. Installing it requires a key you must supply yourself; it is not included in, and is not
@@ -79,7 +96,7 @@ derived by, this repository. Most users do not need this.
 |---|---|
 | <img src="assets/phone.png" alt="OpenGrand app on a phone, Sound tab" width="260"> | <img src="assets/desktop.png" alt="OpenGrand app on the desktop, Sound tab" width="560"> |
 
-*Screenshots use the built-in simulator.*
+*Screenshots use the simulator. The pictures and the clip above show an earlier design of the app.*
 
 ## Under the hood
 
@@ -96,7 +113,7 @@ own update system, and it was built to be hard to brick.
   transfer) and can be applied without switching the piano off.
 - **Tested against the real firmware before it touches a piano.** A Unicorn-based harness runs the stock ARM code
   together with the extension; 32 round-trip scripts exercise updates, rollback, power handling and Bluetooth
-  audio. The full check runs 43 suites, and every image is reproducible byte for byte and compared with recorded
+  audio. The full check runs 47 jobs, and every image is reproducible byte for byte and compared with recorded
   hashes.
 - **One C core, three targets.** The same C11 core (about 23,000 lines) builds for the piano, for host tests and
   for a Linux simulator - the simulator behind the app's built-in demo mode.
@@ -104,8 +121,10 @@ own update system, and it was built to be hard to brick.
   TypeScript and documentation, so the piano and the app cannot drift apart.
 - **A real Bluetooth audio manager.** The extension talks to the piano's Bluetooth module directly: it tracks
   every connected source, hands the speaker over without dropping links, and reconnects by policy.
-- **A small, fast app.** About 16,000 lines of TypeScript with no UI framework; the same code runs as a web app,
-  on Windows, on Android, and on the piano's own touch panel (a Chrome 71 WebView).
+- **One app, no UI framework.** About 32,000 lines of TypeScript. The same code runs as a web app, on Windows, on
+  Android, and on the piano's own touch panel (a Chrome 71 WebView). The panel build leaves out sheet music and import.
+- **Sheet music on the device.** Verovio (WebAssembly) draws the scores. The code that turns a performance into
+  notation is OpenGrand's own. No server is involved.
 
 The remote protocol is documented in [REMOTE_PROTOCOL.md](result/protocol/REMOTE_PROTOCOL.md) and the design in
 [ARCHITECTURE.md](result/ARCHITECTURE.md).
@@ -155,7 +174,7 @@ result/
 ├── desktop/    Windows desktop shell (Electron around the built web app)
 └── protocol/   single source of truth for parameters (spec/ca79.json), code generator,
                 remote protocol specification
-scripts/        check runner, leak check, git hooks
+scripts/        check runner, leak check, release build and scan, git hooks
 ```
 
 Many design notes under `result/` are currently written in Korean.
@@ -166,7 +185,11 @@ OpenGrand is free software under the [GNU General Public License v3.0](LICENSE),
 [additional permission](LICENSE-EXCEPTION.md) (GPLv3 section 7) for combining it with your copy of
 Kawai's proprietary system firmware. Commercial licenses for proprietary use are available - see
 [COMMERCIAL.md](docs/COMMERCIAL.md). Contributions require a [CLA](docs/CLA.md) - see [CONTRIBUTING.md](docs/CONTRIBUTING.md).
-Third-party notices: [NOTICE](docs/NOTICE).
+Third-party notices: [NOTICE](docs/NOTICE), license texts: [docs/licenses](docs/licenses). In the app: Information ›
+Open-source licenses.
+
+The scores in `result/app/score-library/` are not under the GPL. Each keeps its own terms (public domain, CC0, CC BY or
+CC BY-SA), listed in [SOURCES.md](result/app/score-library/SOURCES.md).
 
 THIS SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. See [SAFETY.md](docs/SAFETY.md) and sections
 15-16 of the GPL.
