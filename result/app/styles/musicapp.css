@@ -69,5 +69,6 @@ dialog.mu-import { max-width: 560px; max-height: 88vh; overflow-y: auto; }
 .mu-import-kind span { display: block; margin-top: 2px; color: var(--dim); font-size: var(--fs-sub); }
 .mu-import-drop { display: none; margin: 14px 0 0; }
 .mu-import-status { margin: 14px 0 0; white-space: pre-line; overflow-wrap: anywhere; color: var(--warn); }
+.mu-import-status.ok { color: var(--text); }
 .mu-import-status:empty { display: none; }
 @media (hover: hover) and (pointer: fine) { .mu-import-drop { display: block; } }

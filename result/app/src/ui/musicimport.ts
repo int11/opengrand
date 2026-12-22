@@ -146,6 +146,7 @@ function build(ctx: AppContext): { add(files: File[]): void } {
         bad.push(`${g.title}: ${(e as Error)?.message || e}`);
       }
     }
+    status.classList.toggle("ok", !bad.length);
     status.textContent = [kept ? t("{n} scores are now in Sheet music.", { n: kept }) : "", ...bad].filter(Boolean).join("\n");
   };
 
@@ -157,6 +158,7 @@ function build(ctx: AppContext): { add(files: File[]): void } {
   };
   const add = (files: File[]) => {
     status.textContent = "";
+    status.classList.remove("ok");
     const by = files.map((f) => ({ f, to: takerOf(f) }));
     const scores = by.filter((x) => x.to === "score").map((x) => x.f);
     const none = by.filter((x) => !x.to).map((x) => x.f.name);
