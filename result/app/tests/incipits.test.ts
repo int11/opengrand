@@ -28,5 +28,6 @@ test("every piece of the library has a current picture (else: node scripts/incip
     const s = readFileSync(`score-library/incipits/${f}`, "utf8");
     assert.match(s, /^<!--\w{16}--><svg [^>]*viewBox="/, f);
     assert.doesNotMatch(s, /<script|<image|https?:\/\/(?!www\.w3\.org)/, f);
+    assert.doesNotMatch(s, /font-family="Leipzig"/, f); // no music font inside a picture
   }
 });

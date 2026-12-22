@@ -97,7 +97,8 @@ export function shrink(svg: string): { svg: string; width: number; height: numbe
         } else out.push(`<path${attrs(k.at, /^(id|class|data-.*)$/)}/>`);
       } else if (k.tag === "text") {
         const s = text(k);
-        if (s) out.push(`<text${attrs(k.at, /^(id|class|data-.*)$/)}${f}>${s}</text>`);
+        // a metronome mark: its note is a music-font letter, and a picture has no music font (it showed an empty box)
+        if (s && !s.includes('font-family="Leipzig"')) out.push(`<text${attrs(k.at, /^(id|class|data-.*)$/)}${f}>${s}</text>`);
       } else if (k.tag === "g" || k.tag === "svg") {
         const keep = k.tag === "g" ? attrs(k.at, /^(id|class|data-.*)$/) : "";
         if (keep && !/page-margin/.test(k.at.class ?? "")) out.push(`<g${keep}>`);

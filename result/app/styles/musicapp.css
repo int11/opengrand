@@ -86,3 +86,5 @@ dialog.mu-import { max-width: 560px; max-height: 88vh; overflow-y: auto; }
 .mu-import-status.ok { color: var(--text); }
 .mu-import-status:empty { display: none; }
 @media (hover: hover) and (pointer: fine) { .mu-import-drop { display: block; } }
+/* no piano: the line above says so, and no sound is being read */
+.connect-gate:not([hidden]) ~ * .current-sound { display: none; }
