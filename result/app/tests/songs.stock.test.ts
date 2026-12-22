@@ -155,6 +155,19 @@ test("scan: 10 rows from the stock's answers, then the piano's song and part are
   el.remove();
 });
 
+// review 2026-12: with a fresh app the first press of Rec asked 「not read yet」 with a button nobody could read
+test("Rec with the songs not read yet: they are read, then the first empty one records without a question", async () => {
+  const { el, sent, st } = await setup();
+  (el.querySelector('.mu-head [data-act="rec"]') as HTMLElement).click();
+  for (let i = 0; i < 100 && !st.played.includes(3); i++) await tick(20);
+  assert.equal((el.querySelector("#rec-overwrite") as HTMLElement).hidden, true, "no question");
+  assert.equal(row(el, 5).getAttribute("data-on"), "1", "song 5 is the first empty one");
+  assert.equal(sent.filter((m) => / 10 08 02 52 00 /.test(m)).at(-1), "F0 40 7F 10 08 02 52 00 7F 00 00 04 F7");
+  assert.deepEqual(st.played, [2, 3], "the scan stops what plays, then record standby, once");
+  assert.doesNotMatch(el.querySelector("#rec-note")!.textContent!, /Reading/);
+  el.remove();
+});
+
 // the stock's InternalSongDelete re-writes the song from the last take instead of deleting it (emulator + field
 // 2026-11-15): on a stock piano the rows offer no Delete
 test("delete on the stock: no Delete is offered (the selected song says why) and nothing is sent", async () => {

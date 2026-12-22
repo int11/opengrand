@@ -112,7 +112,8 @@ export class InternalSongs {
     // SongSelect while the recorder plays restarts playback with the new song (FUN_401687E4 state 1)
     await this.stop();
     await this.recorderMode();
-    await this.ask(0x01, [0x7f]);
+    // it always answers this one with a MaxTime: silent here, it would be silent ten songs long
+    if ((await this.ask(0x01, [0x7f])).bars === null) throw new Error("no answer");
     const out: SongInfo[] = [];
     for (let n = 0; n < SONGS; n++) {
       const i = await this.info(n);

@@ -65,7 +65,7 @@ export function songList(ctx: AppContext, lock: FileLock, m: PianoModel, pb: Usb
       songsStatus.textContent = t("{op}: done", { op: what });
       return true;
     } catch (e) {
-      songsStatus.textContent = t("{op} failed: {e}", { op: what, e: (e as Error).message });
+      songsStatus.textContent = t("{op} failed: {e}", { op: what, e: t((e as Error).message) });
       return false;
     } finally {
       lock.busy = false;

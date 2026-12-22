@@ -576,6 +576,9 @@ body.panel .pl-pill { font-size: 14px; }
 .tp-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 8px; gap: 8px; margin-top: 8px; }
 .tp-row button { min-width: 0; padding-left: 6px; padding-right: 6px; font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; border-color: #353434; }
 .tp-row button:active { background: var(--raised); }
+/* the answer that is meant keeps the colors of the main button: its dark text needs them */
+.tp-row button.primary { background: var(--teal); border-color: transparent; }
+.tp-row button.primary:active { background: var(--accent-dark); }
 .tp-row .rec { color: #ff6b74; }
 /* a list: a status line with its buttons, then hairline rows */
 .pane-head { display: flex; flex-wrap: wrap; align-items: center; min-height: 48px; margin-top: 6px; }

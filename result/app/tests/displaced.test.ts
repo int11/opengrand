@@ -53,6 +53,9 @@ function stockPiano(piano: InstanceType<typeof LoopbackLink>, displaceAfter: num
       }
       return [`F0 40 7F 07 04 1E 52 00 7F F7`, `F0 40 7F 10 04 1E 52 18 7F 00 00 ${hex2(4)} 00 00 00 F7`].forEach(out);
     }
+    if (f.fn === 0x10 && f.body[0] === 0x52 && f.body[1] === 0x01) {
+      return [`F0 40 7F 07 04 1E 52 01 7F F7`, `F0 40 7F 10 04 1E 52 18 7F 00 00 ${hex2(4)} 00 00 00 F7`].forEach(out);
+    }
     if (f.fn === 0x10) return out(`F0 40 7F 07 04 1E ${hex2(f.body[0]!)} ${hex2(f.body[1]!)} ${hex2(f.body[2]!)} F7`);
     if (f.fn === 0x31 && f.body[0] === 0x52) return out(`F0 40 7F 32 04 1E 52 1D 7F 02 F7`);
   });
