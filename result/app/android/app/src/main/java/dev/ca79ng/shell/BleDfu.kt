@@ -67,10 +67,12 @@ class BleDfu(private val activity: Activity, private val usbPath: () -> String, 
             src.inputStream().use { i -> dst.outputStream().use { i.copyTo(it) } }
             return describe(dst, File(src.parentFile, "blemidi.json"), "usb")
         }
-        val local = listOfNotNull(File(firmDir, "blemidi.zip"), activity.getExternalFilesDir(null)?.let { File(it, "CA79NG/blemidi.zip") })
-        for (f in local) if (f.isFile) return describe(f, File(f.parentFile, "blemidi.json"), "app")
+        for (f in stored()) if (f.isFile) return describe(f, File(f.parentFile, "blemidi.json"), "app")
         return "{}"
     }
+
+    /** Where a package is flashed from (a USB one is copied to the first). */
+    private fun stored() = listOfNotNull(File(activity.filesDir, "firm/blemidi.zip"), activity.getExternalFilesDir(null)?.let { File(it, "CA79NG/blemidi.zip") })
 
     private fun describe(zip: File, meta: File, source: String): String {
         val o = JSONObject().put("path", zip.absolutePath).put("source", source)
@@ -87,10 +89,10 @@ class BleDfu(private val activity: Activity, private val usbPath: () -> String, 
         return false
     }
 
-    /** Scan for the bootloader, then flash `zipPath`. Returns false if it cannot start. */
+    /** Scan for the bootloader, then flash `zipPath` (from [findPackage]). Returns false if it cannot start. */
     @SuppressLint("MissingPermission")
     fun start(zipPath: String): Boolean {
-        if (!File(zipPath).isFile) return false
+        if (ShellPolicy.dfuPackage(zipPath, stored()) == null) return false
         if (!hasPermissions()) { main.post { send(JSONObject().put("error", "Bluetooth permission needed — allow it and retry")) }; return true }
         val adapter = (activity.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
         val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner ?: return false
