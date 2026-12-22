@@ -1,7 +1,7 @@
 // A transcription (transcribe.ts) written as MusicXML 4.0 partwise: one part "Piano", two staves (treble / bass),
 // one or two voices per staff (the gaps of the second one are not written as rests). Bars, rests, ties across beats and
 // barlines, triplets (3:2 brackets per quarter beat), beams per beat, accidentals against the key signature, grace notes,
-// ornament signs, staccato dots, damper pedal marks under the bass staff.
+// ornament signs, staccato dots, damper pedal lines under the bass staff.
 // The S1 viewer (Verovio) reads it like any other score.
 import type { Recording } from "./capture.ts";
 import { signatureAlters, spell, type Spelled } from "./key.ts";
@@ -98,7 +98,9 @@ export function transcriptionToMusicXml(tr: Transcription, o: { title?: string }
     const pedalsBefore = (limit: number, at: number, inclusive = false) => {
       while (pi < pedals.length && (pedals[pi].tick < limit || (inclusive && pedals[pi].tick === limit))) {
         const off = pedals[pi].tick - at;
-        L(`      <direction placement="below"><direction-type><pedal type="${pedals[pi].down ? "start" : "stop"}" line="no" sign="yes"/></direction-type>${off ? `<offset>${off * D}</offset>` : ""}<staff>2</staff></direction>`);
+        // (a line per press: Verovio 6.4 loses the line at type="change")
+        for (const type of pedals[pi].change ? ["stop", "start"] : [pedals[pi].down ? "start" : "stop"])
+          L(`      <direction placement="below"><direction-type><pedal type="${type}" line="yes" sign="no"/></direction-type>${off ? `<offset>${off * D}</offset>` : ""}<staff>2</staff></direction>`);
         pi++;
       }
     };

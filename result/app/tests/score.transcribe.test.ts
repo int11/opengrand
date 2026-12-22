@@ -164,12 +164,12 @@ test("key and spelling: Eb major is spelled with flats, A minor's leading tone i
   assert.deepEqual(gs.map((n) => [n.mi, n.alter, n.accidental]), [[0, 1, "sharp"], [1, 1, "sharp"], [1, 1, null]]);
 });
 
-test("pedal: CC 64 down / up become Ped. / release marks under the bass staff, at the snapped beat", () => {
+test("pedal: CC 64 down / up become pedal lines under the bass staff, at the snapped beat", () => {
   const rec = perf([...seq(0, 1, [64, 65, 67, 69, 71, 72, 74, 76]), { q: 0, d: 4, p: 48 }, { q: 4, d: 4, p: 43 }], {
     jitter: 10, pedal: [{ q: 0.05, v: 40 }, { q: 0.1, v: 90 }, { q: 0.12, v: 127 }, { q: 1.95, v: 30 }, { q: 2.0, v: 0 }, { q: 2.05, v: 127 }, { q: 7.9, v: 0 }],
   });
   const { xml, transcription } = toMusicXml(rec);
-  assert.deepEqual(transcription.pedals, [{ tick: 0, down: true }, { tick: 24, down: false }, { tick: 24, down: true }, { tick: 96, down: false }]);
+  assert.deepEqual(transcription.pedals, [{ tick: 0, down: true }, { tick: 24, down: true, change: true }, { tick: 96, down: false }]);
   assert.equal((xml.match(/<pedal type="start"/g) ?? []).length, 2);
   assert.equal((xml.match(/<pedal type="stop"/g) ?? []).length, 2);
   assert.ok(!toMusicXml(rec, { pedal: false }).xml.includes("<pedal"));

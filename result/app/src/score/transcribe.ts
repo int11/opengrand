@@ -94,8 +94,8 @@ export interface Transcription {
   staves: [QChord[], QChord[]];
   /** quarter beats (index = floor(tick / DIV)) with triplet onsets */
   tripletBeats: Set<number>;
-  /** damper pedal changes */
-  pedals: { tick: number; down: boolean }[];
+  /** damper pedal: down, up, and `change` = let go and down again at once (one line ends where the next begins) */
+  pedals: { tick: number; down: boolean; change?: boolean }[];
   /** where each recorded note is written: index in rec.notes, tick of the chord, staff (0 = right). Notes that are part
    * of an ornament are not listed. */
   placed?: { note: number; tick: number; staff: 0 | 1 }[];
@@ -399,6 +399,9 @@ function timing(groups: Group[], r: { pos: number[]; modes: Map<number, number> 
   return { ticks, tickAt, subs: r.modes, ternary };
 }
 
+/** A foot that is down again this soon only changed the pedal (ms). */
+const PEDAL_CHANGE_MS = 350;
+
 export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcription {
   const given = o.meter ?? rec.meter;
   let meter = given;
@@ -415,7 +418,7 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   if (to - from > slowest * maxBars) throw new ScoreTooLongError();
 
   // onsets: ornaments folded, chords and rolled chords together
-  const notes = foldOrnaments(rec.notes.filter((n) => n.off >= n.on));
+  const notes = foldOrnaments(rec.notes.filter((n) => n.off >= n.on), free ? undefined : 15000 / meter!.bpm);
   const widest = !free ? (60000 / meter!.bpm) * (steps ? 0.5 / steps : 0.125) : Infinity;
   const groups = joinRolled(groupOnsets(notes, Math.min(o.chordMs ?? 40, widest)));
   const compound = (m: Meter) => m.beatType === 8 && m.beats % 3 === 0;
@@ -589,14 +592,23 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   const key = keys[0].key;
 
   // pedal
-  const pedals: { tick: number; down: boolean }[] = [];
+  const pedals: Transcription["pedals"] = [];
   if (o.pedal ?? true) {
+    let liftedAt = -Infinity;
     for (const p of downs) {
       const x = time.tickAt(p.t), m = time.ternary ? 3 : Math.min(Math.max(2, subOf(x)), 4);
       const tick = Math.max(-pickup, Math.round((x / beat) * m) * (beat / m) + shift);
       const last = pedals[pedals.length - 1];
-      if (last && last.tick === tick && last.down !== p.down && !p.down) { pedals.pop(); continue; } // down and up at once: nothing
-      pedals.push({ tick, down: p.down });
+      if (!p.down) {
+        liftedAt = p.t;
+        if (!last || last.tick !== tick) pedals.push({ tick, down: false });
+        else if (last.change) pedals[pedals.length - 1] = { tick, down: false };
+        else pedals.pop(); // down and up at once: nothing
+      } else if (last && !last.down && (last.tick === tick || p.t - liftedAt <= PEDAL_CHANGE_MS)) {
+        // on the beat where one of the two is, else where the foot went up
+        const on = (tick - shift) % beat === 0 ? tick : last.tick;
+        pedals[pedals.length - 1] = { tick: on, down: true, change: true };
+      } else pedals.push({ tick, down: true });
     }
   }
 

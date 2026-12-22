@@ -3,10 +3,14 @@
 // out), written down again by src/score/musicxml.ts, and compared with the piece.
 //
 //   node scripts/score_eval.ts [--set tune|eval|all] [--scenario m1,f1] [--piece text] [--rows] [--json out.json]
+//                              [--gen] [--tempi] [--seeds n]
 //                              [--impl path/to/src/score]   (another version of the transcriber, for before / after)
 //
 // Pieces in library order: even = tune (constants are chosen on these), odd = eval (numbers that count).
-// Repeats are not played out. Tempi are made up, the library keeps none (pickTempo). Scenarios: m* = a metronome gave tempo, meter and count-in; f* = nothing given.
+// Repeats are not played out. Tempi are made up (pickTempo). Scenarios: m* = a metronome gave tempo, meter and count-in;
+// f* = nothing given; i10-i60 = metronome, every note off by itself by that many ms; miss, late, again, trip, lag, all = a beginner with the
+// metronome; slow, slow20, fast = a player who ignores it. `--gen` plays made pieces (quarters to 16ths and triplets) at
+// 60, 80, 100 and 140 instead of the library (even = tune, odd = eval too).
 //
 // Scores, in % of the played notes that are in the piece (100 = as written), mean over pieces:
 //   rhythm  distance to the previous onset right (one factor for the whole piece allowed, e.g. halves for quarters)
@@ -18,6 +22,8 @@
 //   hand    staff right           key  key signature in force right          spell  note name right
 //   voice   pairs of notes sounding together on a staff: same / different voice right, length kept
 //   orn     F1 of grace notes and ornaments written as such (pieces that have some)
+//   place   place in the whole score right, counted from the metronome's bar 1; exact = pieces with every note there
+//   bars+- / empty+   bars too many or too few, and bars without a note that had one, in % of the piece's bars
 //   rest+ / tie+  visible rests and ties per 100 notes more (+) or fewer (-) than the piece has
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -116,8 +122,21 @@ export interface Scenario {
   wrong: number; miss: number;
   /** wide chords rolled, 30-50 ms a note */
   roll: boolean;
+  /** every note by itself off by this much (ms, standard deviation), hands and chords included */
+  indep?: number;
+  /** the left hand lags by this much (ms), wandering by as much */
+  lag?: number;
+  /** a steady tempo of the player's own, this many times slower than the metronome */
+  slower?: number;
+  /** a beat too late somewhere, and so from there on: the score has that beat */
+  late?: boolean;
+  /** stops: about every six bars the last beat is played again, a beat or two later on the metronome's beat */
+  again?: boolean;
+  /** stumbles: about every four bars a quarter to half a beat late, caught up within two beats */
+  trip?: boolean;
 }
 const BASE = { roll: false, pedal: false, wrong: 0, miss: 0, touchSd: 0.04 };
+const LOOSE = { ...BASE, metronome: true, jitter: 0, spread: 0, drift: 0, hands: 0, phrase: 0, walk: 0, rit: 0, touch: 0.86, touchSd: 0.1 };
 export const SCENARIOS: Scenario[] = [
   { ...BASE, name: "m0", metronome: true, jitter: 6, spread: 5, drift: 0, hands: 0, phrase: 0, walk: 0, rit: 0, touch: 0.93 },
   { name: "m1", metronome: true, jitter: 12, spread: 10, drift: 14, hands: 8, phrase: 0, walk: 0, rit: 0, touch: 0.88, touchSd: 0.12, pedal: false, wrong: 0.01, miss: 0.01, roll: false },
@@ -125,6 +144,19 @@ export const SCENARIOS: Scenario[] = [
   { ...BASE, name: "f0", metronome: false, jitter: 6, spread: 5, drift: 0, hands: 0, phrase: 0, walk: 0, rit: 0, touch: 0.93 },
   { name: "f1", metronome: false, jitter: 12, spread: 10, drift: 5, hands: 8, phrase: 0.05, walk: 0.01, rit: 0.25, touch: 0.85, touchSd: 0.13, pedal: true, wrong: 0.01, miss: 0.01, roll: true },
   { name: "f2", metronome: false, jitter: 15, spread: 12, drift: 8, hands: 10, phrase: 0.14, walk: 0.03, rit: 0.4, touch: 0.8, touchSd: 0.15, pedal: true, wrong: 0.015, miss: 0.015, roll: true },
+  // every note off by itself, 10-60 ms
+  ...[10, 20, 30, 40, 50, 60].map((sd) => ({ ...LOOSE, name: `i${sd}`, indep: sd })),
+  // a beginner with the metronome
+  { ...LOOSE, name: "miss", indep: 25, miss: 0.05 },
+  { ...LOOSE, name: "late", indep: 20, late: true },
+  { ...LOOSE, name: "again", indep: 25, again: true },
+  { ...LOOSE, name: "trip", indep: 20, trip: true },
+  { ...LOOSE, name: "lag", indep: 20, lag: 35 },
+  { ...LOOSE, name: "all", indep: 30, lag: 20, miss: 0.03, wrong: 0.03, again: true, trip: true },
+  // the metronome runs, the player does not listen
+  { ...LOOSE, name: "slow", indep: 15, slower: 1.08 },
+  { ...LOOSE, name: "slow20", indep: 15, slower: 1.2 },
+  { ...LOOSE, name: "fast", indep: 15, slower: 0.94 },
 ];
 
 function rng(seed: number) {
@@ -153,12 +185,29 @@ export function pickTempo(t: Truth, id: string): number {
   return Math.round(Math.min(240, Math.max(40, q)));
 }
 
-export interface Take { rec: Recording; /** truth note of each recorded note (index), -1 = wrong or extra; ornament notes point at their main note */ of: number[]; main: boolean[]; meter: Meter }
+export interface Take { rec: Recording; /** truth note of each recorded note (index), -1 = wrong or extra; ornament notes point at their main note */ of: number[]; main: boolean[]; meter: Meter; /** what was played: the piece, with the beats a late or repeating player put in */ truth: Truth }
 
-export function play(t: Truth, id: string, sc: Scenario, seed = 1): Take {
-  const r = rng(hash(id + sc.name) + seed * 7919);
-  const bpm = pickTempo(t, id);
-  const q0 = 60000 / bpm;
+/** The piece with `by` quarters put in before `from`; `again` = the notes of [from - by, from) once more in them. */
+function putIn(t: Truth, from: number, by: number, again: boolean): Truth {
+  const moved = t.notes.map((n) => (n.on >= from - 1e-6 ? { ...n, on: n.on + by } : n));
+  const more = again ? t.notes.filter((n) => n.on >= from - by - 1e-6 && n.on < from - 1e-6).map((n) => ({ ...n, on: n.on + by })) : [];
+  const last = t.bars.length - 2, m = t.meters[last], len = (m.beats * 4) / m.beatType;
+  const bars = [...t.bars], meters = [...t.meters], fifths = [...t.fifths];
+  const end = bars[bars.length - 1] + by;
+  while (bars[bars.length - 1] < end - 1e-6) { bars.push(bars[bars.length - 1] + len); meters.push(m); fifths.push(fifths[last]); }
+  return { ...t, notes: [...moved, ...more], bars, meters, fifths };
+}
+
+export function play(piece: Truth, id: string, sc: Scenario, seed = 1, tempo?: number): Take {
+  const r = rng(hash(id + sc.name + (tempo ?? "")) + seed * 7919);
+  let t = piece;
+  const bpm = tempo ?? pickTempo(t, id);
+  {
+    const b0 = t.meters[0], beatQ = b0.beatType === 8 && b0.beats % 3 === 0 ? 1.5 : 4 / b0.beatType, n = t.bars.length - 1;
+    if (sc.late) t = putIn(t, t.bars[Math.max(1, Math.floor(n * (0.2 + 0.4 * r.u())))] + beatQ * Math.floor(r.u() * 2), beatQ, false);
+    if (sc.again) for (let b = n - 1 - Math.floor(r.u() * 3); b > 0; b -= 5 + Math.floor(r.u() * 3)) t = putIn(t, t.bars[b] + beatQ * Math.floor(r.u() * b0.beats * 0.6), beatQ * (r.u() < 0.7 ? 1 : 2), true);
+  }
+  const click = 60000 / bpm, q0 = click * (sc.slower ?? 1);
   const end = t.bars[t.bars.length - 1];
   const barLen = (t.meters[0].beats * 4) / t.meters[0].beatType;
   // tempo curve on a grid of 1/4 quarters
@@ -175,11 +224,18 @@ export function play(t: Truth, id: string, sc: Scenario, seed = 1): Take {
   }
   const at = (q: number) => { const x = Math.max(0, q) / step, i = Math.min(N - 1, Math.floor(x)); return time[i] + (x - i) * (time[i + 1] - time[i]) + Math.min(0, q) * q0; };
   const offset = t.bars.length > 2 && t.bars[1] - t.bars[0] < barLen - 1e-6 ? barLen - (t.bars[1] - t.bars[0]) : 0; // pickup
-  const lead = sc.metronome ? barLen * q0 : 700 + 900 * r.u();
+  const lead = sc.metronome ? barLen * click : 700 + 900 * r.u();
 
   // slow drift, one value per quarter
   const drift: number[] = [];
   for (let i = 0, d = 0; i <= end + 2; i++) { d = 0.8 * d + 0.6 * sc.drift * r.g(); drift.push(d); }
+
+  // stumbles: ms late from the start of a stumble, gone two beats on
+  const trips: { q: number; late: number }[] = [];
+  if (sc.trip) for (let q = barLen * (1 + 2 * r.u()); q < end; q += barLen * (3 + 2 * r.u())) trips.push({ q: Math.round(q * 2) / 2, late: (0.25 + 0.25 * r.u()) * q0 });
+  const tripAt = (q: number) => trips.reduce((s, x) => s + (q >= x.q - 1e-6 && q < x.q + 2 ? x.late * (1 - (q - x.q) / 2) : 0), 0);
+  const own = () => (sc.indep ?? 0) * Math.sqrt(-2 * Math.log(1 - r.u())) * Math.cos(2 * Math.PI * r.u());
+  let lagW = 0;
 
   interface P { on: number; off: number; midi: number; vel: number; of: number; main: boolean; staff: number }
   const out: P[] = [];
@@ -206,9 +262,11 @@ export function play(t: Truth, id: string, sc: Scenario, seed = 1): Take {
   const loud = 5 * r.u();
   const accent = (q: number) => (q - t.bars[barAt(t, q)] < 1e-6 ? loud * r.u() : 0);
   for (const [ck, idx] of chords) {
+    if (!idx.length) continue; // its notes are in the other hand too
     const q = t.notes[idx[0]].on, staff = t.notes[idx[0]].staff;
     idx.sort((a, b) => t.notes[a].midi - t.notes[b].midi);
-    const base = lead + at(q) + (drift[Math.floor(q)] ?? 0) + (staff === 2 ? sc.hands * (0.5 + 0.5 * r.g()) : 0);
+    const base = lead + at(q) + (drift[Math.floor(q)] ?? 0) + (staff === 2 ? sc.hands * (0.5 + 0.5 * r.g()) : 0) +
+      tripAt(q) + (sc.lag && staff === 2 ? sc.lag + (lagW = 0.8 * lagW + 0.6 * sc.lag * r.g()) : 0);
     const wide = t.notes[idx[idx.length - 1]].midi - t.notes[idx[0]].midi > 16 || (idx.length >= 4 && r.u() < 0.1);
     const roll = sc.roll && wide && idx.length >= 3 ? 30 + 20 * r.u() : 0;
     const held = Math.max(0.3, touch + sc.touchSd * r.g());
@@ -225,7 +283,7 @@ export function play(t: Truth, id: string, sc: Scenario, seed = 1): Take {
     idx.forEach((ni, k) => {
       const n = t.notes[ni];
       if (r.u() < sc.miss) return;
-      const on = base + r.g() * sc.jitter * 0.6 + (idx.length > 1 ? r.g() * sc.spread : 0) + roll * k;
+      const on = base + r.g() * sc.jitter * 0.6 + (idx.length > 1 ? r.g() * sc.spread : 0) + roll * k + (sc.indep ? own() : 0);
       const len = at(q + n.dur) - at(q);
       const h = n.stacc ? 0.42 + 0.06 * r.g() : held + 0.03 * r.g();
       const off = Math.max(on + 30, on + len * h);
@@ -271,10 +329,10 @@ export function play(t: Truth, id: string, sc: Scenario, seed = 1): Take {
   }
   const m = t.meters[Math.min(1, t.meters.length - 1)];
   const meter: Meter = { bpm, beats: m.beats, beatType: m.beatType };
-  const rec = recordingOf(ev, sc.metronome ? { meter, countIn: lead + (offset ? (barLen - offset) * q0 : 0) } : {});
+  const rec = recordingOf(ev, sc.metronome ? { meter, countIn: lead + (offset ? (barLen - offset) * click : 0) } : {});
   const by = new Map(keep.map((p) => [`${p.midi}@${p.on}`, p]));
   const src = rec.notes.map((n) => by.get(`${n.pitch}@${n.on}`));
-  return { rec, of: src.map((p) => p?.of ?? -1), main: src.map((p) => p?.main ?? false), meter };
+  return { rec, of: src.map((p) => p?.of ?? -1), main: src.map((p) => p?.main ?? false), meter, truth: t };
 }
 
 function diatonicUp(midi: number, fifths: number): number {
@@ -292,7 +350,8 @@ export interface Placed { /** index in rec.notes */ note: number; /** quarters f
 export type Scores = Record<string, number>;
 
 /** `placed` = where each recorded note went (undefined = written as part of an ornament, or lost). */
-export function compare(t: Truth, take: Take, xml: string, placed: Placed[]): Scores {
+export function compare(take: Take, xml: string, placed: Placed[]): Scores {
+  const t = take.truth;
   const got = readScore(xml);
   const key = (on: number, midi: number, staff: number) => `${Math.round(on * 96)}|${midi}|${staff}`;
   const byKey = new Map<string, TNote>();
@@ -328,7 +387,9 @@ export function compare(t: Truth, take: Take, xml: string, placed: Placed[]): Sc
   }
   const n = Math.max(1, total);
   const f = bestF;
-  let pos = 0, dur = 0, hand = 0, spell = 0, keyOk = 0, on1 = 0, on2 = 0, both = 0;
+  let pos = 0, dur = 0, hand = 0, spell = 0, keyOk = 0, on1 = 0, on2 = 0, both = 0, place = 0;
+  /** where bar 1 starts */
+  const one = (s: Truth) => (s.bars.length > 2 && s.bars[1] - s.bars[0] < (s.meters[0].beats * 4) / s.meters[0].beatType - 1e-6 ? s.bars[1] : 0);
   // bar positions are read from the end of the bar for pickups
   const barPos = (s: Truth, q: number) => {
     const b = barAt(s, q), m = s.meters[b], full = (m.beats * 4) / m.beatType, len = s.bars[b + 1] - s.bars[b];
@@ -345,7 +406,13 @@ export function compare(t: Truth, take: Take, xml: string, placed: Placed[]): Sc
     if (x) on1++;
     if (y) on2++;
     if (x && y) both++;
+    if (Math.abs(b.on - one(got) - a.on + one(t)) < 0.02) place++;
   }
+  const barsOf = (s: Truth) => {
+    const has = new Set(s.notes.filter((x) => !x.grace).map((x) => barAt(s, x.on))), k = Math.max(0, ...has) + 1;
+    return { n: k, empty: k - has.size };
+  };
+  const bt = barsOf(t), bg = barsOf(got);
   // voices: pairs sounding together on a staff
   let vp = 0, vok = 0;
   for (let i = 0; i < pairs.length; i++) {
@@ -382,6 +449,7 @@ export function compare(t: Truth, take: Take, xml: string, placed: Placed[]): Sc
     meter: Math.abs((m.beats * 4) / m.beatType - (gm.beats * 4) / gm.beatType) < 1e-6 ? 100 : 0,
     dur: p100(dur), hand: p100(hand), key: p100(keyOk), spell: p100(spell), voice: vp ? (100 * vok) / vp : NaN, orn,
     "rest+": (100 * got.rests) / ng - (100 * t.rests) / nt, "tie+": (100 * got.ties) / ng - (100 * t.ties) / nt, lost: p100(lost),
+    place: p100(place), exact: place === total ? 100 : 0, "bars+-": (100 * Math.abs(bg.n - bt.n)) / bt.n, "empty+": (100 * (bg.empty - bt.empty)) / bt.n,
   };
 }
 
@@ -399,7 +467,49 @@ export async function library(): Promise<Piece[]> {
   return out;
 }
 
-export const COLS = ["rhythm", "scale", "pos", "bar", "meter", "dur", "hand", "key", "spell", "voice", "orn", "rest+", "tie+", "lost"];
+/** Pieces of our own making: two hands, 8-16 bars, k % 4 = quarters and halves / eighths too / 16ths too / triplets too. */
+export function madePiece(k: number): Piece {
+  const r = rng(hash(`made ${k}`)), level = k % 4;
+  const beats = k % 3 === 2 ? 3 : 4, fifths = [0, 1, -1, 2, -2, 3][Math.floor(r.u() * 6)], nBars = level < 2 ? 8 : 16;
+  const tonic = (((fifths * 7) % 12) + 12) % 12, steps = [0, 2, 4, 5, 7, 9, 11];
+  const LET = "CDEFGAB", F = "FCGDAEB";
+  const letterOf = (d: number) => { // scale degree (0 = tonic near C4) -> spelled note
+    const oct = Math.floor(d / 7), s = d - oct * 7, midi = 60 + tonic + steps[s] + 12 * oct;
+    for (const step of LET) {
+      const i = F.indexOf(step), alter = fifths > i ? 1 : fifths < 0 && 6 - i < -fifths ? -1 : 0;
+      if ((((PC[step] + alter - midi) % 12) + 12) % 12 === 0) return { midi, step, alter };
+    }
+    throw new Error("not in the key");
+  };
+  const notes: TNote[] = [];
+  const add = (on: number, dur: number, d: number, staff: number) => notes.push({ on, dur, ...letterOf(d), staff, voice: String(staff * 4 - 3), grace: false, stacc: false, orn: "" });
+  const FIG: number[][][] = [[[1], [1], [2]], [[1], [0.5, 0.5], [0.5, 0.5], [2], [1.5, 0.5]], [[1], [0.5, 0.5], [0.25, 0.25, 0.25, 0.25], [0.5, 0.25, 0.25], [0.75, 0.25]], [[1], [0.5, 0.5], [1 / 3, 1 / 3, 1 / 3], [1 / 3, 1 / 3, 1 / 3], [0.25, 0.25, 0.25, 0.25]]];
+  let d = 7;
+  for (let b = 0; b < nBars; b++) {
+    const t0 = b * beats;
+    const harm = b === nBars - 1 ? 0 : [0, 3, 4, 5][Math.floor(r.u() * 4)];
+    if (b === nBars - 1) add(t0, beats, 7, 1);
+    else for (let q = 0; q < beats - 1e-6; ) {
+      let fig = FIG[level][Math.floor(r.u() * FIG[level].length)];
+      const len = fig.reduce((x, y) => x + y, 0);
+      if (q + len > beats + 1e-6) fig = [1];
+      for (const x of fig) {
+        d = Math.max(4, Math.min(16, d + [-2, -1, -1, 1, 1, 2][Math.floor(r.u() * 6)]));
+        add(t0 + q, x, d, 1);
+        q += x;
+      }
+      q = Math.round(q * 12) / 12;
+    }
+    const base = harm - 7 - (harm > 3 ? 7 : 0), left = Math.floor(r.u() * 3);
+    if (b === nBars - 1 || left === 0) { add(t0, beats, base, 2); add(t0, beats, base + 4, 2); }
+    else for (let q = 0; q < beats; q += left === 1 && beats === 4 ? 2 : 1) add(t0 + q, left === 1 && beats === 4 ? 2 : 1, base + [0, 4, 2, 4][q % 4], 2);
+  }
+  const bars = Array.from({ length: nBars + 1 }, (_, b) => b * beats);
+  return { id: `made${String(k).padStart(2, "0")}`, difficulty: level < 2 ? 1 : 3, truth: { notes, bars, meters: bars.slice(1).map(() => ({ beats, beatType: 4 })), fifths: bars.slice(1).map(() => fifths), rests: 0, ties: 0 } };
+}
+const TEMPI = [60, 80, 100, 140];
+
+export const COLS = ["rhythm", "scale", "pos", "bar", "meter", "dur", "hand", "key", "spell", "voice", "orn", "rest+", "tie+", "lost", "place", "exact", "bars+-", "empty+"];
 export const mean = (rows: Scores[], k: string) => { const v = rows.map((r) => r[k]).filter((x) => !Number.isNaN(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : NaN; };
 export const fmt = (label: string, s: Scores) => label.padEnd(28) + COLS.map((c) => (Number.isNaN(s[c]) ? "-" : s[c].toFixed(1)).padStart(8)).join("");
 
@@ -408,7 +518,8 @@ async function main(argv: string[]) {
   const impl = resolve(arg("impl") ?? join(import.meta.dirname, "../src/score"));
   const { toMusicXml } = (await import(pathToFileURL(join(impl, "musicxml.ts")).href)) as typeof import("../src/score/musicxml.ts");
   const set = arg("set") ?? "all", only = arg("piece"), scs = arg("scenario")?.split(",");
-  const pieces = (await library()).filter((p, i) => (set === "all" || (i % 2 === 0) === (set === "tune")) && (!only || p.id.includes(only)));
+  const made = argv.includes("--gen"), seeds = Number(arg("seeds") ?? 1);
+  const pieces = (made ? Array.from({ length: 24 }, (_, k) => madePiece(k)) : await library()).filter((p, i) => (set === "all" || (i % 2 === 0) === (set === "tune")) && (!only || p.id.includes(only)));
   const all: Record<string, Record<string, Scores>> = {};
   console.log("".padEnd(28) + COLS.map((c) => c.padStart(8)).join(""));
   for (const sc of SCENARIOS) {
@@ -416,20 +527,23 @@ async function main(argv: string[]) {
     const rows: Scores[] = [], easy: Scores[] = [];
     let ms = 0;
     all[sc.name] = {};
-    for (const p of pieces) {
-      const take = play(p.truth, p.id, sc);
+    const byTempo = new Map<number, Scores[]>();
+    for (const p of pieces) for (const bpm of made ? TEMPI : [undefined]) for (let seed = 1; seed <= seeds; seed++) {
+      const take = play(p.truth, p.id, sc, seed, bpm);
       const t0 = performance.now();
       const { xml, transcription: tr } = toMusicXml(take.rec);
       ms += performance.now() - t0;
-      const s = compare(p.truth, take, xml, (tr.placed ?? []).map((x) => ({ note: x.note, on: (x.tick + tr.pickup) / 12, staff: x.staff + 1, midi: take.rec.notes[x.note].pitch })));
+      const s = compare(take, xml, (tr.placed ?? []).map((x) => ({ note: x.note, on: (x.tick + tr.pickup) / 12, staff: x.staff + 1, midi: take.rec.notes[x.note].pitch })));
       rows.push(s);
       if (p.difficulty <= 2) easy.push(s);
-      all[sc.name][p.id] = s;
-      if (argv.includes("--rows")) console.log(fmt(`${sc.name} ${p.id} ${tr.report.meter}`, s));
+      if (bpm) (byTempo.get(bpm) ?? byTempo.set(bpm, []).get(bpm)!).push(s);
+      all[sc.name][`${p.id}${bpm ? `@${bpm}` : ""}${seed > 1 ? `#${seed}` : ""}`] = s;
+      if (argv.includes("--rows")) console.log(fmt(`${sc.name} ${p.id} ${bpm ?? tr.report.meter}`, s));
     }
     const avg = (r: Scores[]) => Object.fromEntries(COLS.map((c) => [c, mean(r, c)]));
     console.log(fmt(`${sc.name} (${rows.length}, ${Math.round(ms)} ms)`, avg(rows)));
     if (easy.length && easy.length < rows.length) console.log(fmt(`${sc.name} easy (${easy.length})`, avg(easy)));
+    if (argv.includes("--tempi")) for (const [bpm, v] of byTempo) console.log(fmt(`${sc.name} at ${bpm} (${v.length})`, avg(v)));
   }
   const out = arg("json");
   if (out) writeFileSync(out, JSON.stringify(all));

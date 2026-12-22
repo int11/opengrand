@@ -15,9 +15,12 @@ export interface FoldedNote extends PerfNote {
 }
 
 /** Longest distance of two trill notes / two grace notes (ms); the shortest one: closer keys are one chord. */
-const TRILL_MS = 118, TURN_MS = 85, GRACE_MS = 95, CLOSE_MS = 35;
+const TRILL_LONGEST = 118, TURN_LONGEST = 85, GRACE_LONGEST = 95, CLOSE_MS = 35;
 
-export function foldOrnaments(notes: PerfNote[]): FoldedNote[] {
+/** `sixteenth` = its length in ms where the tempo is known: at a quick tempo sixteenths are no ornaments
+ * (three quarters of one: at less, quick grace notes are written out; at more, uneven sixteenths are folded away). */
+export function foldOrnaments(notes: PerfNote[], sixteenth = Infinity): FoldedNote[] {
+  const TRILL_MS = Math.min(TRILL_LONGEST, sixteenth), TURN_MS = Math.min(TURN_LONGEST, 0.75 * sixteenth), GRACE_MS = Math.min(GRACE_LONGEST, 0.75 * sixteenth);
   const ix = notes.map((_, i) => i).sort((a, b) => notes[a].on - notes[b].on || notes[a].pitch - notes[b].pitch);
   const N = ix.map((i) => notes[i]);
   const n = N.length;
