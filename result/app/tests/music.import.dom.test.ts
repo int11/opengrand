@@ -296,6 +296,51 @@ test("the players of this tab are ended through ctx.hush while the tab is there"
   assert.ok(!s.ctx.hush && !document.body.classList.contains("mu-wide"));
 });
 
+test("back closes the sheet and stays in the app; a conversion at work is not thrown away", async () => {
+  const conv = converter();
+  IMPORTERS.push({ ...conv, mount(done) {
+    const p = conv.mount(done);
+    p.el.append(document.createElement("progress"));
+    return p;
+  } });
+  const m = await music();
+  m.press('[data-act="import"]');
+  assert.equal(history.state?.ogLayer, 1, "the sheet is an entry of the history");
+  history.back();
+  await tick(60);
+  assert.equal(m.q("#import-sheet"), null);
+  m.press('[data-act="import"]');
+  m.press('[data-kind="scroll"]');
+  for (let i = 0; i < 2; i++) {
+    history.back();
+    await tick(60);
+    assert.ok(m.q("#import-sheet"));
+    assert.match(m.q("#import-status").textContent!, /Press Cancel to stop it/);
+  }
+  assert.equal(conv.gone, 0);
+  m.q("#import-sheet progress").remove(); // it is done
+  history.back();
+  await tick(60);
+  assert.equal(m.q("#import-sheet"), null);
+  assert.equal(conv.gone, 1);
+  // a score opened from the sheet: back closes that and leaves nothing behind
+  await m.pick(file("a.musicxml", xmlOf("A")));
+  await tick(60);
+  history.back();
+  await tick(60);
+  assert.equal(views(), 0);
+  assert.equal(history.state?.ogLayer ?? 0, 0);
+});
+
+test("a file that cannot be read is named: score, PDF, photo, sound", async () => {
+  const m = await music();
+  const lost = (name: string) => Object.assign(file(name, "x"), { arrayBuffer: async () => { throw new DOMException("gone", "NotFoundError"); } });
+  await m.pick(lost("a.musicxml"));
+  assert.equal(m.q("#import-status").textContent, "a.musicxml: This file could not be opened.");
+  await m.drop(m.q("#import-sheet"), lost("a.pdf"));
+  assert.equal(m.q("#import-status").textContent, "a.pdf: This file could not be opened.");
+});
+
 // ---- PDF and photos (import/omrpanel.ts) ----
 
 const G = globalThis as unknown as { ca79Desktop?: object };
@@ -335,4 +380,32 @@ test("photos dropped together are read by their page numbers; a bar to check ope
   await m.back();
   assert.equal(m.names().length, 1);
   assert.equal(m.q("#imports-list .mu-kind").textContent, "PDF");
+});
+
+test("a page that cannot be read when it is picked is named, the others are taken", async (t) => {
+  t.after(() => { delete G.ca79Desktop; });
+  G.ca79Desktop = { shell: "electron", platform: "win32", converters: { list: async () => [{ id: "homr", kind: "sheet", accept: ["pdf"], found: true }], run: async () => ({}), cancel() {}, onProgress: () => () => {} } };
+  const m = await music();
+  m.press('[data-act="import"]');
+  m.press('[data-kind="sheet"]');
+  await tick(20);
+  const lost = Object.assign(file("2.pdf", "x"), { arrayBuffer: async () => { throw new DOMException("gone", "NotFoundError"); } });
+  Object.defineProperty(m.q("#omr-file"), "files", { value: [lost, file("1.pdf", "%PDF-1.5")] });
+  m.q("#omr-file").dispatchEvent(new W.Event("change"));
+  await tick(20);
+  assert.deepEqual([...document.querySelectorAll(".omr-name")].map((x) => x.textContent), ["1.pdf"]);
+  assert.equal(m.q("#omr .omr-status").textContent, "2.pdf: This file could not be opened.");
+});
+
+test("in a browser with real dialogs, whose close event comes later, the imported score stays open", async (t) => {
+  const D = Object.getPrototypeOf(document.createElement("dialog")) as HTMLDialogElement;
+  D.showModal = function () { this.setAttribute("open", ""); };
+  D.close = function () { this.removeAttribute("open"); setTimeout(() => this.dispatchEvent(new W.Event("close")), 0); };
+  t.after(() => { delete (D as Partial<HTMLDialogElement>).showModal; delete (D as Partial<HTMLDialogElement>).close; });
+  const m = await music();
+  await m.drop(m.el, file("minuet.musicxml", xmlOf("Minuet")));
+  await tick(60);
+  assert.equal(m.q("#import-sheet"), null);
+  assert.ok(document.querySelector("html > .fv"), "the score view is still there");
+  await m.back();
 });
