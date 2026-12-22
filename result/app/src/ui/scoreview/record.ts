@@ -210,7 +210,8 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     timer = null;
     const rec = c.stop();
     if (!rec.notes.length) return false;
-    const src: ScoreSource = { rec, title: t("Recording {date}", { date: stamp(new Date()) }), opts: { follow: true, meter, origin: originOf(rec, meter, prefs.metronome), free: !prefs.metronome && !prefs.countIn } };
+    // neither clicks nor a count-in: the player followed no tempo, so the setup's bpm is only a guess (score/transcribe.ts free)
+    const src: ScoreSource = { rec, title: t("Recording {date}", { date: stamp(new Date()) }), opts: { follow: true, meter, origin: originOf(rec, meter, prefs.metronome), free: !prefs.metronome && rec.countIn <= 0 } };
     res = { src, take: writeDown(src), id: null };
     return true;
   }
