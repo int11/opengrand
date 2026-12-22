@@ -98,7 +98,7 @@ test("count-in and metronome clicks, notes written down and shown, the clicks co
   await play(67, 1000);
   await play(72, 1250);
   s.piano.send(Uint8Array.of(0xb0, 64, 0));
-  await until(1540);
+  await until(1800); // 1.3 s into it: the clock is drawn a few times a second
   assert.equal(state(), "rec");
   assert.match(s.q(".fv-tt").textContent!, /^Recording · 0:01 · 4 notes$/);
   const clicks = s.sent.slice(k).filter((m) => m.startsWith("99"));
