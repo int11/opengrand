@@ -23,6 +23,8 @@ export interface DesktopBridge {
   update?: {
     state(): Promise<import("../features/selfupdate.ts").SelfUpdateState | null>;
     check(): Promise<unknown>;
+    /** 「시험판도 받기」 (shells that have it also report `beta` in the state) */
+    setBeta?(on: boolean): Promise<unknown>;
     apply(): Promise<boolean>;
     openPage(): Promise<boolean>;
     onChange(cb: (s: import("../features/selfupdate.ts").SelfUpdateState) => void): () => void;
