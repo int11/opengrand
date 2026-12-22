@@ -10,8 +10,9 @@ const HOST = "ca79ng";
 const ORIGIN = `${SCHEME}://${HOST}`;
 
 // Permissions the app origin gets without asking. Web MIDI (+ SysEx: the whole protocol is SysEx),
-// clipboard write (log copy), fullscreen. Everything else (USB, camera, location, notifications …) is denied.
-const ALLOWED_PERMISSIONS = new Set(["midi", "midiSysex", "clipboard-sanitized-write", "fullscreen"]);
+// clipboard write (log copy), fullscreen, the screen kept on while a score is open, recordings the browser does not
+// clear away. Everything else (USB, camera, location, notifications …) is denied.
+const ALLOWED_PERMISSIONS = new Set(["midi", "midiSysex", "clipboard-sanitized-write", "fullscreen", "screen-wake-lock", "persistent-storage"]);
 
 // What the browser may be opened at: the pages the app links to (the converter's downloads, src/import/omrpanel.ts, and
 // this app's releases). An address with anything else in it - a query, another repository - could carry data out.

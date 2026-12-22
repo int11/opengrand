@@ -251,8 +251,10 @@ function build(ctx: AppContext): Sheet {
     status.textContent = text;
     status.classList.toggle("ok", ok);
   };
+  // which files wait: said until none does
+  let waits = "";
   const told = (text: string, ok: boolean) => {
-    const before = status.textContent!.split("\n").filter((x) => x && x !== text);
+    const before = status.textContent!.split("\n").filter((x) => x && x !== text && (x !== waits || on?.next.length));
     say([...before, text].join("\n"), ok && (!before.length || status.classList.contains("ok")));
   };
 
@@ -350,7 +352,7 @@ function build(ctx: AppContext): Sheet {
         const wait = l.running ? mine : mine.slice(1);
         mine = l.running ? [] : mine.slice(0, 1);
         l.next.push(...wait);
-        if (wait.length) more.push(t("One after the other. Waiting: {name}", { name: names(wait) }));
+        if (wait.length) more.push((waits = t("One after the other. Waiting: {name}", { name: names(wait) })));
       } else if (l.running) {
         more.push(t("One at a time. Not taken: {name}", { name: names(mine) }));
         mine = [];

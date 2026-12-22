@@ -29,7 +29,7 @@ test("flags and env turn them on", () => {
 });
 
 test("permissions: only the app origin, only the listed ones", () => {
-  for (const perm of ["midi", "midiSysex"]) assert.ok(p.permissionAllowed(perm, "app://ca79ng/index.html"), perm);
+  for (const perm of ["midi", "midiSysex", "screen-wake-lock", "persistent-storage"]) assert.ok(p.permissionAllowed(perm, "app://ca79ng/index.html"), perm);
   assert.ok(!p.permissionAllowed("geolocation", "app://ca79ng/"));
   assert.ok(!p.permissionAllowed("media", "app://ca79ng/"));
   assert.ok(!p.permissionAllowed("midiSysex", "https://example.com/"));

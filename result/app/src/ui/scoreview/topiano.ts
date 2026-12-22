@@ -5,7 +5,7 @@
 // only after a second tap. Not while the piano records, and not when its song table check failed.
 import { t, tl } from "../../i18n.ts";
 import { findParam } from "../../protocol/codecs.ts";
-import { FileAccessError, resultText } from "../../protocol/fileaccess.ts";
+import { FileAccessError, FileTimeoutError, resultText } from "../../protocol/fileaccess.ts";
 import { KsoError, checkKso, smfToKso } from "../../protocol/kso.ts";
 import { NgClient, NgRecorder, RecorderCmd, ngHas } from "../../protocol/ngext.ts";
 import { InternalSongs, SONGS, type SongInfo } from "../../protocol/songs.ts";
@@ -33,7 +33,7 @@ export const usbBase = (title: string): string =>
   title.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 24) || "SCORE";
 
 const why = (e: unknown): string =>
-  e instanceof KsoError ? t(KSO_TEXT[e.code]) : e instanceof FileAccessError ? tl(resultText(e.code)) : e instanceof Error ? t(e.message) : String(e);
+  e instanceof KsoError ? t(KSO_TEXT[e.code]) : e instanceof FileAccessError ? tl(resultText(e.code)) : e instanceof FileTimeoutError ? t("The piano did not answer.") : e instanceof Error ? t(e.message) : String(e);
 
 /** The piano's songs and why they may not be written now (null: they may). */
 async function look(ctx: AppContext): Promise<{ rec: NgRecorder | null; songs: (SongInfo | null)[]; no: string | null }> {
@@ -95,7 +95,12 @@ export async function putIntoSong(ctx: AppContext, w: Written, n: number, step: 
     throw e;
   }
   step(t("Putting it into song {n}…", { n: n + 1 }));
-  await fa.load(name, n);
+  try {
+    await fa.load(name, n);
+  } catch (e) {
+    await fa.delete(name).catch(() => {}); // made for this only: a second try would leave another
+    throw e;
+  }
   songCache(ctx).songs[n] = { n, hasData: true, bars: r.bars, parts: null };
   void loadUsbList(ctx, true);
   return r.warnings;

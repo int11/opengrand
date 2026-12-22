@@ -409,6 +409,18 @@ test("several recordings at once: one after the other, and what was said about t
   assert.equal(m.q(".mu-job"), null);
 });
 
+test("the last file's turn has come: nothing is said to wait any more", async () => {
+  const c = worker();
+  const m = await music();
+  const open = (n: string) => ({ ...etude(), name: `${n}.musicxml`, data: new TextEncoder().encode(xmlOf(n)) });
+  await m.drop(m.el, file("a.roll", "x"), file("b.roll", "x"));
+  for (const n of ["A", "B"]) {
+    c.say({ state: "done", title: n, result: { open: open(n), from: "Roll" } });
+    await tick(40);
+  }
+  assert.deepEqual(m.q("#import-status").textContent!.split("\n"), ["「A」 is now in Sheet music.", "「B」 is now in Sheet music."]);
+});
+
 test("Cancel ends the files that wait as well, and says which", async () => {
   const c = worker();
   const m = await music();

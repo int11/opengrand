@@ -36,7 +36,7 @@ export const VT_HELP: Record<string, string> = {
   DCAReleaseTime: "How long a note fades after you let go of the key.",
   MinimumTouch: "The softest key press that still makes a sound.",
   StretchTuning: "Bass slightly flat and treble slightly sharp, as tuners do on acoustic pianos.",
-  Temperament: "Tuning system. All but Equal favour the key chosen below.",
+  Temperament: "Tuning system. All but Equal favour the key chosen above.",
   KeyVolume: "Quietens part of the keyboard: treble, bass, both ends or the middle.",
   HalfPedalAdjust: "How far the sustain pedal goes down before it starts to work; 8-10 are for MIDI use.",
   SoftPedalDepth: "How much the soft (left) pedal quietens the sound.",

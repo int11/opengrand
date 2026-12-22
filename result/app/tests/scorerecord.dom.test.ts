@@ -259,12 +259,13 @@ test("into the piano: written to the USB memory, read back and compared, then im
   const disk = new Map<string, Uint8Array>();
   const log: string[] = [];
   let spoil = false;
+  let refuse: Error | null = null;
   (s.ctx as unknown as { files: () => unknown }).files = () => ({
     list: async () => [...disk.keys()],
     write: async (n: string, d: Uint8Array) => { log.push("write"); disk.set(n, d.slice()); },
     read: async (n: string) => { log.push("read"); const d = disk.get(n)!.slice(); if (spoil) d[d.length - 1] ^= 1; return d; },
     delete: async (n: string) => { log.push("delete"); disk.delete(n); },
-    load: async (_n: string, song: number) => { log.push(`load ${song}`); },
+    load: async (_n: string, song: number) => { log.push(`load ${song}`); if (refuse) throw refuse; },
   });
   const w = { title: "Evening: one", xml: xmlOf(), smf };
   await putIntoSong(s.ctx, w, 2, () => {});
@@ -274,6 +275,13 @@ test("into the piano: written to the USB memory, read back and compared, then im
   spoil = true;
   await assert.rejects(putIntoSong(s.ctx, w, 3, () => {}));
   assert.deepEqual(log, ["write", "read", "delete"]);
+  assert.equal(disk.size, 1);
+  // the piano does not take it: the file made for this does not stay behind
+  log.length = 0;
+  spoil = false;
+  refuse = new Error("no");
+  await assert.rejects(putIntoSong(s.ctx, w, 3, () => {}), /no/);
+  assert.deepEqual(log, ["write", "read", "load 3", "delete"]);
   assert.equal(disk.size, 1);
 });
 
