@@ -50,7 +50,7 @@ const ROWS: readonly (readonly [string, string, string])[] = [
   ["homr (scans, photos, PDF)", "homr(スキャン、写真、PDF)", "homr(스캔, 사진, PDF)"],
   ["{name} (clean PDF or sharp scan, faster)", "{name}(きれいな PDF・鮮明なスキャン、速い)", "{name}(깨끗한 PDF·선명한 스캔, 더 빠름)"],
   ["Read the score", "楽譜を読み取る", "악보 읽기"],
-  ["This can take a minute or more for each page. You can keep using the app.", "1ページに1分以上かかることがあります。その間もアプリを使えます。", "한 쪽에 1분 넘게 걸릴 수 있습니다. 그동안 앱을 계속 쓸 수 있습니다."],
+  ["A page takes about half a minute on a fast PC, longer on others. You can keep using the app.", "速いPCで1ページ約30秒、ほかのPCではもっとかかります。その間もアプリを使えます。", "빠른 PC에서 한 쪽에 30초쯤, 다른 PC에서는 더 걸립니다. 그동안 앱을 계속 쓸 수 있습니다."],
   ["too long", "長すぎる", "너무 김"],
   ["too short", "短すぎる", "너무 짧음"],
   ["key signature changes", "調号が変わる", "조표가 바뀜"],

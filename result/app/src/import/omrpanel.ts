@@ -164,7 +164,7 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
       said,
       detail ? h("details", { class: "omr-detail" }, h("summary", {}, t("Details")), h("pre", {}, detail)) : null,
       files.length ? h("button", { type: "button", class: "primary big", "data-act": "omr-read", onclick: () => void read() }, t("Read the score")) : null,
-      files.length ? h("p", { class: "muted" }, t("This can take a minute or more for each page. You can keep using the app.")) : null);
+      files.length ? h("p", { class: "muted" }, t("A page takes about half a minute on a fast PC, longer on others. You can keep using the app.")) : null);
   };
 
   // ---- reading ----
