@@ -104,12 +104,13 @@ export function chordScreen(ctx: AppContext): HTMLElement {
   render();
   const screen = h(
     "div",
-    { class: "screen" },
+    { class: "screen chords" },
     section(
       t("Chord dictionary"),
-      h("label", { class: "row" }, h("span", {}, t("Root")), rootSel),
-      h("label", { class: "row" }, h("span", {}, t("Chord type")), qualSel),
-      h("label", { class: "row" }, h("span", {}, t("Inversion")), invSel),
+      h("div", { class: "chord-picks" },
+        h("label", { class: "row" }, h("span", {}, t("Root")), rootSel),
+        h("label", { class: "row" }, h("span", {}, t("Chord type")), qualSel),
+        h("label", { class: "row" }, h("span", {}, t("Inversion")), invSel)),
       name,
       kb,
       notesOut,

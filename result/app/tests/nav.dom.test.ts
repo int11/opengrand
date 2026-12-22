@@ -18,10 +18,10 @@ await tick(20);
 
 const tabs = () => [...doc.querySelectorAll<HTMLButtonElement>("nav #tabbar button[data-tab]")];
 
-test("tab row: all nine tabs, in order, each with icon and label — no 「더 보기」, no 「피아노」 (in 「음색」 since 2026-11-09)", () => {
+test("tab row: all eight tabs, in order, each with icon and label — no 「더 보기」, no 「피아노」 (in 「음색」), no 「레코더」 (in 「뮤직」)", () => {
   assert.deepEqual(tabs().map((b) => b.dataset.tab), [...TAB_IDS]);
   assert.deepEqual(tabs().map((b) => b.querySelector(".lbl")!.textContent),
-    ["음색", "뮤직", "메트로놈", "테크니션", "코드", "레코더", "블루투스", "설정", "정보"]);
+    ["음색", "뮤직", "메트로놈", "테크니션", "코드", "블루투스", "설정", "정보"]);
   for (const b of tabs()) assert.ok(b.querySelector(".ico svg"), `${b.dataset.tab} has its icon`);
   assert.equal(doc.querySelector("#nav-more"), null);
   assert.equal(doc.querySelector("header #more"), null, "no header ⋯ either");
@@ -31,9 +31,9 @@ test("tab row: all nine tabs, in order, each with icon and label — no 「더 �
 test("tab row: the open tab is lit and scrolled into view; the fade shows the side with more tabs", () => {
   const bar = doc.querySelector<HTMLElement>("#tabbar")!;
   const nav = doc.querySelector("nav")!;
-  // jsdom has no layout: give the row the panel's sizes (480 px wide, nine 76 px tabs)
+  // jsdom has no layout: give the row the panel's sizes (480 px wide, eight 76 px tabs)
   Object.defineProperty(bar, "clientWidth", { value: 480, configurable: true });
-  Object.defineProperty(bar, "scrollWidth", { value: 684, configurable: true });
+  Object.defineProperty(bar, "scrollWidth", { value: 608, configurable: true });
   tabs().forEach((b, i) => {
     Object.defineProperty(b, "offsetLeft", { value: i * 76, configurable: true });
     Object.defineProperty(b, "offsetWidth", { value: 76, configurable: true });
@@ -43,10 +43,10 @@ test("tab row: the open tab is lit and scrolled into view; the fade shows the si
   assert.equal(bar.scrollLeft, 0);
   assert.equal(nav.classList.contains("fade-l"), false);
   assert.equal(nav.classList.contains("fade-r"), true, "more tabs to the right");
-  tabs()[8].click(); // 정보, the last one
-  assert.equal(tabs()[8].classList.contains("on"), true);
+  tabs()[7].click(); // 정보, the last one
+  assert.equal(tabs()[7].classList.contains("on"), true);
   assert.equal(tabs().filter((b) => b.classList.contains("on")).length, 1);
-  // centred on 8*76+38 = 646 → 406 (the browser clamps to scrollWidth - clientWidth = 204)
+  // centred on 7*76+38 = 570 → 330 (the browser clamps to scrollWidth - clientWidth = 128)
   assert.ok(bar.scrollLeft > 0, "scrolled towards the open tab");
   tabs()[0].click();
   assert.equal(doc.querySelector("main #app-settings"), null);

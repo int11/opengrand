@@ -1,244 +1,284 @@
-/* OpenGrand — one dark theme for the panel, the phone shell and the browser (2026-11-01).
-   Palette and type follow the original Kawai panel UI (ui/css/app.css --CA-*: blacks #111/#191919/#1f1f1f/
-   #2d2c2c, text #c7c6c6/#fff, teal #10818e/#106266, red #f62c39; Roboto) — no images or branding taken.
-   The built-in panel runs Chrome 71: no flex `gap`, min()/max()/
-   clamp(), aspect-ratio, inset, :is()/:where() here unless a fallback is next to it — tests/css71.test.ts.
-   Spacing in flex rows is margins on the children; grid containers may use gap (Chrome 66). */
+/* OpenGrand - one dark theme for the panel, the phone shell and the browser.
+   ---- tokens (use these in styles/music.css and styles/score.css too) ----
+   surface   --bg page · --s1 raised block · --s2 control · --s3 control pressed · --line hairline
+   ink       --ink text · --dim secondary text (>= 7:1 on --bg) · --paper / --paper-ink sheet of music
+   accent    --teal chosen / playing (ink on it: --on-teal) · --deep quiet accent fill (ink on it: --ink)
+   state     --ok · --warn (fill --warn-bg) · --danger text (fill --danger-bg) · --rec record button fill
+   type      --fs-hero 56 · --fs-h1 32 · --fs-h2 20 · --fs-lg 18 · --fs-body 16 · --fs-sub 14 · --fs-cap 13 (nothing smaller
+             than 12) · --serif for song titles only
+   space     --sp-1 4 · --sp-2 8 · --sp-3 12 · --sp-4 16 · --sp-5 24 · --sp-6 32 · --sp-7 48
+   corner    --r-sm 8 · --r 10 · --r-lg 16 · --r-full pill
+   size      --tap 44 smallest control · --rail 88 left tab rail · --tabbar 64 bottom tab row · --t transition time
+   layer     sticky bars 4-5 · a full view 40-59 · its notices 60 · log / update screen 97-99
+   The names before 2026-12 (--bar --card --raised --raised-hi --text --muted --accent --accent-dark --accent-ink --radius)
+   are aliases: they keep working, new rules use the names above.
+   The built-in panel runs Chrome 71: no flex `gap`, min()/max()/clamp(), aspect-ratio, inset, :is()/:where() here
+   unless a fallback is next to it and the rule says c71: - tests/css71.test.ts. Flex rows space their children with
+   margins; grid containers may use gap (Chrome 66). */
 :root {
-  --bg: #111111;
-  --bar: #191919;
-  --card: #1f1f1f;
-  --raised: #2d2c2c;
-  --raised-hi: #3a3939;
-  --text: #e6e5e5;
-  --muted: #a2a2a2;
-  --line: #2d2c2c;
-  --accent: #10818e;
-  --accent-dark: #106266;
-  --accent-ink: #ffffff;
-  --danger: #f62c39;
-  --radius: 10px;
+  --bg: #000000; --s1: #151515; --s2: #232323; --s3: #333333; --line: #2e2e2e;
+  --ink: #f5f5f5; --dim: #a6a6a6; --paper: #ffffff; --paper-ink: #111111;
+  --teal: #35b5c1; --on-teal: #00181b; --deep: #0d5a62;
+  --ok: #37c477; --warn: #f3d58a; --warn-bg: #33290f; --danger: #ff7376; --danger-bg: #3a1415; --rec: #e23d40;
+  --fs-hero: 56px; --fs-h1: 32px; --fs-h2: 20px; --fs-lg: 18px; --fs-body: 16px; --fs-sub: 14px; --fs-cap: 13px;
+  --serif: "Noto Serif KR", "Noto Serif CJK KR", "Noto Serif", Georgia, serif;
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
+  --r-sm: 8px; --r: 10px; --r-lg: 16px; --r-full: 999px;
+  --tap: 44px; --rail: 88px; --tabbar: 64px; --t: .15s;
+  /* aliases (old names) */
+  --bar: var(--bg); --card: var(--s1); --raised: var(--s2); --raised-hi: var(--s3);
+  --text: var(--ink); --muted: var(--dim);
+  --accent: var(--teal); --accent-dark: #2a97a2; --accent-ink: var(--on-teal);
+  --radius: var(--r);
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 Roboto, "Noto Sans KR", "Noto Sans CJK KR", "Noto Sans JP", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 Roboto, "Noto Sans KR", "Noto Sans CJK KR", "Noto Sans JP", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
+/* a control reached with the keyboard is never left behind the fixed bottom tab row */
+html { scroll-padding: 64px 0 96px; }
 [hidden] { display: none !important; }
+h1, h2, h3, h4 { text-wrap: balance; }
 
-/* ---- layout per surface (2026-11-01 rework) ----
-   narrow (< 900 px: the built-in panel 480×800, phones): header · one column of cards · tab bar at the bottom
-     (every tab in one row that scrolls sideways, 2026-11-02), touch sizes (≥ 44 px), sheets from the bottom
-   wide (≥ 900 px: desktop / Electron): header · tab list on the left · cards in as many columns as fit
-   body.panel (the built-in panel only): a bit larger type and rows on top of the narrow layout */
+/* ---- layout per surface ----
+   narrow (< 900 px: the built-in panel 480x800, phones, small tablets): a slim status line, one column, the tabs in one
+     row at the bottom that scrolls sideways
+   wide (>= 900 px): an icon rail on the left with the tabs above and the connection, Bluetooth and power below;
+     sections flow into columns
+   Sections (section.card) are not boxes: a heading and rows divided by hairlines. Boxes are for things that float
+   (sheets) or warn. */
 
-/* ---- header: one line — name · status · BT chip · connect (no connect in the panel shell: always connected) ---- */
-header { display: flex; align-items: center; min-height: 56px; padding: 6px 8px 6px 14px; background: var(--bar); border-bottom: 1px solid var(--line); position: -webkit-sticky; position: sticky; top: 0; z-index: 5; }
-header > * + * { margin-left: 8px; }
-header .brand { font-size: 15px; font-weight: 600; letter-spacing: .02em; color: var(--text); white-space: nowrap; }
-header .hinfo { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; line-height: 1.25; }
+/* ---- status bar: <header> - connection, another controller, Bluetooth, power, connect ---- */
+header { display: flex; align-items: center; min-height: 52px; padding: 4px 8px 4px 16px; background: var(--bg); position: -webkit-sticky; position: sticky; top: 0; z-index: 5; }
+header > * + * { margin-left: 4px; }
+header .brand { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+header .hinfo { flex: 1; min-width: 0; line-height: 1.3; }
 header .status, header .cobound { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-header .status { color: var(--muted); font-size: 13px; }
+header .status { color: var(--dim); font-size: var(--fs-cap); }
+header .cobound { font-size: 12px; color: var(--teal); }
 /* connection state as a dot before the status (header[data-phase] is set with the status text) */
-header .status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: #5a5959; vertical-align: 1px; }
-header[data-phase="ready"] .status::before { background: #2fbf71; }
+header .status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #6b6b6b; vertical-align: 1px; }
+header[data-phase="ready"] .status::before { background: var(--ok); }
 header[data-phase="connecting"] .status::before, header[data-phase="syncing"] .status::before, header[data-phase="waking"] .status::before, header[data-phase="retaking"] .status::before { background: #e0a33a; }
-header[data-phase="displaced"] .status::before, header[data-phase="lost"] .status::before, header[data-phase="failed"] .status::before { background: var(--danger); }
-/* Bluetooth chip (ui/btaudio.ts): icon + a short state, opens the 「블루투스」 tab - on every surface, ≥ 44 px */
-header .btchip { display: flex; align-items: center; min-width: 44px; max-width: 120px; padding: 0 10px 0 8px; font-size: 13px; color: var(--muted); background: var(--raised); border-radius: 22px; }
-header .btchip .ico { display: block; flex: none; width: 20px; height: 20px; }
-header .btchip .ico svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-header .btchip .lbl { display: block; min-width: 0; margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-header .btchip[data-bt="streaming"] { color: #5fc3cf; }
-/* the power button: green ring while on, amber while in standby */
-header .powerbtn { display: flex; align-items: center; min-width: 44px; min-height: 44px; padding: 0 10px 0 8px; font-size: 13px; color: #8fe0b0; background: var(--raised); border-radius: 22px; white-space: nowrap; }
-header .powerbtn .ico { display: block; flex: none; width: 20px; height: 20px; }
-header .powerbtn .ico svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-header .powerbtn .lbl { display: block; margin-left: 4px; }
-header .powerbtn[data-state="standby"] { color: #f3d58a; }
-header .powerbtn:disabled { opacity: .6; }
+header[data-phase="displaced"] .status::before, header[data-phase="lost"] .status::before, header[data-phase="failed"] .status::before { background: var(--rec); }
+header button { flex: none; min-height: 44px; min-width: 44px; padding: 0 12px; font-size: var(--fs-sub); white-space: nowrap; color: var(--dim); background: transparent; }
+header button:active { background: var(--s2); }
+/* Bluetooth chip (ui/btaudio.ts): icon + a short state, opens the Bluetooth tab */
+header .btchip { display: flex; align-items: center; max-width: 124px; }
+header .btchip .ico, header .powerbtn .ico { display: block; flex: none; width: 20px; height: 20px; }
+header .btchip .ico svg, header .powerbtn .ico svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+header .btchip .lbl, header .powerbtn .lbl { display: block; min-width: 0; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+header .btchip[data-bt="streaming"] { color: var(--teal); }
+/* the power button: green while on, amber while in standby */
+header .powerbtn { display: flex; align-items: center; color: #7fdcab; }
+header .powerbtn[data-state="standby"] { color: var(--warn); }
 header .powerbtn[hidden] { display: none; } /* the flex above beats the UA [hidden] rule: shown while not connected (field 2026-11-15) */
-/* another controller bound at the same time (session core, op 0x1B 03): a small accent line */
-/* phones narrower than the panel (< 440 px): the chip and the power button keep their icons only, so the connect
-   button fits and the status line gets the room (the label stays in the DOM for screen readers) */
+/* connect: the main action while nothing is connected, a quiet menu once it is */
+header #connect { color: var(--on-teal); background: var(--teal); font-weight: 600; }
+header[data-phase="ready"] #connect { color: var(--dim); background: transparent; font-weight: 400; }
+/* phones narrower than the panel: the chip and the power button keep their icons only (the label stays for screen readers) */
 @media (max-width: 439px) {
   header .btchip .lbl, header .powerbtn .lbl { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  header .btchip, header .powerbtn { justify-content: center; padding: 0 12px; }
-  header button { padding: 6px 12px; }
+  header .btchip, header .powerbtn { justify-content: center; width: 44px; padding: 0; }
 }
-header .cobound { font-size: 12px; color: var(--accent); font-weight: 600; }
-header button { min-height: 44px; padding: 6px 14px; font-size: 15px; white-space: nowrap; flex: none; }
-.banner { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: #3a2e12; color: #f3d58a; border-bottom: 1px solid #5c4a1c; }
-.banner > * + * { margin-left: 8px; }
-.banner button { min-height: 44px; }
+
+/* ---- notices under the bar (main.ts #notices): lost / taken over, updates, one-line notes ---- */
+.banner { display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 6px 16px; background: var(--warn-bg); color: var(--warn); }
+.banner > * + * { margin-left: 12px; }
+.banner button { flex: none; min-height: 44px; }
+#notices > p.muted { margin: 0; padding: 8px 16px; }
+#standby-note { display: none; }
+/* over a full view (score, recording) the notices stay on top of it */
+body.fullview-open #notices { position: fixed; left: 0; right: 0; top: 0; z-index: 250; }
+body.fullview-open #standby-note { display: flex; }
+body.fullview-open #notices > p.muted { background: var(--s2); }
 
 /* ---- tabs: every tab is a button with an icon and a label (ui/tabicons.ts) in nav > .tabs#tabbar ---- */
-nav button { display: flex; align-items: center; border: 0; background: none; color: var(--muted); white-space: nowrap; }
-nav button .ico { display: block; flex: none; width: 24px; height: 24px; }
-nav button .ico svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+nav button { display: flex; flex-direction: column; align-items: center; justify-content: center; border: 0; background: none; color: var(--dim); white-space: nowrap; font-size: var(--fs-cap); line-height: 1.2; border-radius: var(--r); }
+nav button .ico, nav button .ico svg { display: block; flex: none; width: 24px; height: 24px; }
+nav button .ico svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 nav button .ico svg .f { fill: currentColor; stroke: none; }
-nav button .lbl { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-nav button:active { background: var(--raised); }
+nav button .lbl { display: block; max-width: 100%; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; }
+nav button:active { background: var(--s2); }
+nav button.on { color: var(--ink); background: var(--s2); font-weight: 600; }
 
-main { padding: 12px 12px 48px; max-width: 760px; margin: 0 auto; }
-.screen { display: grid; grid-gap: 12px; gap: 12px; }
+main { padding: 8px 16px 48px; margin: 0 auto; }
+/* the tab's name, set by main.ts above the screen */
+.screen-title { margin: 8px 0 20px; font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
+.screen { display: grid; grid-gap: 36px; gap: 36px; }
 
-/* narrow: tab bar fixed at the bottom, like the instrument's own panel UI — every tab in one row that the finger
-   swipes sideways (user 2026-11-02). Plain overflow-x scrolling (Chrome 71: no
-   scroll-snap needed); tabs are ≥ 68 px wide below 600 px (≥ 72 up to 899) so the screen edge cuts the next one
-   (panel 480 ≈ 6¾ tabs, phone 390 ≈ 5½), and a fade shows on the side that has more (nav.fade-l / nav.fade-r, set by main.ts from
-   the scroll position). */
+/* narrow: every tab in one bottom row that the finger swipes sideways; the screen edge cuts the next tab and a fade
+   shows on the side that has more (nav.fade-l / nav.fade-r, set by main.ts from the scroll position) */
 @media (max-width: 899px) {
-  nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; padding: 0 0 env(safe-area-inset-bottom, 0); background: var(--bar); border-top: 1px solid var(--line); }
-  nav .tabs { display: flex; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: none; }
+  nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; padding: 0 0 env(safe-area-inset-bottom, 0); background: var(--bg); border-top: 1px solid var(--line); }
+  nav .tabs { display: flex; overflow-x: auto; overflow-y: hidden; padding: 4px 2px; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: none; }
   nav .tabs::-webkit-scrollbar { display: none; }
-  nav button { flex: 0 0 auto; min-width: 72px; flex-direction: column; justify-content: center; min-height: 60px; padding: 7px 8px 5px; border-radius: 0; font-size: 12px; line-height: 1.2; letter-spacing: -.01em; }
-  nav button .lbl { margin-top: 3px; }
-  nav button.on { color: #5fc3cf; background: none; box-shadow: inset 0 3px 0 var(--accent); }
-  nav::before, nav::after { content: ""; position: absolute; top: 0; bottom: 0; z-index: 1; width: 24px; pointer-events: none; opacity: 0; transition: opacity .15s; }
-  nav::before { left: 0; background: linear-gradient(to right, rgba(25, 25, 25, .85), rgba(25, 25, 25, 0)); }
-  nav::after { right: 0; background: linear-gradient(to left, rgba(25, 25, 25, .85), rgba(25, 25, 25, 0)); }
+  nav button { flex: 1 0 auto; min-width: 44px; min-height: 56px; padding: 5px 0 4px; } /* the 8 tabs fit one row at 390 px in Korean / Japanese */
+  nav button .lbl { padding: 0 4px; }
+  nav::before, nav::after { content: ""; position: absolute; top: 0; bottom: 0; z-index: 1; width: 28px; pointer-events: none; opacity: 0; transition: opacity var(--t); }
+  nav::before { left: 0; background: linear-gradient(to right, #000, rgba(0, 0, 0, 0)); }
+  nav::after { right: 0; background: linear-gradient(to left, #000, rgba(0, 0, 0, 0)); }
   nav.fade-l::before, nav.fade-r::after { opacity: 1; }
-  main { padding-bottom: 88px; }
+  main { padding-bottom: 104px; padding-bottom: calc(104px + env(safe-area-inset-bottom, 0)); }
+  /* a grid item is as wide as its widest unbreakable child unless told otherwise: keep sections at the column width */
+  .screen { grid-template-columns: minmax(0, 1fr); }
   /* the MIDI log and its button sit above the tab bar (their inline style puts them at the bottom) */
-  #midi-log { bottom: 61px !important; }
-  #midi-log-toggle { bottom: calc(35vh + 69px) !important; }
+  #midi-log { bottom: 65px !important; }
+  #midi-log-toggle { bottom: calc(35vh + 73px) !important; }
 }
-/* wide: tab list on the left, below the header; cards flow into columns */
+/* wide: the rail */
 @media (min-width: 900px) {
-  #app { padding-left: 200px; }
-  #app > header { margin-left: -200px; }
-  nav { position: fixed; left: 0; top: 0; bottom: 0; width: 200px; z-index: 4; padding: 68px 10px 12px; overflow-y: auto; background: var(--bar); border-right: 1px solid var(--line); }
-  nav button { width: 100%; min-height: 44px; margin: 0 0 4px; padding: 8px 12px; border-radius: 8px; font-size: 15px; text-align: left; }
-  nav button .lbl { margin-left: 12px; }
-  nav button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
-  main { max-width: 1400px; margin: 0; padding: 16px 20px 48px; }
-  .screen { display: block; -webkit-column-width: 400px; column-width: 400px; -webkit-column-gap: 16px; column-gap: 16px; /* c71: multi-column column-gap (Chrome 50), not flex gap */ }
-  .screen > * { -webkit-column-break-inside: avoid; page-break-inside: avoid; break-inside: avoid; margin: 0 0 16px; }
-  .banner, #autowake-note, #reconnect-note { margin-left: 20px; margin-right: 20px; }
+  #app { padding-left: 88px; }
+  nav { position: fixed; left: 0; top: 0; bottom: 0; width: 88px; z-index: 4; padding: 12px 8px 200px; overflow-y: auto; scrollbar-width: none; background: var(--bg); border-right: 1px solid var(--line); }
+  nav::-webkit-scrollbar { display: none; }
+  nav button { width: 100%; min-height: 60px; margin: 0 0 4px; padding: 6px 2px; }
+  header { position: fixed; left: 0; top: auto; bottom: 0; width: 88px; box-shadow: inset -1px 0 var(--line); min-height: 0; padding: 8px 0 10px; flex-wrap: wrap; justify-content: center; }
+  header::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0; border-top: 1px solid var(--line); }
+  header > * + * { margin-left: 0; }
+  header .hinfo { flex: 0 0 100%; padding: 6px 4px 4px; text-align: center; }
+  header .status, header .cobound { font-size: 12px; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  header .status::before { margin-right: 5px; }
+  header .btchip, header .powerbtn { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
+  header .btchip .lbl, header .powerbtn .lbl { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  header #connect { width: 76px; min-width: 0; margin: 2px 6px 0; padding: 0 4px; font-size: var(--fs-cap); white-space: normal; line-height: 1.2; }
+  main { max-width: 1360px; margin: 0; padding: 24px 40px 60px; }
+  .screen-title { margin: 0 0 24px; font-size: var(--fs-h1); }
+  .screen { display: block; -webkit-column-width: 400px; column-width: 400px; -webkit-column-gap: 56px; column-gap: 56px; /* c71: multi-column column-gap (Chrome 50), not flex gap */ }
+  .screen > * { -webkit-column-break-inside: avoid; page-break-inside: avoid; break-inside: avoid; margin: 0 0 40px; }
+  /* a section longer than a column may break between its rows */
+  .screen > .long { -webkit-column-break-inside: auto; page-break-inside: auto; break-inside: auto; }
+  .screen > .long > * { -webkit-column-break-inside: avoid; page-break-inside: avoid; break-inside: avoid; }
+  /* the tab's main section runs across, the settings below it flow into columns */
+  .screen > .lead { -webkit-column-span: all; column-span: all; }
+  .banner { padding-left: 40px; padding-right: 40px; }
+  #notices > p.muted { padding: 12px 40px 0; }
+  body.fullview-open #notices > p.muted { padding: 12px 24px; }
 }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
-.card h3 { margin: 2px 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
-.row { display: flex; align-items: center; justify-content: space-between; min-height: 44px; padding: 4px 0; border-top: 1px solid var(--line); }
-.row > * + * { margin-left: 12px; }
+
+/* ---- sections and rows ---- */
+.card { min-width: 0; padding: 0; background: none; border: 0; }
+.card h3 { margin: 0 0 8px; font-size: var(--fs-h2); line-height: 1.3; font-weight: 700; letter-spacing: -.01em; color: var(--ink); }
+.card h4 { margin: 20px 0 4px; font-size: var(--fs-body); font-weight: 600; }
+.card h3 + h4 { margin-top: 4px; }
+.row { display: flex; align-items: center; justify-content: space-between; min-height: 56px; padding: 6px 0; border-top: 1px solid var(--line); }
+.row > * + * { margin-left: 16px; }
 .card h3 + .row, .card h3 + * .row:first-child { border-top: 0; }
 .row span { flex: 1; min-width: 0; }
 .row.slider input { flex: 1.4; min-width: 0; }
-.row output { min-width: 3.5em; text-align: right; font-variant-numeric: tabular-nums; color: var(--text); }
+.row output { min-width: 3.5em; text-align: right; font-size: .94em; font-variant-numeric: tabular-nums; color: var(--dim); }
 /* value not read from the piano (yet) / set on the panel only: no default posing as the real value */
 .row.unknown input[type="range"] { opacity: .45; }
-.row.panel-only { color: var(--muted); }
+.row.panel-only { color: var(--dim); }
 
 /* ---- controls ---- */
-button { font: inherit; color: var(--text); background: var(--raised); border: 1px solid transparent; border-radius: 8px; padding: 8px 14px; min-height: 40px; cursor: pointer; }
-button:active { background: var(--raised-hi); }
-button:disabled { opacity: .5; }
-button.primary { background: var(--accent); color: var(--accent-ink); }
+button { font: inherit; color: var(--ink); background: var(--s2); border: 1px solid transparent; border-radius: var(--r); padding: 8px 16px; min-height: 44px; min-width: 44px; cursor: pointer; transition: background-color var(--t), opacity var(--t); }
+button:active { background: var(--s3); }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--teal); color: var(--on-teal); font-weight: 600; }
 button.primary:active { background: var(--accent-dark); }
 button.danger { color: var(--danger); }
-button.big { width: 100%; font-size: 18px; margin: 8px 0; }
-select { font: inherit; color: var(--text); background-color: var(--raised); border: 1px solid transparent; border-radius: 8px; padding: 6px 30px 6px 10px; min-height: 38px; -webkit-appearance: none; -moz-appearance: none; appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23a2a2a2' stroke-width='2'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 10px center; text-overflow: ellipsis; }
-.row select { max-width: 60%; }
-select option { background: var(--card); color: var(--text); }
-input[type=text], input[type=number], input:not([type]) { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--raised-hi); border-radius: 8px; padding: 6px 10px; }
+button.big { width: 100%; min-height: 60px; margin: 12px 0; font-size: 20px; border-radius: 14px; }
+select { font: inherit; color: var(--ink); background-color: var(--s2); border: 1px solid transparent; border-radius: var(--r); padding: 6px 34px 6px 14px; min-height: 44px; -webkit-appearance: none; -moz-appearance: none; appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23a6a6a6' stroke-width='2'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; text-overflow: ellipsis; }
+.row select { min-width: 104px; max-width: 60%; }
+select option { background: var(--s1); color: var(--ink); }
+input[type=text], input[type=number], input:not([type]) { font: inherit; color: var(--ink); background: var(--s1); border: 1px solid #6b6b6b; border-radius: var(--r); padding: 6px 12px; min-height: 44px; }
 /* range: drawn here (Chrome 71 has no accent-color) */
-input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; height: 32px; margin: 0; }
-input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #474647; }
-input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -9px; border-radius: 50%; background: var(--accent); border: 2px solid var(--text); }
-input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: #474647; }
-input[type=range]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
-input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: var(--accent); border: 2px solid var(--text); }
-input[type=range]:focus { outline: none; }
-/* field 2026-11-09: the panel's Chrome 71 draws its default orange focus ring around a tapped button (tab bar) and keeps
-   it there. No focus ring on buttons (selection state is shown by the buttons' own colours). */
-button:focus, [role=button]:focus, select:focus { outline: none; }
-/* touch (html.touch-ui, ui/tapguard.ts — field 2026-11-03): a vertical drag over a slider scrolls the page. The native
+input[type=range] { -webkit-appearance: none; appearance: none; background: transparent; height: 44px; margin: 0; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #5a5a5a; }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -9px; border: 0; border-radius: 50%; background: var(--teal); }
+input[type=range]::-moz-range-track { height: 4px; border-radius: 2px; background: #5a5a5a; }
+input[type=range]::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--teal); }
+input[type=range]::-moz-range-thumb { width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--teal); }
+/* keyboard focus: a ring that only :focus-visible draws. The panel's Chrome 71 has no :focus-visible and would keep its
+   default orange ring around a tapped button (field 2026-11-09): there the plain :focus rule leaves none */
+button:focus, [role=button]:focus, select:focus, input:focus, summary:focus { outline: none; }
+input[type=text]:focus, input[type=number]:focus, input:not([type]):focus { border-color: var(--teal); }
+button:focus-visible, [role=button]:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid var(--teal); outline-offset: 2px; /* c71: dropped there, the :focus rule above stands */ }
+button.primary:focus-visible, .on:focus-visible, .chip.on:focus-visible { outline-color: var(--ink); /* c71: as above */ }
+nav button:focus-visible, .chips .chip:focus-visible { outline-offset: -3px; /* c71: as above; inside, the row clips its overflow */ }
+/* touch (html.touch-ui, ui/tapguard.ts - field 2026-11-03): a vertical drag over a slider scrolls the page. The native
    range takes no touch (Chrome 71 jumps it to the finger on touchstart and keeps vertical drags); its row pans only
    vertically and a clear sideways drag on the row moves the value from where it was. Mouse and keys are unchanged. */
 html.touch-ui input[type=range] { pointer-events: none; }
 html.touch-ui .slider { touch-action: pan-y; }
 /* checkbox: a switch */
-input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 46px; height: 26px; margin: 0; border-radius: 13px; background: #474647; cursor: pointer; transition: background .15s; }
-input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--text); transition: left .15s; }
-input[type=checkbox]:checked { background: var(--accent); }
-input[type=checkbox]:checked::after { left: 23px; }
+input[type=checkbox] { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 52px; height: 30px; margin: 0; border-radius: 15px; background: #5a5a5a; cursor: pointer; transition: background-color var(--t); }
+input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: left var(--t); }
+input[type=checkbox]:checked { background: var(--teal); }
+input[type=checkbox]:checked::after { left: 25px; }
 input[type=checkbox]:disabled { opacity: .45; }
-progress { width: 100%; height: 8px; -webkit-appearance: none; appearance: none; border: 0; border-radius: 4px; background: #474647; }
-progress::-webkit-progress-bar { background: #474647; border-radius: 4px; }
-progress::-webkit-progress-value { background: var(--accent); border-radius: 4px; }
-progress::-moz-progress-bar { background: var(--accent); border-radius: 4px; }
-a { color: #5fc3cf; }
+progress { width: 100%; height: 8px; -webkit-appearance: none; appearance: none; border: 0; border-radius: 4px; background: var(--s3); }
+progress::-webkit-progress-bar { background: var(--s3); border-radius: 4px; }
+progress::-webkit-progress-value { background: var(--teal); border-radius: 4px; }
+progress::-moz-progress-bar { background: var(--teal); border-radius: 4px; }
+a { color: var(--teal); }
 
-.chips { display: flex; flex-wrap: wrap; margin: 2px -4px; padding: 4px 0; }
+.chips { display: flex; flex-wrap: wrap; margin: 0 -4px; padding: 4px 0; }
 .chips > * { margin: 4px; }
-.chip { border-radius: 999px; padding: 6px 14px; min-height: 36px; font-size: 14px; }
-.chips .chip.on { background: var(--accent); color: var(--accent-ink); }
-.list { display: grid; grid-gap: 6px; gap: 6px; padding-top: 8px; }
-.item { text-align: left; }
-.segmented { display: flex; flex-wrap: wrap; margin: -2px; }
-.segmented > * { margin: 2px; }
-.segmented button.on, .transport button.on { background: var(--accent); color: var(--accent-ink); }
-.tempo-row { display: flex; align-items: center; justify-content: center; }
-.tempo-row > * + * { margin-left: 12px; }
-.tempo-row .tempo-10 { font-size: 15px; padding-left: 6px; padding-right: 6px; }
-.tempo-term { display: flex; align-items: center; justify-content: center; margin-top: 4px; }
-.tempo-term-name { min-width: 9em; text-align: center; font-size: 20px; }
-.tempo-term-step { min-width: 44px; font-size: 20px; }
-.tempo { font-size: 56px; font-weight: 300; font-variant-numeric: tabular-nums; min-width: 3ch; text-align: center; }
-.beats { display: flex; justify-content: center; min-height: 18px; }
-.beats > * + * { margin-left: 8px; }
-.dot { width: 14px; height: 14px; border-radius: 50%; background: #474647; }
-.dot.on { background: var(--accent); }
+.chip { border-radius: var(--r-full); padding: 6px 16px; font-size: 15px; color: var(--ink); background: var(--s1); }
+.chips .chip.on { background: var(--teal); color: var(--on-teal); font-weight: 600; }
+.list { display: grid; padding-top: 8px; }
+.item { min-height: 52px; text-align: left; }
+.segmented { display: flex; flex-wrap: wrap; padding: 3px; background: var(--s2); border-radius: var(--r); }
+.segmented button { flex: 1 1 auto; min-height: 44px; padding: 4px 14px; font-size: 15px; background: transparent; border: 0; border-radius: var(--r-sm); color: var(--dim); white-space: nowrap; }
+.segmented button:active { background: var(--s3); }
+.segmented button.on, .transport button.on { background: var(--teal); color: var(--on-teal); font-weight: 600; }
 .transport { display: flex; flex-wrap: wrap; margin: 4px -4px; }
 .transport > * { margin: 4px; }
 .transport .rec { color: var(--danger); }
-.progress { font-variant-numeric: tabular-nums; color: var(--muted); padding: 8px 0; }
-.muted { color: var(--muted); font-size: 14px; }
-p.muted { margin: 6px 0; }
+.progress { font-variant-numeric: tabular-nums; color: var(--dim); padding: 8px 0; }
+.muted { color: var(--dim); font-size: var(--fs-sub); }
+p.muted { margin: 6px 0; max-width: 68ch; }
 .inline { display: inline-flex; align-items: center; }
 .inline > * + * { margin-left: 8px; }
 
-dialog.sheet { border: 1px solid var(--raised); border-radius: 14px; background: var(--card); color: var(--text); width: 92vw; max-width: 480px; padding: 14px 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, .6); }
-dialog.sheet::backdrop { background: rgba(0, 0, 0, .6); }
-dialog.sheet h3 { margin: 0 0 8px; font-size: 16px; color: var(--text); }
-dialog.sheet > button:last-child { margin-top: 10px; width: 100%; }
+dialog.sheet { border: 0; border-radius: var(--r-lg); background: var(--s1); color: var(--ink); width: 92vw; max-width: 480px; padding: 20px; box-shadow: 0 12px 40px rgba(0, 0, 0, .6); }
+dialog.sheet::backdrop { background: rgba(0, 0, 0, .65); }
+dialog.sheet h3 { margin: 0 0 12px; font-size: var(--fs-h2); color: var(--ink); }
+dialog.sheet .list { grid-gap: 6px; }
+dialog.sheet > button:last-child { margin-top: 12px; width: 100%; }
+
+/* ---- Bluetooth tab (ui/bluetooth.ts): one device per block - name / state line with its badge, then its buttons ---- */
 #bt-src-dev { margin-top: 4px; }
-/* 「블루투스」 page (ui/bluetooth.ts): one device per block - name / state line with the 「선택됨」 badge, then its buttons */
-.bt-dev { padding: 6px 0 4px; border-top: 1px solid var(--line); }
+.bt-dev { padding: 12px 0; border-top: 1px solid var(--line); }
 .bt-dev:first-child { border-top: 0; }
 .bt-dev-head { display: flex; align-items: center; min-height: 32px; }
-.bt-dev-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.bt-dev.selected .bt-dev-name { color: var(--text); font-weight: 600; }
-.badge { flex: none; margin-left: 8px; padding: 2px 10px; border-radius: 999px; font-size: 12px; background: var(--accent); color: var(--accent-ink); }
-.bt-sw { margin: 8px 0 4px; padding: 8px 10px; border-radius: 8px; background: var(--raised); }
+.bt-dev-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.badge { flex: none; margin-left: 8px; padding: 2px 10px; border-radius: var(--r-full); font-size: var(--fs-cap); font-weight: 600; background: var(--teal); color: var(--on-teal); }
+.bt-sw { margin: 8px 0 4px; padding: 12px 14px; border-radius: var(--r); background: var(--s1); }
 .bt-sw[data-result="1"] { color: #8fe0b0; }
-.bt-sw[data-result="3"], .bt-sw[data-result="4"], .bt-sw[data-result="5"] { color: #f3d58a; }
-.bt-confirm { margin: 6px 0; padding: 8px 10px; border: 1px solid #5c4a1c; border-radius: 8px; background: #2a2414; }
-.confirm-ask { margin: 6px 0; padding: 8px 10px; border: 1px solid #7a2a2a; border-radius: 8px; background: #2a1414; }
-button.armed { outline: 2px solid #e05a5a; }
-pre.bt-log { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 11px; margin: 6px 0 0; color: var(--text); }
+.bt-sw[data-result="3"], .bt-sw[data-result="4"], .bt-sw[data-result="5"] { color: var(--warn); }
+.bt-confirm, .confirm-ask { margin: 8px 0; padding: 12px 14px; border-radius: var(--r); background: var(--warn-bg); }
+.confirm-ask { background: var(--danger-bg); }
+button.armed { box-shadow: 0 0 0 2px var(--danger); }
+pre.bt-log { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 6px 0 0; color: var(--ink); }
 /* the Bluetooth page's first line: which device plays now */
-.bt-now { margin: 4px 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--raised); color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
-.bt-now[data-playing="1"] { color: #8fe0b0; }
-/* a small heading inside a card (「다른 기기가 재생하면」 · 「켤 때 다시 연결할 기기」) */
-p.sub { margin: 10px 0 4px; color: var(--text); font-weight: 600; }
-/* 「자세히」: the mechanism behind a short sentence */
-details.more > summary { display: inline-block; min-height: 32px; line-height: 32px; color: var(--muted); cursor: pointer; }
+.bt-now { margin: 0 0 12px; font-size: 22px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
+.bt-now[data-playing="1"] { color: var(--teal); }
+/* a small heading inside a section (when another device plays / device to call on power-on) */
+p.sub { margin: 16px 0 6px; font-weight: 600; }
+/* the mechanism behind a short sentence */
+summary { min-height: 44px; line-height: 44px; }
+details.fold > summary { line-height: inherit; }
+details.more > summary { display: inline-block; min-height: 44px; line-height: 44px; color: var(--dim); cursor: pointer; }
 
 /* groups of buttons / pickers outside a row: wrap instead of squeezing (a file picker + two buttons on a phone) */
 div.inline { display: flex; flex-wrap: wrap; align-items: center; margin: 2px -4px; }
 div.inline > *, div.inline > * + * { margin: 4px; }
 label.inline { min-height: 44px; }
-label.inline > input[type=checkbox] { margin-right: 10px; }
+label.inline > input[type=checkbox] { margin-right: 12px; }
+.row > * + input[type=checkbox] { margin-left: 16px; }
 .row > .inline { flex: none; justify-content: flex-end; }
-/* ---- 정보 tab (ui/info.ts): short labels never break; long values wrap in their card ---- */
+
+/* ---- Information tab (ui/info.ts): short labels never break; long values wrap ---- */
 .row > .lbl { white-space: nowrap; }
 .row.stack > .lbl { flex: 0 0 100%; }
-/* stacked row: label above (muted, small), the long value below at full width with its button at the right */
-.row.stack { flex-wrap: wrap; align-items: flex-start; padding: 6px 0; }
-.row.stack > .lbl { color: var(--muted); font-size: 14px; }
+/* stacked row: label above (small), the long value below at full width with its button at the right */
+.row.stack { flex-wrap: wrap; align-items: flex-start; padding: 10px 0; }
+.row.stack > .lbl { color: var(--dim); font-size: var(--fs-sub); }
 .row.stack > * + * { margin-left: 0; }
 .row.stack > .val { flex: 1 1 100%; display: flex; align-items: center; min-width: 0; margin-top: 2px; }
-.row.stack > .val > output { flex: 1 1 auto; min-width: 0; text-align: left; overflow-wrap: break-word; word-wrap: break-word; word-break: break-word; }
+.row.stack > .val > output { flex: 1 1 auto; min-width: 0; text-align: left; color: var(--ink); overflow-wrap: break-word; word-wrap: break-word; word-break: break-word; }
 .row.stack > .val > button { flex: none; margin-left: 12px; }
 /* a labelled file picker: the label names what the file is (payload / key / panel UI package) */
 label.pick { display: block; }
@@ -249,218 +289,179 @@ div.inline.acts { margin-top: 4px; }
 /* OpenGrand identify: headline, then one small chip per feature (not buttons) */
 #ng-firmware .ng-head { display: block; }
 #ng-firmware .sep { display: none; }
-.fchips { display: flex; flex-wrap: wrap; margin: 4px -3px 0; }
+.fchips { display: flex; flex-wrap: wrap; margin: 6px -3px 0; }
 .row .fchip { flex: none; }
-.fchip { margin: 3px; padding: 2px 9px; border-radius: 999px; background: var(--raised); color: var(--muted); font-size: 12.5px; line-height: 1.5; white-space: nowrap; }
-#ota-state, #pui-state { line-height: 1.45; }
-/* collapsible sub-section (업데이트 키) and card (개발자용): the summary is the title, a full tap row */
-details.fold { border-top: 1px solid var(--line); margin-top: 6px; }
+.fchip { margin: 3px; padding: 2px 10px; border-radius: var(--r-full); background: var(--s2); color: var(--dim); font-size: var(--fs-cap); line-height: 1.5; white-space: nowrap; }
+/* collapsible sub-section and section: the summary is the title, a full tap row */
+details.fold { border-top: 1px solid var(--line); margin-top: 8px; }
 section.card > details.fold:first-child { border-top: 0; margin-top: 0; }
-details.fold > summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; list-style: none; -webkit-user-select: none; user-select: none; }
+details.fold > summary { display: flex; align-items: center; min-height: 52px; cursor: pointer; list-style: none; -webkit-user-select: none; user-select: none; }
 details.fold > summary::-webkit-details-marker { display: none; }
-details.fold > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 12px 0 4px; border: solid var(--muted); border-width: 0 2px 2px 0; -webkit-transform: rotate(-45deg); transform: rotate(-45deg); transition: transform .15s; }
+details.fold > summary::before { content: ""; flex: none; width: 8px; height: 8px; margin: 0 14px 0 4px; border: solid var(--dim); border-width: 0 2px 2px 0; -webkit-transform: rotate(-45deg); transform: rotate(-45deg); transition: transform var(--t); }
 details.fold[open] > summary::before { -webkit-transform: rotate(45deg); transform: rotate(45deg); }
-.fold-title { flex: 1; min-width: 0; color: var(--text); }
-.fold-note { display: block; color: var(--muted); font-size: 13px; overflow-wrap: break-word; word-wrap: break-word; }
-details.card-fold > summary .fold-title { font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+.fold-title { flex: 1; min-width: 0; }
+.fold-note { display: block; color: var(--dim); font-size: var(--fs-cap); font-weight: 400; overflow-wrap: break-word; word-wrap: break-word; }
+details.card-fold > summary .fold-title { font-size: var(--fs-h2); font-weight: 700; letter-spacing: -.01em; }
 .fold-body { padding-bottom: 6px; }
 .fold-body > [id] + [id] { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 4px; }
 .keyline { display: flex; align-items: center; margin: 4px 0 8px; }
-.keyline > input { flex: 1 1 auto; min-width: 0; width: 100%; min-height: 40px; }
+.keyline > input { flex: 1 1 auto; min-width: 0; width: 100%; }
 .keyline > button { flex: none; margin-left: 8px; }
-.card h4 { margin: 10px 0 2px; font-size: 15px; font-weight: 600; }
-.card h3 + h4 { margin-top: 2px; }
 #ng-probe-out, #bt-diag-out { white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 6px 0 0; }
-input[type=file] { max-width: 100%; min-height: 40px; font-size: 14px; color: var(--muted); }
-input[type=file]::-webkit-file-upload-button { font: inherit; font-size: 15px; color: var(--text); background: var(--raised); border: 0; border-radius: 8px; min-height: 40px; padding: 0 14px; margin-right: 10px; }
+input[type=file] { max-width: 100%; min-height: 44px; font-size: var(--fs-sub); color: var(--dim); }
+input[type=file]::-webkit-file-upload-button { font: inherit; font-size: 15px; color: var(--ink); background: var(--s2); border: 0; border-radius: var(--r); min-height: 44px; padding: 0 14px; margin-right: 10px; }
 
-/* ---- touch screens (narrow: the built-in panel, phones): every control ≥ 44×44 CSS px ---- */
+/* ---- touch widths (the built-in panel, phones) ---- */
 @media (max-width: 899px) {
-  main { max-width: none; padding-left: 10px; padding-right: 10px; }
-  .screen { display: grid; grid-gap: 10px; gap: 10px; }
-  .row { min-height: 50px; }
-  button, select { min-height: 44px; }
-  button { min-width: 44px; }
-  .chip { min-height: 44px; font-size: 15px; }
-  input[type=range] { height: 44px; }
   input[type=range]::-webkit-slider-thumb { width: 26px; height: 26px; margin-top: -11px; }
-  input[type=file], input[type=file]::-webkit-file-upload-button { min-height: 44px; }
-  .item { min-height: 48px; }
   /* button groups fill their line: equal-ish widths, nothing left dangling */
-  .transport > *, .segmented > * { -webkit-box-flex: 1; flex: 1 1 auto; }
-  .tempo-row button { min-width: 64px; min-height: 56px; font-size: 24px; }
+  .transport > * { -webkit-box-flex: 1; flex: 1 1 auto; }
+  /* one scrolling line of chips, running to the screen edges */
+  .chips { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin-left: -16px; margin-right: -16px; padding-left: 12px; padding-right: 12px; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips > * { flex: none; }
   /* sheets (menus, Bluetooth audio) come up from the bottom over the tab bar, full width */
-  dialog.sheet { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom, 0)); max-height: 88vh; overflow-y: auto; }
-  dialog.sheet .item { min-height: 52px; }
+  dialog.sheet { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: var(--r-lg) var(--r-lg) 0 0; padding: 20px 16px calc(16px + env(safe-area-inset-bottom, 0)); max-height: 88vh; overflow-y: auto; }
   dialog.sheet > button:last-child { min-height: 52px; }
 }
 /* phones and the panel: sliders on their own line under the label and value (whole width to drag) */
 @media (max-width: 599px) {
-  nav button { min-width: 68px; padding-left: 6px; padding-right: 6px; }
-  .row.slider { flex-wrap: wrap; padding: 6px 0 0; }
+  .row.slider { flex-wrap: wrap; padding: 10px 0 2px; }
   .row.slider > span { flex: 1 1 0; }
   .row.slider > input { -webkit-box-ordinal-group: 3; order: 2; flex: 1 1 100%; margin-left: 0; }
   .row.slider > output { order: 1; }
+  /* exactly five (the sound parts): 3 + 2 in one block instead of 4 + a stray one */
+  .segmented button:first-child:nth-last-child(5), .segmented button:first-child:nth-last-child(5) ~ button { flex: 1 1 30%; }
+  .segmented button:first-child:nth-last-child(5) ~ button:nth-child(n+4) { flex: 1 1 45%; }
 }
 
-/* ---- built-in panel (480×800 CSS px, Chrome 71, no hover): a bit larger again ---- */
+/* ---- built-in panel (480x800 CSS px, Chrome 71, no hover): type a bit larger ---- */
 body.panel { font-size: 17px; }
-body.panel .row { min-height: 52px; }
+body.panel main { padding-top: 0; }
+body.panel .screen-title { margin: 4px 0 14px; font-size: 26px; }
 body.panel button { min-height: 48px; }
 body.panel header button { min-height: 44px; }
-body.panel nav button { min-height: 64px; font-size: 12.5px; }
-body.panel nav button .ico, body.panel nav button .ico svg { width: 26px; height: 26px; }
-body.panel main { padding-bottom: 92px; }
-body.panel #midi-log { bottom: 65px !important; }
+body.panel nav button { min-height: 60px; }
 /* display scale (feature 72): set by DisplayController as --ui-scale */
 body { zoom: var(--ui-scale, 1); }
 /* auto display off (feature 73): the backlight is dimmed by the shell; in a browser darken the page */
 html.display-off body { filter: brightness(0.05); }
 
-.sound-item { display: flex; }
-.sound-item > * + * { margin-left: 6px; }
-.sound-item .item { flex: 1; min-width: 0; }
-/* the chosen part's sound, lit like the Piano tab's chips were (the Piano tab is in the Sound tab since 2026-11-09) */
-.sound-item .item.on { background: var(--accent); color: var(--accent-ink); }
-.star { min-width: 46px; padding: 0 8px; font-size: 18px; color: var(--muted); }
+/* the tab's name says it already; the heading stays for screen readers */
+.sound-pick > h3, .metronome > .card > h3, .info > .card:first-child > h3 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- Sound tab: the chosen sound large, its part and category, then a plain list ---- */
+.cs-row { display: flex; flex-wrap: wrap; align-items: flex-end; margin: 20px 0 12px; }
+.current-sound { flex: 1 1 260px; min-width: 0; margin: 0 16px 0 0; }
+.cs-row > .transport { flex: none; margin: 8px -4px 0; }
+.current-sound .cs-lbl { display: block; color: var(--dim); font-size: var(--fs-sub); }
+.current-sound .cs-name { display: block; font-size: 30px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.sound-item { display: flex; align-items: center; min-width: 0; border-top: 1px solid var(--line); }
+.sound-item .item { flex: 1; min-width: 0; min-height: 56px; padding: 8px 12px; background: transparent; border-radius: 0; }
+.sound-item .item:active { background: var(--s2); }
+/* the chosen part's sound: lit, with a mark so it does not rest on colour alone */
+.sound-item .item.on { color: var(--teal); font-weight: 700; }
+.sound-item .item.on::before { content: ""; display: inline-block; width: 6px; height: 12px; margin: 0 12px 1px 2px; border: solid currentColor; border-width: 0 2.5px 2.5px 0; -webkit-transform: rotate(45deg); transform: rotate(45deg); vertical-align: middle; }
+.star { flex: none; min-width: 48px; padding: 0 8px; font-size: 20px; color: var(--dim); background: transparent; }
 .star[aria-pressed="true"] { color: #f2c14e; }
-/* chord dictionary keyboard (feature 80) */
-.kb { --kw: calc(100% / var(--whites, 21)); --kb: calc(var(--kw) * .62); position: relative; display: flex; height: 96px; margin: 8px 0; -webkit-user-select: none; user-select: none; }
-.kb .white { flex: 1; border: 1px solid #474647; border-radius: 0 0 6px 6px; background: #e6e5e5; }
-.kb .black { position: absolute; top: 0; width: var(--kb); height: 60%; background: #000; border: 1px solid #474647; border-top: 0; border-radius: 0 0 4px 4px; z-index: 1; }
-.kb .key.on { background: var(--accent); }
+@media (min-width: 900px) {
+  .sound-pick .list { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); grid-column-gap: 32px; }
+  .sound-pick .segmented { display: inline-flex; }
+  .current-sound .cs-name { font-size: 44px; }
+}
+
+/* ---- Metronome tab: the number and Start are the screen ---- */
+.screen.metronome { max-width: 560px; margin-left: auto; margin-right: auto; -webkit-column-width: auto; column-width: auto; }
+.tempo-row { display: flex; align-items: center; justify-content: space-between; }
+.tempo-row > * + * { margin-left: 8px; }
+.tempo-row button { width: 56px; min-width: 56px; min-height: 56px; padding: 0; border-radius: 50%; font-size: 24px; }
+.tempo-row .tempo-10 { font-size: var(--fs-body); }
+.tempo { flex: 1; min-width: 0; font-size: 88px; line-height: 1.1; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; text-align: center; }
+/* a phone is too narrow for the number between four buttons: the number gets its own line above them */
+@media (max-width: 479px) {
+  .tempo-row { flex-wrap: wrap; justify-content: center; }
+  .tempo-row > .tempo { flex: 0 0 100%; order: -1; margin: 0 0 12px; font-size: 104px; }
+  .tempo-row > button { margin: 0 8px; }
+}
+.tempo-term { display: flex; align-items: center; justify-content: center; margin-top: 4px; color: var(--dim); }
+.tempo-term-name { min-width: 9em; text-align: center; font-size: var(--fs-lg); }
+.tempo-term-step { min-width: 44px; font-size: 20px; background: transparent; }
+.beats { display: flex; justify-content: center; align-items: center; min-height: 40px; margin: 12px 0 4px; }
+.beats > * + * { margin-left: 12px; }
+.dot { width: 16px; height: 16px; border-radius: 50%; background: #5a5a5a; }
+.dot.on { background: var(--teal); box-shadow: 0 0 0 5px var(--deep); }
+
+/* ---- Chords tab ---- */
+.screen.chords { max-width: 860px; -webkit-column-width: auto; column-width: auto; }
+@media (min-width: 900px) {
+  .chord-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 24px; }
+  .chord-picks > .row { display: block; border-top: 0; color: var(--dim); font-size: var(--fs-sub); }
+  .chord-picks > .row > select { display: block; width: 100%; max-width: none; margin: 6px 0 0; font-size: var(--fs-body); }
+}
+.kb { --kw: calc(100% / var(--whites, 21)); --kb: calc(var(--kw) * .62); position: relative; display: flex; height: 120px; margin: 16px 0; -webkit-user-select: none; user-select: none; }
+.kb .white { flex: 1; border: 1px solid #474747; border-radius: 0 0 6px 6px; background: #f0f0f0; }
+.kb .black { position: absolute; top: 0; width: var(--kb); height: 60%; background: #000; border: 1px solid #474747; border-top: 0; border-radius: 0 0 4px 4px; z-index: 1; }
+.kb .key.on { background: var(--teal); }
 .kb .key.held { background: #3a8fd6; }
-.chord-name { font-size: 40px; font-weight: 300; text-align: center; padding-top: 8px; }
-.chord-played { font-size: 28px; text-align: center; min-height: 1.4em; }
-/* user touch curve / per-note editors (§9.1, §9.2) */
+.chord-name { padding-top: 16px; font-size: var(--fs-hero); line-height: 1.1; font-weight: 700; letter-spacing: -.02em; }
+.chord-played { font-size: 32px; font-weight: 600; min-height: 1.4em; }
+
+/* ---- user touch curve / per-note editors (9.1, 9.2) ---- */
 .editor { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
-.editor h4 { margin: 4px 0 8px; font-size: 15px; }
+.editor h4 { margin: 4px 0 8px; }
 /* the svg has a square viewBox, so height:auto keeps it square without aspect-ratio (Chrome 88) */
 svg.curve { width: 100%; max-width: 320px; height: auto; display: block; margin: 0 auto; touch-action: pan-y; }
-.curve-bg { fill: var(--bg); stroke: var(--raised-hi); }
-.curve-diag { stroke: var(--raised-hi); stroke-dasharray: 3 3; }
-.curve-line { fill: none; stroke: var(--accent); stroke-width: 1.5; }
-.curve-pt { fill: var(--card); stroke: var(--accent); stroke-width: 1; }
-.curve-pt.on { fill: var(--accent); }
-.pn-overview { display: flex; align-items: flex-end; height: 48px; margin: 8px 0; background: var(--bg); border-radius: 6px; overflow: hidden; }
-.pn-bar { flex: 1; background: #474647; min-height: 1px; }
+.curve-bg { fill: var(--s1); stroke: var(--s3); }
+.curve-diag { stroke: #5a5a5a; stroke-dasharray: 3 3; }
+.curve-line { fill: none; stroke: var(--teal); stroke-width: 1.5; }
+.curve-pt { fill: var(--bg); stroke: var(--teal); stroke-width: 1; }
+.curve-pt.on { fill: var(--teal); }
+.pn-overview { display: flex; align-items: flex-end; height: 48px; margin: 8px 0; background: var(--s1); border-radius: 6px; overflow: hidden; }
+.pn-bar { flex: 1; background: #5a5a5a; min-height: 1px; }
 .pn-bar + .pn-bar { margin-left: 1px; }
-.pn-bar.on { background: var(--accent); }
+.pn-bar.on { background: var(--teal); }
 .cm-result { font-variant-numeric: tabular-nums; }
 .cm-result[data-code="1"], .cm-result[data-code="2"], .cm-result[data-code="3"] { color: var(--danger); }
-/* USB firmware update mode on the panel (src/ui/updatemode.ts): covers the app until the
-   Kawai update page takes over */
-.update-mode { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 97; overflow: auto; padding: 24px 16px; background: #111; color: #e6e5e5; }
+
+/* ---- USB firmware update mode on the panel (ui/updatemode.ts): covers the app until the Kawai update page takes over ---- */
+.update-mode { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 97; overflow: auto; padding: 24px 16px; background: var(--bg); }
 .update-mode[hidden] { display: none; }
 .update-mode h2 { margin: 0 0 12px; font-size: 22px; }
-.upd-warn { margin: 0 0 16px; padding: 12px; border-radius: 10px; background: #5c1c1c; color: #fff; font-size: 20px; font-weight: 600; }
-.upd-warn.ok { background: #10515a; }
+.upd-warn { margin: 0 0 16px; padding: 12px; border-radius: var(--r); background: #5c1c1c; color: #fff; font-size: 20px; font-weight: 600; }
+.upd-warn.ok { background: var(--deep); }
 .upd-warn.bad { background: #6b3a0c; }
-.songs-warn { margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: #6b3a0c; color: #fff; font-weight: 600; }
-.upd-bar { height: 16px; border-radius: 8px; background: #2d2c2c; overflow: hidden; }
+.songs-warn { margin: 8px 0; padding: 12px 14px; border-radius: var(--r); background: #6b3a0c; color: #fff; font-weight: 600; }
+.upd-bar { height: 16px; border-radius: 8px; background: var(--s2); overflow: hidden; }
 .upd-bar[hidden] { display: none; }
-.upd-fill { height: 100%; width: 0; background: #10818e; }
-.upd-pct { margin: 6px 0 12px; font-size: 18px; }
+.upd-fill { height: 100%; width: 0; background: var(--teal); }
+.upd-pct { margin: 6px 0 12px; font-size: var(--fs-lg); }
 .upd-files { margin: 0 0 12px; padding-left: 20px; word-break: break-all; }
-.upd-btns button { min-height: 44px; margin: 4px 8px 4px 0; }
+.upd-btns button { margin: 4px 8px 4px 0; }
 
-/* device picker rows (owner 2026-11-15): a device list, not settings buttons —
-   icon · name / how it connects · 「연결」 pill; the Bluetooth scan line is a small section label above its devices */
-.pick-sec { font-size: 12px; color: var(--muted); letter-spacing: .02em; padding: 6px 2px 0; }
-.pick-sec.pick-none { font-size: 14px; display: grid; gap: 8px; padding: 10px 2px; }
+/* ---- device picker rows (owner 2026-11-15): icon · name / how it connects · Connect ---- */
+.pick-sec { font-size: var(--fs-cap); color: var(--dim); padding: 6px 2px 0; }
+.pick-sec.pick-none { font-size: var(--fs-sub); display: grid; gap: 8px; padding: 10px 2px; }
 .pick-sec.pick-none p { margin: 0; }
-button.item.dev { display: flex; align-items: center; padding: 10px 12px; min-height: 60px; }
+button.item.dev { display: flex; align-items: center; padding: 10px 12px; min-height: 64px; }
 button.item.dev > * + * { margin-left: 12px; }
-.dev-ico { flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--raised); color: #5fc3cf; }
+.dev-ico { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--s3); color: var(--teal); }
 .dev-ico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .dev-txt { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.dev-name { font-weight: 600; font-size: 16px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dev-sub { font-size: 12px; color: var(--muted); }
-.dev-go { flex: none; padding: 6px 14px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 14px; font-weight: 600; }
-button.item.dev.on .dev-go { background: none; color: #5fc3cf; padding: 6px 4px; }
+.dev-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-sub { font-size: var(--fs-cap); color: var(--dim); }
+.dev-go { flex: none; padding: 6px 14px; border-radius: var(--r-full); background: var(--teal); color: var(--on-teal); font-size: var(--fs-sub); font-weight: 600; }
+button.item.dev.on .dev-go { background: none; color: var(--teal); padding: 6px 4px; }
 
-/* panel probe rows (Settings › 앱 · 화면): long URIs / paths must not widen the card — field 2026-11-15 the page
-   scrolled sideways on the 480 px panel */
-#usb-open select, #usb-open input, #android-peek select, #android-peek input { display: block; width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; }
+/* panel probe rows (Settings): long URIs / paths must not widen the page - field 2026-11-15 it scrolled sideways on the
+   480 px panel */
+#usb-open select, #usb-open input, #android-peek select, #android-peek input { display: block; width: 100%; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #usb-open output, #android-peek pre { display: block; max-width: 100%; overflow-wrap: anywhere; word-break: break-all; }
 
-/* ---- detail pass (2026-11-19): same palette and layout, quieter controls ----
-   header controls share one height and an outline; the connect button is an outline with a green dot once
-   connected (it is a status, not the main action); part buttons are one segmented control; chips are outlines
-   (one scrolling line below 900 px); the sound list is rows with hairlines. Chrome 71 rules apply (no gap in flex). */
-header { padding: 6px 12px 6px 16px; }
-header .brand { font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
-header .btchip, header .powerbtn, header button { min-height: 40px; border-radius: 10px; font-size: 14px; padding: 0 12px; background: transparent; border: 1px solid #353434; }
-header .btchip .ico, header .btchip .ico svg, header .powerbtn .ico, header .powerbtn .ico svg { width: 18px; height: 18px; }
-header button:active { background: var(--raised); }
-header[data-phase="ready"] #connect { color: var(--text); background: transparent; border-color: #353434; }
-header[data-phase="ready"] #connect::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: #2fbf71; vertical-align: 1px; }
-header[data-phase="ready"] .status::before { display: none; }
-header:not([data-phase="ready"]) #connect { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
-@media (max-width: 439px) {
-  /* two lines on the left: name over status */
-  header { display: grid; grid-template-columns: 1fr auto auto auto; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; padding: 6px 10px 6px 14px; }
-  header > * + * { margin-left: 0; }
-  header .brand { grid-column: 1; grid-row: 1; align-self: end; line-height: 1.2; }
-  header .hinfo { grid-column: 1; grid-row: 2; align-self: start; }
-  header .status { font-size: 12px; }
-  header .btchip, header .powerbtn, header #connect { grid-row: 1 / span 2; margin-left: 6px; }
-  header .btchip, header .powerbtn { width: 44px; min-width: 44px; padding: 0; }
-  header #connect { padding: 0 10px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; }
 }
-body.panel header .btchip, body.panel header .powerbtn, body.panel header button { min-height: 44px; }
-/* touch widths (phones, small tablets): 44 px tap targets as on the panel - the 40 px above is for a mouse
-   (panelsim audit MIN_TAP; the phone header and part buttons were 40 px after the detail pass) */
-@media (max-width: 899px) {
-  header .btchip, header .powerbtn, header button { min-height: 44px; }
-}
-
-main { padding-left: 14px; padding-right: 14px; }
-.card { padding: 14px 16px 12px; border-radius: 14px; }
-.card h3 { font-size: 12px; letter-spacing: .08em; margin: 0 0 10px; }
-.row { min-height: 46px; }
-.row output { color: var(--muted); font-size: .92em; }
-
-.segmented { margin: 0; padding: 3px; background: var(--raised); border-radius: 11px; }
-.segmented > * { margin: 0; }
-.segmented button { flex: 1 1 auto; min-height: 36px; padding: 4px 12px; font-size: .9em; background: transparent; border: 0; border-radius: 8px; color: var(--muted); white-space: nowrap; }
-.segmented button:active { background: var(--raised-hi); }
-.segmented button.on { font-weight: 600; }
-@media (max-width: 899px) { .segmented button { min-height: 44px; } } /* touch: 44 px like the panel */
-@media (max-width: 599px) {
-  /* exactly five (the sound parts): 3 + 2 in one block instead of 4 + a stray one */
-  .segmented button:first-child:nth-last-child(5), .segmented button:first-child:nth-last-child(5) ~ button { flex: 1 1 30%; }
-  .segmented button:first-child:nth-last-child(5) ~ button:nth-child(n+4) { flex: 1 1 45%; }
-}
-body.panel .segmented button { min-height: 44px; }
-.current-sound { margin: 10px 2px 6px; font-size: .85em; }
-.card > .transport .star { flex: none; }
-
-.chip { background: transparent; border: 1px solid #383737; color: #c2c1c1; }
-.chips .chip.on { border-color: transparent; }
-@media (max-width: 899px) {
-  /* a grid item is as wide as its widest unbreakable child unless told otherwise: keep cards at the column width */
-  .screen { grid-template-columns: minmax(0, 1fr); }
-  .chips { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin-left: 0; margin-right: 0; }
-  .chips::-webkit-scrollbar { display: none; }
-  .chips > * { flex: none; }
-  .chips > :first-child { margin-left: 0; }
-}
-
-.list { grid-gap: 0; }
-.sound-item { border-top: 1px solid var(--line); padding: 2px 0; }
-.sound-item:first-child { border-top: 0; }
-.sound-item .item { background: transparent; border-color: transparent; }
-.sound-item .item:active { background: var(--raised); }
-.sound-item .item.on { font-weight: 600; }
-.star { background: transparent; border-color: transparent; }
-
-input[type=range]::-webkit-slider-runnable-track { height: 3px; }
-input[type=range]::-webkit-slider-thumb { margin-top: -9.5px; border: 0; background: #fff; box-shadow: 0 0 0 3px var(--accent); width: 18px; height: 18px; margin: -7.5px 3px 0; }
-@media (min-width: 900px) { nav button { border-radius: 10px; } }
-/* transport rows: even spacing, one weight */
-.transport button { background: transparent; border-color: #353434; }
-.transport button:active { background: var(--raised); }
+/* Windows high contrast: the chosen state is a fill, which that mode drops */
+@media (forced-colors: active) { .on, input[type=checkbox]:checked { outline: 2px solid Highlight; } }
 
 /* ---- recorder tab and music tab: a media player (owner 2026-11-23: 「보통 곡 재생은 이런 바를 쓴다」) ----
    the player bar (ui/screens/songctl.ts playerBar): a dark translucent card with a thin progress line and one row of
@@ -645,7 +646,7 @@ body.panel .pl-pill { font-size: 14px; }
 .row-acts > button { flex: 0 1 auto; margin: 3px; padding: 4px 12px; font-size: .9em; white-space: nowrap; background: transparent; border-color: #353434; }
 .row-acts > button:active { background: var(--raised); }
 .row-acts > .danger { border-color: #5a2626; }
-p.muted.row-note { margin: 0 12px 10px; font-size: .8em; }
+p.muted.row-note { margin: -4px 0 12px; max-width: 60ch; font-size: var(--fs-cap); }
 .song-row > .confirm-ask, .file-row > .confirm-ask { margin: 0 8px 8px 12px; }
 /* Recorder tab, wide windows: the two lists side by side instead of one at a time behind [Piano songs | USB memory]
    (ui/recorder.ts still sets [hidden] on the one not chosen - it is what a narrow window shows) */
@@ -677,22 +678,11 @@ p.muted.row-note { margin: 0 12px 10px; font-size: .8em; }
 @media (min-width: 900px) and (min-height: 700px) and (pointer: coarse) {
   body { zoom: 1.2; zoom: calc(var(--ui-scale, 1) * 1.2); /* c71: never matches the panel; plain 1.2 first */ }
   main { max-width: none; }
-  /* landscape: three columns, portrait: two (of the zoomed width left of the tab list) */
-  .screen { -webkit-column-width: 360px; column-width: 360px; }
-  /* touch sizes as on the phone layout (44 px before the zoom) */
-  .row { min-height: 50px; }
-  button, select { min-height: 44px; }
-  button { min-width: 44px; }
-  header .btchip, header .powerbtn, header button { min-height: 44px; }
-  .segmented button { min-height: 44px; }
-  .chip { min-height: 44px; }
-  input[type=range] { height: 44px; }
-  input[type=range]::-webkit-slider-thumb { width: 22px; height: 22px; margin-top: -9.5px; }
-  input[type=file], input[type=file]::-webkit-file-upload-button { min-height: 44px; }
-  .item { min-height: 48px; }
-  .tempo-row button { min-width: 56px; min-height: 52px; font-size: 20px; }
-  dialog.sheet .item { min-height: 52px; }
+  /* landscape: three columns, portrait: two (of the zoomed width right of the rail) */
+  .screen { -webkit-column-width: 360px; column-width: 360px; -webkit-column-gap: 48px; column-gap: 48px; /* c71: multi-column column-gap */ }
 }
+/* wide: no bar at the top to stay clear of (ui/recorder.ts measures <header>, which sits in the rail there) */
+@media (min-width: 900px) { .recorder > .player { top: 8px; } }
 /* landscape tablets: the Music tab's long song list two songs per line (1 2 / 3 4 - one scroll, no jump back up to a
    second column) instead of one line per song across the whole width */
 @media (min-width: 900px) and (min-height: 700px) and (pointer: coarse) and (orientation: landscape) {

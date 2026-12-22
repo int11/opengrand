@@ -42,7 +42,10 @@ export function soundScreen(store: ParamStore, ctx?: AppContext): HTMLElement {
   // Piano first (SOUNDS keeps the panel's category order, Piano leads)
   const cats = [...new Set(SOUNDS.map((s) => s.category))].sort((a, b) => Number(b === "Piano") - Number(a === "Piano"));
   const listEl = h("div", { class: "list" });
-  const now = h("p", { class: "muted current-sound" });
+  // the chosen sound large, its label small above it (one translated sentence, split at the name)
+  const nowLbl = h("span", { class: "cs-lbl" });
+  const nowName = h("span", { class: "cs-name" });
+  const now = h("p", { class: "current-sound" }, nowLbl, nowName);
   const saved = h("p", { class: "muted", id: "sound-saved" });
 
   const soundItem = (s: SoundRef) => {
@@ -229,7 +232,8 @@ export function soundScreen(store: ParamStore, ctx?: AppContext): HTMLElement {
     markSelected();
     const d = store.get(soundParam(), target);
     const cur = currentSound(store, target);
-    now.textContent = !d ? t("Reading the current sound…") : t("Selected: {name}", { name: cur?.name ?? `${d[0]}/${d[1]}/${d[2]}` });
+    nowLbl.textContent = !d ? t("Reading the current sound…") : t("Selected: {name}", { name: "" });
+    nowName.textContent = !d ? "–" : cur?.name ?? `${d[0]}/${d[1]}/${d[2]}`;
     const fav = !!cur && lib.isFavorite(cur);
     star.textContent = fav ? "★" : "☆";
     star.setAttribute("aria-pressed", String(fav));
@@ -262,10 +266,12 @@ export function soundScreen(store: ParamStore, ctx?: AppContext): HTMLElement {
   showCat("Piano");
   refresh();
 
+  const pick = section(t("Sound select"), partBar, h("div", { class: "cs-row" }, now, h("div", { class: "transport" }, star, save)), saved, catBar, listEl);
+  pick.classList.add("lead", "sound-pick");
   return h(
     "div",
     { class: "screen" },
-    section(t("Sound select"), partBar, now, h("div", { class: "transport" }, star, save), saved, catBar, listEl),
+    pick,
     renderingSection,
     vtSection,
     otherSection,

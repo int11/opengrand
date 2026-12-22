@@ -64,7 +64,7 @@ type ProfileId = keyof typeof PROFILES;
 
 // UA of the panel WebView (field 2026-11-01, chooser page)
 const PANEL_UA = "Mozilla/5.0 (Linux; Android 6.0.1; rk312x Build/MXC89K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/71.0.3578.99 Safari/537.36";
-const TAB_IDS = ["sound", "music", "metronome", "technician", "chords", "files", "bluetooth", "settings", "info"];
+const TAB_IDS = ["sound", "music", "metronome", "technician", "chords", "bluetooth", "settings", "info"];
 
 function args(argv: string[]): Record<string, string> {
   const o: Record<string, string> = {};
@@ -531,7 +531,7 @@ async function shootRecorder(page: Page, out: string, shots: string[], audits: R
   const expect = async (what: string, sel: string) => {
     if (!(await page.locator(sel).count())) log.push(`RECORDER FAIL: ${what} (${sel})`);
   };
-  await openTab(page, "files", log);
+  await openTab(page, "music", log);
   await sleep(900);
   await press('#songs-list [data-song="4"] .song-pick'); // an empty song is only chosen
   await shot("20-recorder-song");

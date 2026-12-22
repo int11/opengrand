@@ -747,6 +747,8 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "Later": "後で",
     "Last checked: {t}": "最終確認: {t}",
     "Downloads new versions of this app from GitHub; you confirm the install.": "GitHub からこのアプリの新しいバージョンをダウンロードします。インストールはご自身で確認します。",
+    // shell (rd-shell)
+    "Tempo −1": "テンポ −1", "Tempo +1": "テンポ +1",
   },
   ko: {
     "Sheet music": "악보",
@@ -1529,5 +1531,7 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "Later": "나중에",
     "Last checked: {t}": "마지막 확인: {t}",
     "Downloads new versions of this app from GitHub; you confirm the install.": "GitHub에서 이 앱의 새 버전을 받아 둡니다. 설치는 직접 확인합니다.",
+    // shell (rd-shell)
+    "Tempo −1": "템포 −1", "Tempo +1": "템포 +1",
   },
 };

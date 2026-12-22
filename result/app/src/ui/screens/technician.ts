@@ -184,6 +184,7 @@ export function vtScreen(store: ParamStore, ctx?: AppContext): HTMLElement {
   }));
 
   const presetSection = section(t("Preset"), h("label", { class: "row" }, h("span", {}, t("Virtual Technician preset")), presets));
+  advanced.classList.add("long");
   const title = advanced.querySelector("h3")!;
   const syncSound = () => {
     const vis = vt.refresh();
