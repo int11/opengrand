@@ -21,6 +21,7 @@ const TYPES: Record<string, string> = {
   ".map": "application/json",
   ".webmanifest": "application/manifest+json",
   ".png": "image/png",
+  ".svg": "image/svg+xml", // the first bars in the Music tab (score-library/incipits)
 };
 
 const server = createServer((req, res) => {

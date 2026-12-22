@@ -65,7 +65,8 @@
 .mu-filters > * { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: 44px; margin: 0 8px 8px 0; }
 .mu-list { display: block; }
 .mu-row { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); }
-.mu-open { display: grid; flex: 1 1 0; grid-template-columns: minmax(150px, 34%) minmax(0, 1fr); grid-gap: 18px; gap: 18px; align-items: center; min-width: 0; min-height: 84px; padding: 10px 0; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+/* a basis that is not 0: next to the 100 % of .row-acts a 0 would stay in the same line, squeezed */
+.mu-open { display: grid; flex: 1 1 200px; grid-template-columns: minmax(150px, 34%) minmax(0, 1fr); grid-gap: 18px; gap: 18px; align-items: center; min-width: 0; min-height: 84px; padding: 10px 0; border: 0; border-radius: 6px; background: transparent; text-align: left; }
 .mu-open:active { background: var(--s1); }
 .mu-inc { display: block; position: relative; height: 64px; overflow: hidden; border-radius: 4px; background: var(--paper); }
 .mu-inc img { display: block; position: absolute; top: -10px; left: -4px; width: auto; max-width: none; height: 84px; }
