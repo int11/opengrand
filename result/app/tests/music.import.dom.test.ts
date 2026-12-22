@@ -325,11 +325,9 @@ test("a conversion goes on when the sheet is closed: a line in the list, then th
   c.say({ state: "run", title: "etude.roll", text: "Page 2", frac: 0.5 });
   assert.match(m.q(".mu-job").textContent!, /Page 2/);
   assert.equal(m.q('[data-act="job-stop"]'), button, "written into the same line");
-  // its own screen comes back; another file has to wait
+  // its own screen comes back
   m.press('[data-act="job-show"]');
   assert.ok(m.q("#import-sheet #conv"));
-  await m.drop(m.q("#import-sheet"), file("next.roll", "x"));
-  assert.equal(m.q("#import-status").textContent, "One at a time. Not taken: next.roll");
   m.press('[data-act="import-close"]');
   c.say({ state: "done", title: "Etude", result: { open: etude(), from: "Roll" } });
   await tick(40);
@@ -354,6 +352,7 @@ test("a conversion that fails out of sight says why in the list; Cancel in the l
   await m.drop(m.el, file("etude.roll", "x"));
   m.press('[data-act="import-close"]');
   c.say({ state: "failed", title: "etude.roll", text: "No notes." });
+  await tick();
   assert.match(m.q(".mu-job .bad").textContent!, /No notes\./);
   assert.ok(m.q(".mu-job progress").hidden);
   assert.equal(m.q('[data-act="job-stop"]').textContent, "Close");
@@ -381,12 +380,49 @@ test("the finished score is kept before Open is pressed, once", async () => {
   assert.deepEqual(m.names(), ["Etude"]);
 });
 
+test("several recordings at once: one after the other, and what was said about the others stays", async () => {
+  const c = worker();
+  const m = await music();
+  const said = () => m.q("#import-status").textContent!.split("\n");
+  const done = async (name: string) => {
+    c.say({ state: "done", title: name, result: { open: { ...etude(), name: `${name}.musicxml`, data: new TextEncoder().encode(xmlOf(name)) }, from: "Roll" } });
+    await tick(40);
+  };
+  await m.drop(m.el, file("a.roll", "x"), file("b.roll", "x"), file("c.roll", "x"), file("d.txt", "x"));
+  assert.deepEqual(said(), ["This kind of file cannot be imported: d.txt", "One after the other. Waiting: b.roll, c.roll"]);
+  assert.match(m.q(".mu-job").textContent!, /a\.roll.*Waiting: b\.roll, c\.roll/);
+  await done("A");
+  assert.deepEqual(said(), ["This kind of file cannot be imported: d.txt", "One after the other. Waiting: b.roll, c.roll", "「A」 is now in Sheet music."],
+    "the result does not wipe out what was not taken");
+  assert.match(m.q(".mu-job").textContent!, /b\.roll/, "the next one began by itself");
+  // the second fails while the sheet is closed; the third still gets its turn, and the reason is not lost
+  m.press('[data-act="import-close"]');
+  c.say({ state: "failed", title: "b.roll", text: "No notes." });
+  await tick(20);
+  assert.match(m.q(".mu-job").textContent!, /c\.roll/);
+  await done("C");
+  assert.deepEqual(m.names(), ["C", "A"]);
+  assert.match(m.q(".mu-job .bad").textContent!, /b\.roll: No notes\./);
+  m.press('[data-act="job-stop"]');
+  assert.equal(m.q(".mu-job"), null);
+});
+
+test("Cancel ends the files that wait as well, and says which", async () => {
+  const c = worker();
+  const m = await music();
+  await m.drop(m.el, file("a.roll", "x"), file("b.roll", "x"));
+  c.say({ state: "idle" });
+  await tick(20);
+  assert.match(m.q("#import-status").textContent!, /Not converted: b\.roll/);
+  assert.equal(m.q(".mu-job"), null);
+});
+
 test("files of several kinds at once: each goes its way, what is not taken is named", async () => {
   const c = worker();
   const m = await music();
   await m.drop(m.el, file("a.musicxml", xmlOf("A")), file("b.roll", "x"), file("c.roll", "x"), file("d.txt", "x"));
   assert.deepEqual(m.q("#import-status").textContent!.split("\n"),
-    ["The score is now in Sheet music.", "This kind of file cannot be imported: d.txt", "One at a time. Not taken: c.roll"]);
+    ["The score is now in Sheet music.", "This kind of file cannot be imported: d.txt", "One after the other. Waiting: c.roll"]);
   assert.deepEqual(m.names(), ["A"]);
   assert.equal(m.opened.length, 0, "not opened over the conversion");
   assert.match(m.q(".mu-job").textContent!, /b\.roll/);

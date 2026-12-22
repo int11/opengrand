@@ -12,6 +12,8 @@ import { MAX_MINUTES, audioAvailable, audioModel, transcribeAudio, type AudioPro
 
 export interface AudioImportDeps {
   onOpen(source: ScoreSource): void;
+  /** several files were picked or dropped at once; without it only the first is taken */
+  onFiles?(files: File[]): void;
   /** what it is doing, for a line outside of this screen; with it the screen says that it may be closed */
   onWork?(w: Work<ScoreSource>): void;
 }
@@ -42,9 +44,11 @@ export function audioImport(deps: AudioImportDeps): AudioImport {
       return;
     }
     const take = (list: FileList | null | undefined) => {
-      if (list?.[0]) void run(list[0]);
+      if (!list?.[0]) return;
+      if (list.length > 1 && deps.onFiles) deps.onFiles(Array.from(list));
+      else void run(list[0]);
     };
-    const input = h("input", { type: "file", id: "audio-file", class: "audioimp-input", accept: ACCEPT, onchange: () => take(input.files) });
+    const input = h("input", { type: "file", id: "audio-file", class: "audioimp-input", accept: ACCEPT, multiple: !!deps.onFiles, onchange: () => take(input.files) });
     const drop = h("label", { class: "audioimp-drop", for: "audio-file" }, h("strong", {}, t("Choose an audio file")), h("span", {}, t("or drop it here")));
     const over = (on: boolean) => (e: Event) => {
       e.preventDefault();

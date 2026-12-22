@@ -74,7 +74,7 @@
 .mu-job > [data-act="job-stop"] { flex: none; min-height: 44px; }
 .mu-job progress { display: block; width: 100%; height: 4px; margin-top: 8px; accent-color: var(--teal); }
 .mu-job progress[hidden] { display: none; }
-.mu-job .mu-sub.bad { color: var(--warn); }
+.mu-job .mu-sub.bad { color: var(--warn); white-space: pre-line; }
 .screen.music[data-drop], dialog.mu-import.over { outline: 3px solid var(--teal); outline-offset: 4px; }
 dialog.mu-import.over { outline-offset: -3px; }
 dialog.mu-import { max-width: 560px; max-height: 88vh; overflow-y: auto; }
