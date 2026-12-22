@@ -10,6 +10,7 @@ import { FAVORITES_KEY, loadIds, saveIds, toggleId } from "../../score/library.t
 import { loadEngine, type Rendered, type ScoreEngine } from "../../score/load.ts";
 import { PageTurner } from "../../score/pageturn.ts";
 import { RATE_MAX, RATE_MIN, ScorePlayer, type CountIn, type PlayerState } from "../../score/player.ts";
+import { type Ending, barEndings, lastOf, repeatOf, repeatSpans } from "../../score/repeat.ts";
 import {
   type Marks, type Meter, COUNTIN_KEY, barMeters, beatQ, clickEvents, clickTimes, lastAt, meterOf, mergeEvents, qToMs, smfStaves, smfToEvents, timemapMarks,
 } from "../../score/timeline.ts";
@@ -69,6 +70,8 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   let hash = "";
   let marks: Marks | null = null;
   let names: string[] = []; // the numbers printed over the drawn bars
+  let endings: (Ending | null)[] = []; // the 1st / 2nd ending each drawn bar is under
+  let looped: number[] = []; // the places in the playing order the repeat plays
   let meters: Meter[] = []; // the time signature in each drawn bar
   let midi: Uint8Array | null = null;
   let staves = 0;
@@ -118,7 +121,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       if (player.state === "playing" && !done) return setText(topBar, barLabel(marks.measures[i], names));
       player.seek(marks.measures[i]?.t ?? 0);
     },
-    loop: (a, b, done) => setLoop(a, b, done),
+    loop: (a, b, done, place) => setLoop(a, b, done, place),
   });
   const pill = (act: string, onclick: () => void, ...kids: (Node | string)[]) => h("button", { type: "button", class: "fv-pill", "data-act": act, onclick }, ...kids);
   const handText = h("span");
@@ -127,13 +130,16 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     setMute(muteFor(order[(order.indexOf(handOf(prefs.mute)) + 1) % 3]));
   }, fvIcon("hands"), handText);
   const picks = pickBar({
-    bars: () => marks?.measures ?? [],
+    bars: () => marks?.bars ?? 0,
     names: () => names,
-    at: () => cur,
-    first: (id) => pic.setLoop(id ? new Set([id]) : null),
+    at: () => marks?.measures[Math.max(0, cur)]?.bar ?? 0,
+    barOf: (id) => marks?.measures.find((m) => m.id === id)?.bar ?? -1,
+    last: (x, n) => lastOf(marks!.measures, endings, x, n, marks!.bars),
+    first: (bar) => pic.setLoop(bar === null ? null : new Set(marks!.measures.filter((m) => m.bar === bar).map((m) => m.id))),
     done: (a, b) => setLoop(a, b, true),
     toggled: (on) => {
       loopBtn.classList.toggle("on", on);
+      root.classList.toggle("picking", on);
       if (!on) return void loopBtn.focus({ preventScroll: true });
       player.pause();
       prac.toggle(false);
@@ -146,9 +152,9 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   top.append(checks.el);
   const loopBtn = pill("loop", () => {
     if (picks.on) return picks.stop();
-    if (prefs.a !== null && prefs.b !== null) return clearLoop();
+    if (prefs.from !== null) return clearLoop();
     picks.start();
-  }, fvIcon("repeat"), h("span", {}, t("Repeat")));
+  }, fvIcon("repeat"), h("span", {}, t("Repeat bars")));
   const tempoText = h("span");
   const tempoBtn = pill("tempo", () => prac.toggle(), tempoText);
   const pracBtn = pill("practice", () => prac.toggle(), fvIcon("tune"), h("span", {}, t("Practice")));
@@ -296,34 +302,28 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     prefs.barName = bar ? String(names[bar] ?? bar + 1) : undefined;
     keep();
   }
-  function applyLoop() {
+  // The repeat is kept as drawn bars; what it plays, colours and says all come from the one answer of repeatOf().
+  /** `near`: the place in the playing order it was set at (a passage played twice: the pass being looked at) */
+  function applyLoop(near = Math.max(0, cur)) {
     const ms = marks?.measures;
-    const on = !!ms && prefs.a !== null && prefs.b !== null;
-    if (!on) {
-      player.setLoop(null);
-      strip.setLoop(null);
-      pic.setLoop(null);
-      return;
-    }
-    const a = prefs.a!, b = prefs.b!;
-    player.setLoop({ a: ms[a].t, b: b + 1 < ms.length ? ms[b + 1].t : player.duration });
-    strip.setLoop({ a, b });
-    pic.setLoop(new Set(ms.slice(a, b + 1).map((m) => m.id)));
+    const l = ms && prefs.from !== null && prefs.to !== null ? repeatOf(ms, endings, prefs.from, prefs.to, near) : null;
+    looped = l?.places ?? [];
+    player.setLoop(l && repeatSpans(ms!, l.places, player.duration));
+    strip.setLoop(l, prefs.from ?? 0, prefs.to ?? 0);
+    pic.setLoop(l && new Set(l.places.map((p) => ms![p].id)));
+    return l;
   }
-  function setLoop(a: number, b: number, done: boolean) {
-    prefs.a = a;
-    prefs.b = b;
-    if (!done) {
-      strip.setLoop({ a, b });
-      return;
-    }
+  function setLoop(a: number, b: number, done: boolean, near?: number) {
+    prefs.from = Math.min(a, b);
+    prefs.to = Math.max(a, b);
+    if (!done) return strip.setLoop(repeatOf(marks!.measures, endings, a, b, near ?? Math.max(0, cur)), a, b);
     keep();
-    applyLoop();
-    if (cur < a || cur > b) player.seek(marks!.measures[a].t);
+    const l = applyLoop(near);
+    if (l && !l.places.includes(cur)) player.seek(marks!.measures[l.places[0]].t);
     drawControls();
   }
   function clearLoop() {
-    prefs.a = prefs.b = null;
+    prefs.from = prefs.to = null;
     keep();
     applyLoop();
     drawControls();
@@ -360,7 +360,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     hand.hidden = staves !== 2;
     setText(handText, handName(hx));
     hand.classList.toggle("on", hx !== "both");
-    const on = prefs.a !== null && prefs.b !== null;
+    const on = prefs.from !== null;
     loopBtn.setAttribute("aria-pressed", String(on));
     setText(tempoText, speedText({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate }));
     tempoBtn.setAttribute("aria-label", `${t("Tempo")} ${tempoText.textContent}`);
@@ -565,6 +565,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   function take(r: Rendered) {
     marks = timemapMarks(r.timemap, r.expansion);
     names = barNames(doc!.xml, marks.bars);
+    endings = barEndings(doc!.xml, marks.bars);
     meters = barMeters(doc!.xml, marks.bars);
     midi = r.midi;
     staves = smfStaves(r.midi);
@@ -599,7 +600,8 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     if (i === undefined) return showBars(!shown());
     // a bar played twice: the pass being looked at stays when it is the same bar's neighbour in time
     const near = marks!.measures.reduce((best, m, k) => (m.id === id && Math.abs(k - cur) < Math.abs(best - cur) && cur > 0 && marks!.measures[cur].pass === m.pass ? k : best), i);
-    player.seek(marks!.measures[near].t);
+    // with a repeat on: the bar where the repeat plays it
+    player.seek(marks!.measures[looped.find((p) => marks!.measures[p].id === id) ?? near].t);
   });
   // two fingers: the picture follows at once, the engraving when they lift
   let pinch: { d: number; z: number; k: number } | null = null;
@@ -774,8 +776,13 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       take(r);
       prefs.mute = prefs.mute.filter((x) => x < staves);
       if (prefs.mute.length >= staves) prefs.mute = [];
-      const n = marks!.measures.length;
-      if (prefs.a === null || prefs.b === null || prefs.a >= n || prefs.b >= n || prefs.a > prefs.b) prefs.a = prefs.b = null;
+      if (prefs.from === null && prefs.a != null && prefs.b != null) {
+        const old = marks!.measures.slice(prefs.a, prefs.b + 1).map((m) => m.bar);
+        if (old.length) { prefs.from = Math.min(...old); prefs.to = Math.max(...old); }
+      }
+      delete prefs.a;
+      delete prefs.b;
+      if (prefs.from === null || prefs.to === null || prefs.to >= marks!.bars || prefs.from > prefs.to) prefs.from = prefs.to = null;
       player.load(events(), marks!.end);
       player.setRate(prefs.rate);
       strip.setBars(marks!.measures, names);

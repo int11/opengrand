@@ -2,6 +2,7 @@
 // colour). A finger or the mouse on it moves the place; with a repeat on, its two ends are dragged. The same three
 // values are native range inputs laid invisibly over the cells, so arrow keys and screen readers work them.
 import { t } from "../../i18n.ts";
+import type { BarRepeat } from "../../score/repeat.ts";
 import type { Marks } from "../../score/timeline.ts";
 import { h } from "../dom.ts";
 import { setText } from "./parts.ts";
@@ -12,8 +13,8 @@ const GRAB = 22;
 export interface StripOptions {
   /** go to bar i of the playing order; `done` false while the finger still moves */
   seek(i: number, done: boolean): void;
-  /** the repeat's ends moved */
-  loop(a: number, b: number, done: boolean): void;
+  /** the repeat's ends moved: its first and last drawn bar; `place` = the cell under the finger (playing order) */
+  loop(from: number, to: number, done: boolean, place?: number): void;
 }
 
 export interface Strip {
@@ -21,7 +22,8 @@ export interface Strip {
   /** `names`: the number printed over each drawn bar (barNames) */
   setBars(m: Marks["measures"], names?: readonly string[]): void;
   setPos(i: number): void;
-  setLoop(l: { a: number; b: number } | null): void;
+  /** the repeat (score/repeat.ts) of the drawn bars x .. y */
+  setLoop(l: BarRepeat | null, x?: number, y?: number): void;
   setTimes(now: string, total: string): void;
 }
 
@@ -46,7 +48,8 @@ export function barStrip(o: StripOptions): Strip {
   let names: readonly string[] = [];
   let cells: HTMLElement[] = [];
   let pos = -1;
-  let loop: { a: number; b: number } | null = null;
+  let loop: BarRepeat | null = null;
+  let ends = { a: 0, b: 0 }; // the drawn bars asked for
   let repeats = false;
 
   const range = (cls: string, label: string, input: (v: number) => void) => {
@@ -67,13 +70,15 @@ export function barStrip(o: StripOptions): Strip {
   const el = h("div", { class: "fv-time" }, track, h("div", { class: "fv-tl" }, t0, note, t1));
 
   const clamp = (v: number) => Math.max(0, Math.min(bars.length - 1, v));
-  function moveEnd(which: "a" | "b", v: number, done: boolean) {
+  /** `v`: a drawn bar */
+  function moveEnd(which: "a" | "b", v: number, done: boolean, place?: number) {
     if (!loop) return;
-    let { a, b } = loop;
-    if (which === "a") a = Math.min(clamp(v), b);
-    else b = Math.max(clamp(v), a);
-    if (a !== loop.a || b !== loop.b || done) o.loop(a, b, done);
+    let { a, b } = ends;
+    if (which === "a") a = Math.min(v, b);
+    else b = Math.max(v, a);
+    if (a !== ends.a || b !== ends.b || done) o.loop(a, b, done, place);
   }
+  const first = () => loop!.places[0], final = () => loop!.places[loop!.places.length - 1];
 
   // ---- pointer ----
   let drag: "seek" | "a" | "b" | null = null;
@@ -87,7 +92,7 @@ export function barStrip(o: StripOptions): Strip {
   const target = (x: number): "seek" | "a" | "b" => {
     if (!loop) return "seek";
     const r = track.getBoundingClientRect();
-    const xa = r.left + (loop.a / bars.length) * r.width, xb = r.left + ((loop.b + 1) / bars.length) * r.width;
+    const xa = r.left + (first() / bars.length) * r.width, xb = r.left + ((final() + 1) / bars.length) * r.width;
     const da = Math.abs(x - xa), db = Math.abs(x - xb);
     if (Math.min(da, db) > GRAB) return "seek";
     return da < db || (da === db && x < xa) ? "a" : "b";
@@ -97,7 +102,7 @@ export function barStrip(o: StripOptions): Strip {
     if (i === last && !done) return;
     last = i;
     if (drag === "seek") o.seek(i, done);
-    else if (drag) moveEnd(drag, i, done);
+    else if (drag) moveEnd(drag, bars[i].bar, done, i);
   };
   track.addEventListener("pointerdown", (e: PointerEvent) => {
     if (!bars.length || (e.button ?? 0) > 0) return;
@@ -113,7 +118,7 @@ export function barStrip(o: StripOptions): Strip {
     if (e.type === "pointerup") apply(e.clientX, true);
     else if (last >= 0) { // cancelled: it stays where it last was
       if (drag === "seek") o.seek(last, true);
-      else moveEnd(drag, last, true);
+      else moveEnd(drag, bars[last].bar, true, last);
     }
     drag = null;
     track.classList.remove("drag");
@@ -122,7 +127,8 @@ export function barStrip(o: StripOptions): Strip {
   track.addEventListener("pointercancel", end);
 
   function drawNote() {
-    setText(note, loop ? t("Repeating {a} to {b}. Drag the ends to change.", { a: barLabel(bars[loop.a], names), b: barLabel(bars[loop.b], names) })
+    const of = (bar: number) => barLabel({ bar, pass: 1 }, names);
+    setText(note, loop ? t(loop.skipped.length ? "Repeating {a} to {b} without the earlier ending. Drag the ends to change." : "Repeating {a} to {b}. Drag the ends to change.", { a: of(loop.from), b: of(loop.to) })
       : repeats ? t("Darker cells are the second time through.") : "");
   }
 
@@ -139,7 +145,8 @@ export function barStrip(o: StripOptions): Strip {
       pos = -1;
       loop = null;
       track.classList.remove("looping");
-      for (const i of [seekIn, aIn, bIn]) i.max = String(Math.max(0, m.length - 1));
+      seekIn.max = String(Math.max(0, m.length - 1));
+      aIn.max = bIn.max = String(m.reduce((n, x) => Math.max(n, x.bar), 0));
       aIn.disabled = bIn.disabled = true;
       seekIn.disabled = !m.length;
       drawNote();
@@ -154,18 +161,19 @@ export function barStrip(o: StripOptions): Strip {
       seekIn.value = String(Math.max(0, i));
       seekIn.setAttribute("aria-valuetext", barLabel(bars[i], names));
     },
-    setLoop(l) {
+    setLoop(l, x = l?.from ?? 0, y = l?.to ?? 0) {
+      ends = { a: Math.min(x, y), b: Math.max(x, y) };
       loop = l && bars.length ? l : null;
       track.classList.toggle("looping", !!loop);
       aIn.disabled = bIn.disabled = !loop;
-      cells.forEach((c, i) => c.classList.toggle("out", !!loop && (i < loop.a || i > loop.b)));
+      cells.forEach((c, i) => c.classList.toggle("out", !!loop && !loop.places.includes(i)));
       if (loop) {
-        ha.style.left = `${(loop.a / bars.length) * 100}%`;
-        hb.style.left = `${((loop.b + 1) / bars.length) * 100}%`;
-        aIn.value = String(loop.a);
-        bIn.value = String(loop.b);
-        aIn.setAttribute("aria-valuetext", barLabel(bars[loop.a], names));
-        bIn.setAttribute("aria-valuetext", barLabel(bars[loop.b], names));
+        ha.style.left = `${(first() / bars.length) * 100}%`;
+        hb.style.left = `${((final() + 1) / bars.length) * 100}%`;
+        aIn.value = String(ends.a);
+        bIn.value = String(ends.b);
+        aIn.setAttribute("aria-valuetext", barLabel({ bar: loop.from, pass: 1 }, names));
+        bIn.setAttribute("aria-valuetext", barLabel({ bar: loop.to, pass: 1 }, names));
       }
       drawNote();
     },

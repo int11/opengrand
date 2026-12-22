@@ -12,6 +12,8 @@ export const UX_ROWS: readonly (readonly [string, string, string])[] = [
   ["From {bar}. Now tap the last bar.", "{bar}から。次に最後の小節をタップしてください。", "{bar}부터. 이제 마지막 마디를 누르세요."],
   ["{n} bars from here", "ここから{n}小節", "여기부터 {n}마디"],
   ["Repeating {a} to {b}. Drag the ends to change.", "{a}〜{b}をくり返します。端をドラッグして変えられます。", "{a}부터 {b}까지 반복합니다. 양 끝을 끌어 바꿀 수 있습니다."],
+  ["Repeating {a} to {b} without the earlier ending. Drag the ends to change.", "{a}〜{b}を前の番号のカッコを抜いてくり返します。端をドラッグして変えられます。", "{a}부터 {b}까지, 앞 번호 괄호는 빼고 반복합니다. 양 끝을 끌어 바꿀 수 있습니다."],
+  ["Repeat bars", "区間リピート", "구간 반복"],
   // scoreview/checkbar.ts
   ["Bars to check", "確認する小節", "확인할 마디"],
   ["{n} bars to check against the paper", "紙の楽譜と見くらべる小節: {n}", "종이 악보와 견줘 볼 마디 {n}개"],

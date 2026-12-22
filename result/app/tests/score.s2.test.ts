@@ -126,6 +126,23 @@ test("A-B loop: at B the held keys are released, play jumps to A (its pedals dow
   assert.equal(p.loop, null, "an empty range is no loop");
 });
 
+test("a repeat in several stretches: each one's end goes on at the next, the last one's at the first; nothing between is sent", () => {
+  const { p, sent, run } = rig();
+  p.load([0, 1, 2, 3, 4].flatMap((i) => [ev(i * 100, 0x90, 60 + i, 80), ev(i * 100 + 90, 0x80, 60 + i, 0)]), 500);
+  p.setLoop([{ a: 100, b: 200 }, { a: 300, b: 400 }]);
+  p.play();
+  run(450);
+  assert.deepEqual(sent.filter((x) => x.m.startsWith("90")).map((x) => parseInt(x.m.slice(3, 5), 16)), [61, 63, 61, 63, 61]);
+  p.pause();
+  p.seek(320);
+  p.play();
+  assert.ok(p.position >= 320, "inside the second stretch it starts there");
+  p.pause();
+  p.seek(250);
+  p.play();
+  assert.ok(p.position < 110, "between them: from the start");
+});
+
 test("staves: Verovio's one track per staff; a muted staff's notes are left out, the other staff's stay", () => {
   const smf = staffSmf([[72, 74], [48]]);
   assert.equal(T.smfStaves(smf), 2);
@@ -301,10 +318,10 @@ test("per-score settings: kept under the score's hash, repaired when out of rang
   assert.match(h, /^[0-9a-f]{8}$/);
   assert.notEqual(h, S.scoreHash("<score-partwise>b</score-partwise>"));
   assert.deepEqual(S.loadPrefs(h), S.DEFAULT_PREFS);
-  S.savePrefs(h, { rate: 0.75, transpose: -3, mute: [1], a: 2, b: 5 });
-  assert.deepEqual(S.loadPrefs(h), { rate: 0.75, transpose: -3, mute: [1], a: 2, b: 5 });
-  localStorage.setItem("ca79ng.scorePrefs", JSON.stringify({ [h]: { rate: 7, transpose: 40, mute: ["x", 1], a: -1, b: 1.5 } }));
-  assert.deepEqual(S.loadPrefs(h), { rate: 2, transpose: 12, mute: [1], a: null, b: null });
+  S.savePrefs(h, { rate: 0.75, transpose: -3, mute: [1], from: 2, to: 5 });
+  assert.deepEqual(S.loadPrefs(h), { rate: 0.75, transpose: -3, mute: [1], from: 2, to: 5 });
+  localStorage.setItem("ca79ng.scorePrefs", JSON.stringify({ [h]: { rate: 7, transpose: 40, mute: ["x", 1], from: -1, to: 1.5 } }));
+  assert.deepEqual(S.loadPrefs(h), { rate: 2, transpose: 12, mute: [1], from: null, to: null });
   for (let i = 0; i < 45; i++) S.savePrefs(`k${i}`, { ...S.DEFAULT_PREFS });
   assert.equal(Object.keys(JSON.parse(localStorage.getItem("ca79ng.scorePrefs")!)).length, 40);
   localStorage.clear();

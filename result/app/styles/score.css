@@ -55,6 +55,7 @@
 .fv-pick[hidden], .fv-check[hidden] { display: none; }
 .fv-pick { flex-wrap: wrap; margin-bottom: calc(12 * var(--u)); }
 .fv-picktext { flex: 1 1 calc(200 * var(--u)); font-weight: 600; }
+.picking .fv-tn { visibility: hidden; }
 .fv-top { flex-wrap: wrap; }
 .fv-check { flex: 1 0 100%; padding-left: calc(12 * var(--u)); border-radius: calc(10 * var(--u)); background: #3a2c00; color: #ffe08a; }
 .fv-checktext { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
@@ -178,7 +179,11 @@
   .fv-prac select { max-width: none; width: 100%; }
   .fv-l .fv-pill, .fv-r .fv-pill { padding: 0 calc(10 * var(--u)); }
   .fv-tn { white-space: normal; text-align: center; }
-  .fv-picktext { flex-basis: 100%; }
+  /* choosing on the paper: the paper is what is needed, playing is not */
+  .picking .fv-ctl, .picking .fv-tl { display: none; }
+  .fv-pick { flex-wrap: nowrap; }
+  .fv-picktext { flex: 1 1 0; min-width: 0; font-size: calc(14 * var(--u)); }
+  .fv-pick button { flex: none; padding: 0 calc(10 * var(--u)); }
   .fv-recfoot { grid-template-columns: minmax(0, 1fr); justify-items: center; }
   .fv-recfoot > span { display: none; }
   .fv-recopts { width: 100%; justify-items: center; }
