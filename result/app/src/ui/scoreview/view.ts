@@ -26,7 +26,7 @@ import { lost, onLost, releaseLater } from "./link.ts";
 import { fvIcon, iconBtn, keepAwake, pianoRecords, reducedMotion, setIcon, setText, toast } from "./parts.ts";
 import { pickBar } from "./pickbar.ts";
 import { drawSpeed, handName, handOf, muteFor, practice, speedName, type Hand } from "./practice.ts";
-import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, saveViewPrefs, scoreHash, type ScorePrefs, type ViewPrefs } from "./prefs.ts";
+import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, prefsKey, savePrefs, saveViewPrefs, type ScorePrefs, type ViewPrefs } from "./prefs.ts";
 import { fitsSpread, layoutFor, sheet } from "./sheet.ts";
 import { barLabel, barNames, barStrip } from "./strip.ts";
 import { hasTempo, tempoUnit } from "../../score/tempo.ts";
@@ -855,7 +855,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
         }
         if (dead) return;
       }
-      hash = scoreHash(d.xml);
+      hash = prefsKey(d.xml, d.last);
       prefs = loadPrefs(hash);
       const j = begin(), p = plan(d);
       const start = (m: Marks) => (d.bar === undefined ? 0 : Math.max(0, m.measures.findIndex((x) => x.bar === d.bar)));

@@ -4,7 +4,7 @@
 // would make the open score wait and be read again at its next zoom.
 import { MAX_BARS, firstBars, firstLine } from "../score/incipit.ts";
 import { loadEngine } from "../score/load.ts";
-import { checkScore, readScoreFile } from "../score/mxl.ts";
+import { readScoreFile } from "../score/mxl.ts";
 import { type ImportData, type ImportInfo, importStore } from "../state/importstore.ts";
 import { h } from "./dom.ts";
 import { songFileScore } from "./recscore.ts";
@@ -23,9 +23,7 @@ async function xmlOf({ open }: ImportData): Promise<string> {
     if (typeof s === "string") throw new Error(s);
     return (await writeDownAsync(s)).xml;
   }
-  const xml = await readScoreFile(open.data);
-  checkScore(xml);
-  return xml;
+  return readScoreFile(open.data);
 }
 
 /** a view is open, or a name is being typed in the list (every picture draws it again) */

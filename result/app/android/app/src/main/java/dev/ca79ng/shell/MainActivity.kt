@@ -19,6 +19,8 @@ import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
@@ -70,8 +72,21 @@ class MainActivity : Activity() {
         // Serve the bundle from a https origin (WebView blocks module scripts from file://)
         val loader = WebViewAssetLoader.Builder().addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this)).build()
         web.webViewClient = object : WebViewClientCompat() {
-            override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest) =
-                loader.shouldInterceptRequest(request.url)
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                // what shouldOverrideUrlLoading is not asked about (a form sent by POST): an empty page instead
+                if (request.isForMainFrame && !ShellPolicy.ownPage(request.url.toString())) return WebResourceResponse("text/plain", "utf-8", "".byteInputStream())
+                return loader.shouldInterceptRequest(request.url)
+            }
+
+            // the one with the address as text: Android 6 calls only this one, later versions reach it through the other
+            @Deprecated("see above")
+            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
+                if (ShellPolicy.ownPage(url)) return false
+                if (!BuildConfig.PANEL && ShellPolicy.externalPage(url)) {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) } catch (_: Exception) {} // no browser
+                }
+                return true
+            }
         }
         // Without a WebChromeClient WebView cancels confirm()/prompt() (delete, format, factory
         // reset, rename silently did nothing) and ignores <input type=file> (OTA key / .c79
@@ -97,7 +112,7 @@ class MainActivity : Activity() {
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.addJavascriptInterface(Bridge(), "ca79ng")
-        web.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
+        web.loadUrl("${ShellPolicy.ORIGIN}/assets/www/index.html")
     }
 
     private fun js(code: String) = runOnUiThread { web.evaluateJavascript(code, null) }

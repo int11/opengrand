@@ -24,6 +24,30 @@ class ShellPolicyTest {
         assertArrayEquals(arrayOf("audio/midi", "audio/x-midi"), ShellPolicy.chooserMimeTypes(arrayOf("audio/midi, audio/x-midi")))
     }
 
+    @Test fun onlyTheAppsOwnPagesOpenInTheApp() {
+        for (url in listOf("https://appassets.androidplatform.net/assets/www/index.html", "https://appassets.androidplatform.net/assets/www/index.html?tab=music#score")) assertTrue(url, ShellPolicy.ownPage(url))
+        for (url in listOf("https://evil.example/", "http://appassets.androidplatform.net/assets/www/index.html", "https://appassets.androidplatform.net.evil.example/", "https://appassets.androidplatform.net@evil.example/", "file:///sdcard/x.html", "content://x/y", "javascript:1", "data:text/html,x", "intent://x#Intent;end", "about:blank", "")) assertFalse(url, ShellPolicy.ownPage(url))
+    }
+
+    @Test fun theBrowserOpensOnlyTheLinkedPages() {
+        for (url in listOf("https://github.com/Audiveris/audiveris/releases", "https://github.com/int11/opengrand/releases/latest", "https://github.com/int11/opengrand/releases/tag/v0.2.0")) assertTrue(url, ShellPolicy.externalPage(url))
+        for (url in listOf("https://evil.example/?d=secret", "http://github.com/int11/opengrand/releases", "https://github.com.evil.example/int11/opengrand/releases", "https://x@github.com/int11/opengrand/releases", "https://github.com/int11/opengrand/releases/../../../evil", "https://github.com/int11/opengrand/releases/%2e%2e/x", "https://github.com/int11/opengrand/releases?d=1", "https://github.com/int11/opengrand/releases#d", "https://github.com/int11/opengrand/releasesx", "https://github.com/int11/opengrand/releases\n", "intent://github.com/#Intent;end", "")) assertFalse(url, ShellPolicy.externalPage(url))
+    }
+
+    @Test fun onlyAPackageTheShellFoundIsFlashed() {
+        val dir = java.nio.file.Files.createTempDirectory("dfu").toFile()
+        try {
+            val firm = java.io.File(dir, "firm/blemidi.zip").apply { parentFile!!.mkdirs(); writeText("x") }
+            val other = java.io.File(dir, "other.zip").apply { writeText("x") }
+            val missing = java.io.File(dir, "CA79NG/blemidi.zip")
+            val found = listOf(firm, missing)
+            assertEquals(firm, ShellPolicy.dfuPackage(firm.absolutePath, found))
+            for (path in listOf(other.absolutePath, missing.absolutePath, "$dir/firm/../other.zip", "")) assertNull(path, ShellPolicy.dfuPackage(path, found))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun shortStopKeepsTheLink() {
         val l = LinkLifecycle(graceMs = 30_000)
         l.onStop(1_000)

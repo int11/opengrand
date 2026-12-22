@@ -3,8 +3,12 @@
 // stored or deflate entries) and deflate goes through the browser's DecompressionStream("deflate-raw"), so no zip
 // library rides in the app.
 
+import { plainXml } from "./plainxml.ts";
+import { impossible, playLength, tooLongToPlay } from "./playlength.ts";
+import { startRepeats } from "./repeats.ts";
+
 export class ScoreFileError extends Error {
-  readonly code: "zip" | "inflate" | "noscore" | "notxml" | "big";
+  readonly code: "zip" | "inflate" | "noscore" | "notxml" | "big" | "long" | "broken";
   constructor(code: ScoreFileError["code"], message: string) {
     super(message);
     this.code = code;
@@ -95,7 +99,12 @@ export async function unzipMxl(buf: Uint8Array): Promise<string> {
   const byName = new Map(entries.map((e) => [e.name, e]));
   let path: string | undefined;
   const container = byName.get("META-INF/container.xml");
-  if (container) path = /<rootfile\b[^>]*\bfull-path\s*=\s*["']([^"']+)["']/.exec(xmlText(await zipRead(buf, container)))?.[1];
+  if (container) {
+    // the tag first, then the attribute in it: one expression over the whole text takes the square of its length
+    const tag = /<rootfile(?=\s)[^<>]*/.exec(xmlText(await zipRead(buf, container)))?.[0] ?? "";
+    const m = /\sfull-path\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(tag);
+    path = m?.[1] ?? m?.[2];
+  }
   const entry = (path && byName.get(path)) || entries.find((e) => !e.name.startsWith("META-INF/") && /\.(musicxml|xml)$/i.test(e.name));
   if (!entry) throw new ScoreFileError("noscore", "no score in the .mxl");
   return xmlText(await zipRead(buf, entry));
@@ -105,19 +114,34 @@ const isZip = (b: Uint8Array) => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b
 
 /** The name of an XML text's root element: what comes first after the declaration, comments and DOCTYPE; "" = none. */
 export function xmlRoot(xml: string): string {
-  const skip = /\s+|<\?[^]*?\?>|<!--[^]*?-->|<!DOCTYPE(?:[^[\]<>"']|"[^"]*"|'[^']*'|\[[^\]]*\])*>/y;
   let p = 0;
-  while (skip.lastIndex = p, skip.test(xml)) p = skip.lastIndex;
+  const past = (what: RegExp) => {
+    what.lastIndex = p;
+    if (!what.test(xml)) return false;
+    p = what.lastIndex;
+    return true;
+  };
+  for (;;) {
+    if (past(/\s+|<\?[^]*?\?>|<!--[^]*?-->/y)) continue;
+    if (!past(/<!DOCTYPE/y)) break;
+    while (past(/[^[\]<>"']+|"[^"]*"|'[^']*'|\[[^\]]*\]/y));
+    if (!past(/>/y)) return "";
+  }
   const root = /<([A-Za-z_][\w.:-]*)/y;
   root.lastIndex = p;
   return root.exec(xml)?.[1] ?? "";
 }
 
-/** `xml` when it is a MusicXML score. The root decides, not a mention of it further down: the engraver reads other
+/** `xml` when it is a MusicXML score (without comments that hold markup: plainXml). The root decides, not a mention of it further down: the engraver reads other
  *  formats too, and what those can carry is not what this app opens. */
-export function checkScore(xml: string): string {
-  if (!/^score-(partwise|timewise)$/.test(xmlRoot(xml))) throw new ScoreFileError("notxml", "not a MusicXML score");
-  if (xml.length > MAX_SCORE_BYTES) throw new ScoreFileError("big", "the score is too large");
+export function checkScore(text: string): string {
+  if (!/^score-(partwise|timewise)$/.test(xmlRoot(text))) throw new ScoreFileError("notxml", "not a MusicXML score");
+  if (text.length > MAX_SCORE_BYTES) throw new ScoreFileError("big", "the score is too large");
+  const xml = plainXml(text);
+  if (xml === null) throw new ScoreFileError("broken", "its tags do not match");
+  if (impossible(xml)) throw new ScoreFileError("broken", "a number no score has");
+  if (tooLongToPlay(playLength(startRepeats(xml)))) // as the engraver gets it (engine.ts)
+    throw new ScoreFileError("long", "the score is too long with its repeats");
   return xml;
 }
 

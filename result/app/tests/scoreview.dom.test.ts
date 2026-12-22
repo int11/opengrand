@@ -495,6 +495,18 @@ test("a repeat kept by the version before this one (places in the playing order)
   assert.match(s.q(".fv-tn").textContent!, /Bar 2 to Bar 3/);
 });
 
+test("... also for a library piece whose file was corrected since: found by the old text's hash, kept under the piece", async () => {
+  const s = await setup();
+  const piece = { id: "mutopia-burgmuller-op100-01", composer: "B", title: "L", collection: "", number: "", difficulty: 1, file: "score-library/a.musicxml", license: "CC0-1.0", source: "test", attribution: "" };
+  globalThis.fetch = (async (u: string) => (String(u).includes("index.json") ? new Response(JSON.stringify({ version: 1, pieces: [piece] })) : new Response(xmlOf("L")))) as typeof fetch;
+  localStorage.setItem("ca79ng.scorePrefs", JSON.stringify({ d6b8fd3b: { rate: 0.5, transpose: 0, mute: [], a: 1, b: 2 } }));
+  s.views.openScore({ kind: "library", id: piece.id });
+  await tick(30);
+  assert.deepEqual(inLoop(), [1, 2]);
+  s.act("loop"); // (any change is kept under the new key)
+  assert.deepEqual(Object.keys(JSON.parse(localStorage.getItem("ca79ng.scorePrefs")!)), [`library:${piece.id}`]);
+});
+
 test("while the bars are chosen the note about the cells is away and a phone keeps its paper", async () => {
   const s = await setup();
   await s.open();
@@ -562,6 +574,7 @@ test("what the piano plays ends first; a second tap meanwhile takes the play bac
   _setEngineLoaderForTests(async () => fakeEngine(s.log));
   await open(2);
   assert.equal(s.q("#fv-bar").textContent, "Bar 12");
+  assert.equal(loadLast()!.hash, last.hash);
   s.act("play");
   await tick(1100);
   assert.ok(!playing());

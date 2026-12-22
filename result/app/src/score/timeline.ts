@@ -101,7 +101,9 @@ export function qToMs(qt: Marks["qt"], q: number): number {
 
 /** The time signature: the first <time> of a MusicXML score (4/4 when none). */
 export function meterOf(xml: string): { beats: number; beatType: number } {
-  const m = /<time\b[^>]*>[\s\S]*?<beats>\s*(\d+)[\s\S]*?<beat-type>\s*(\d+)/.exec(xml);
+  let m: RegExpExecArray | null = null;
+  // each <time> by itself (not <time-modification>): one without beats must not have the rest of the score searched
+  for (const t of xml.matchAll(/<time(?:\s[^>]*[^/>]|\s)?>([\s\S]*?)<\/time>/g)) if ((m = /<beats>\s*(\d+)[\s\S]*?<beat-type>\s*(\d+)/.exec(t[1]))) break;
   const beats = m ? Number(m[1]) : 4, beatType = m ? Number(m[2]) : 4;
   return beats > 0 && beatType > 0 ? { beats, beatType } : { beats: 4, beatType: 4 };
 }

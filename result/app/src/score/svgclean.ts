@@ -17,6 +17,12 @@ const ATTRIBUTES = new Set([
 const FONT_FACE = /@font-face\s*\{([^{}]*)\}/g;
 const FONT_DATA = /url\(data:(?:application|font)\/[\w+.-]+;(?:charset=[\w-]+;)?base64,[\w+/=\s]*\)/g;
 
+/** Only steps down from the picture's root, to elements, classes and ids: `~`, `+` and `:has()` would leave it. */
+function inside(selector: string, id: string): boolean {
+  const [root, ...steps] = selector.trim().split(/\s+/);
+  return root === `#${id}` && steps.length > 0 && steps.every((s) => /^(?:[A-Za-z]|[.#][\w-])[\w-]*(?:[.#][\w-]+)*$/.test(s));
+}
+
 /** The picture's own style sheet: rules for what is inside this picture, and fonts it carries with it; else "". */
 function cleanCss(css: string, id: string): string {
   let ok = true;
@@ -26,7 +32,7 @@ function cleanCss(css: string, id: string): string {
   });
   if (/[\\@<]|url|image/i.test(rules)) ok = false;
   for (const m of rules.matchAll(/([^{}]*)(\{[^{}]*\}|$)/g)) {
-    if (m[0].trim() && !(id && m[1].split(",").every((s) => s.trim().startsWith(`#${id} `)))) ok = false;
+    if (m[0].trim() && !(id && m[1].split(",").every((x) => inside(x, id)))) ok = false;
   }
   return ok ? css : "";
 }
