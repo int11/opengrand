@@ -1,6 +1,6 @@
 {
   "name": "ca79ng-app",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "OpenGrand controller app (panel + phone) — re-designed from REA analysis of Kawai PianoRemote",
   "type": "module",
