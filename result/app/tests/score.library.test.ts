@@ -188,19 +188,22 @@ test("index.json: every entry is well formed, its file exists, its license is ac
   }
 });
 
-test("CC BY-SA files: full credit in index.json, SOURCES.md, NOTICE and the file itself", async () => {
+test("CC BY and CC BY-SA files: full credit in index.json, SOURCES.md, NOTICE and the file itself", async () => {
   const { readScoreFile } = await import("../src/score/mxl.ts");
   const sources = readFileSync(join(APP, "score-library", "SOURCES.md"), "utf8");
   const notice = readFileSync(join(APP, "score-library", "NOTICE"), "utf8");
-  const sa = L.parseCatalog(INDEX).filter((p) => /^CC-BY-SA-/.test(p.license));
-  for (const p of sa) {
+  const by = L.parseCatalog(INDEX).filter((p) => /^CC-BY-/.test(p.license));
+  assert.ok(by.length > 0);
+  for (const p of by) {
+    const sa = p.license.startsWith("CC-BY-SA-");
+    const nifc = p.id.startsWith("nifc-"); // the Chopin Institute's own credit line: the institute and the file name
     const label = L.licenseLabel(p.license);
-    assert.match(label, /^CC BY-SA \d\.\d$/, p.id);
+    assert.match(label, sa ? /^CC BY-SA \d\.\d$/ : /^CC BY \d\.\d$/, p.id);
     // title, author of the edition, license with link, source, and that it was changed
     assert.ok(p.attribution.includes(p.title), `${p.id}: title in the credit`);
-    assert.match(p.attribution, /typeset by \S/, `${p.id}: typesetter in the credit`);
-    assert.ok(p.attribution.includes(label) && p.attribution.includes(`creativecommons.org/licenses/by-sa/${p.license.slice(-3)}/`), `${p.id}: license and link`);
-    assert.ok(p.source && p.attribution.includes(p.source), `${p.id}: source link`);
+    assert.match(p.attribution, nifc ? /Fryderyk Chopin Institute/ : /typeset by \S/, `${p.id}: typesetter in the credit`);
+    assert.ok(p.attribution.includes(label) && p.attribution.includes(`creativecommons.org/licenses/${sa ? "by-sa" : "by"}/${p.license.slice(-3)}`), `${p.id}: license and link`);
+    assert.ok(p.source && (nifc ? /file \S+\.krn/.test(p.attribution) : p.attribution.includes(p.source)), `${p.id}: source link`);
     assert.match(p.attribution, /\(modified\)/, `${p.id}: marked as changed`);
     assert.doesNotMatch(p.attribution, /@/, `${p.id}: no e-mail address`);
     const row = sources.split("\n").find((l) => l.startsWith(`| ${p.id} |`)) ?? "";
@@ -212,6 +215,13 @@ test("CC BY-SA files: full credit in index.json, SOURCES.md, NOTICE and the file
   assert.equal(L.licenseLabel("PD"), "");
   assert.equal(L.licenseLabel("CC0-1.0"), "");
   assert.equal(L.licenseLabel("CC-BY-4.0"), "CC BY 4.0");
+});
+
+test("index.json: every piece has bars, a length and a key; Korean names are Korean", () => {
+  for (const p of L.parseCatalog(INDEX)) {
+    assert.ok(p.bars && p.bars > 0 && p.seconds && p.seconds > 0 && p.key, `${p.id}: ${p.bars} ${p.seconds} ${p.key}`);
+    for (const t of [p.titleKo, p.composerKo]) if (t !== undefined) assert.match(t, /[가-힣]/, `${p.id}: ${t}`);
+  }
 });
 
 test("every library file renders in the real engine: measures and notes drawn (repeats mapped to the drawn bars), a MIDI note per played note", async () => {
