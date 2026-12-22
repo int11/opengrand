@@ -20,13 +20,15 @@
 import { t } from "../../i18n.ts";
 import { loadEngine, type LayoutOptions, type Rendered, type ScoreEngine } from "../../score/load.ts";
 import { ScoreFileError, readScoreFile, scoreTitle } from "../../score/mxl.ts";
-import { PAGE_TURN_MODES, PageTurner, type PageTurnMode } from "../../score/pageturn.ts";
+import { PageTurner, type PageTurnMode } from "../../score/pageturn.ts";
 import { RATE_MAX, RATE_MIN, ScorePlayer, type CountIn, type PlayerState } from "../../score/player.ts";
 import {
   type Marks, COUNTIN_KEY, beatQ, clickEvents, clickTimes, lastAt, meterOf, mergeEvents, qToMs, smfStaves, smfToEvents, timemapMarks,
 } from "../../score/timeline.ts";
 import { fetchPiece, type LibraryPiece } from "../../score/library.ts";
-import { readJson, writeJson } from "../../state/settings.ts";
+import {
+  DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, saveViewPrefs, scoreHash, type ScorePrefs,
+} from "../scoreview/prefs.ts";
 import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
 import { onDispose } from "../scope.ts";
@@ -56,70 +58,9 @@ export function scaleFor(w: number): number {
   return w < 600 ? 34 : Math.max(40, Math.min(72, Math.round(w / 20)));
 }
 
-export const ZOOM_MIN = 0.5;
-export const ZOOM_MAX = 2.5;
-
-export function mmss(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
-/** FNV-1a of the score text: the key its practice settings are kept under. */
-export function scoreHash(xml: string): string {
-  let x = 0x811c9dc5;
-  for (let i = 0; i < xml.length; i++) {
-    x ^= xml.charCodeAt(i);
-    x = Math.imul(x, 0x01000193) >>> 0;
-  }
-  return x.toString(16).padStart(8, "0");
-}
-
-/** What is kept per score. `mute` = staves left out (0 = top), a / b = bars (0-based). */
-export interface ScorePrefs { rate: number; transpose: number; mute: number[]; a: number | null; b: number | null; used?: number }
-const PREFS_KEY = "ca79ng.scorePrefs";
-const PREFS_MAX = 40;
-export const DEFAULT_PREFS: ScorePrefs = { rate: 1, transpose: 0, mute: [], a: null, b: null };
-
-export function loadPrefs(hash: string): ScorePrefs {
-  const all = readJson<Record<string, Partial<ScorePrefs>>>(PREFS_KEY, {});
-  const p = { ...DEFAULT_PREFS, ...(all[hash] ?? {}) };
-  const num = (v: unknown, d: number) => (typeof v === "number" && isFinite(v) ? v : d);
-  const bar = (v: unknown) => (typeof v === "number" && v >= 0 && Number.isInteger(v) ? v : null);
-  return {
-    rate: Math.max(RATE_MIN, Math.min(RATE_MAX, num(p.rate, 1))),
-    transpose: Math.max(-12, Math.min(12, Math.round(num(p.transpose, 0)))),
-    mute: Array.isArray(p.mute) ? p.mute.filter((x) => Number.isInteger(x) && x >= 0 && x < 64) : [],
-    a: bar(p.a),
-    b: bar(p.b),
-  };
-}
-
-export function savePrefs(hash: string, p: ScorePrefs): void {
-  if (!hash) return;
-  const all = readJson<Record<string, ScorePrefs>>(PREFS_KEY, {});
-  all[hash] = { ...p, used: Date.now() };
-  const keys = Object.keys(all);
-  if (keys.length > PREFS_MAX) {
-    keys.sort((x, y) => (all[x].used ?? 0) - (all[y].used ?? 0));
-    for (const k of keys.slice(0, keys.length - PREFS_MAX)) delete all[k];
-  }
-  writeJson(PREFS_KEY, all);
-}
-
-/** The view's own settings (all scores): pedal page turn, layout, metronome, count-in, zoom. */
-export interface ViewPrefs { pageTurn: PageTurnMode; layout: "scroll" | "pages"; metronome: boolean; countIn: boolean; zoom: number }
-const VIEW_KEY = "ca79ng.scoreView";
-export function loadViewPrefs(): ViewPrefs {
-  const v = readJson<Partial<ViewPrefs>>(VIEW_KEY, {});
-  return {
-    // on by default as in Kawai's score app: only while a score is shown and not playing
-    pageTurn: PAGE_TURN_MODES.includes(v.pageTurn as PageTurnMode) ? (v.pageTurn as PageTurnMode) : "sostenuto",
-    layout: v.layout === "pages" ? "pages" : "scroll",
-    metronome: v.metronome === true,
-    countIn: v.countIn === true,
-    zoom: typeof v.zoom === "number" && isFinite(v.zoom) ? Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, v.zoom)) : 1,
-  };
-}
+export {
+  DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, scoreHash, type ScorePrefs, type ViewPrefs,
+} from "../scoreview/prefs.ts";
 
 export interface ScoreSection {
   el: HTMLElement;
@@ -211,7 +152,7 @@ export function scoreSection(ctx: AppContext): ScoreSection {
     },
   });
   const savePrefsNow = () => savePrefs(open.hash, prefs);
-  const saveView = () => writeJson(VIEW_KEY, view$);
+  const saveView = () => saveViewPrefs(view$);
 
   // ---- transport ----
   const playBtn = iconButton("play", t("Play"), { class: "primary", "data-act": "score-play", onclick: () => toggle() });

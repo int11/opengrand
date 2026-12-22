@@ -1,0 +1,696 @@
+// The score view: the paper fills the screen, the bars above and below it go away while the score plays (a thin line
+// at the bottom shows how far it is) and come back with a tap. The piano is played from this device (score/player.ts)
+// and the playing bar is kept where it can be read, clear of the bars.
+//  - a tap while it plays, or beside the music when it does not: the bars; on a bar when it does not: go there;
+//  - pedals turn the page (score/pageturn.ts) while it does not play; Space, the arrows and Page Up / Down work too;
+//  - tempo, transpose, hands and the repeat are kept per score, the rest for all scores (prefs.ts);
+//  - pause, closing and the app going to the background silence the piano.
+import { t } from "../../i18n.ts";
+import { FAVORITES_KEY, loadIds, saveIds, toggleId } from "../../score/library.ts";
+import { loadEngine, type Rendered, type ScoreEngine } from "../../score/load.ts";
+import { PageTurner } from "../../score/pageturn.ts";
+import { RATE_MAX, RATE_MIN, ScorePlayer, type CountIn, type PlayerState } from "../../score/player.ts";
+import {
+  type Marks, COUNTIN_KEY, beatQ, clickEvents, clickTimes, lastAt, meterOf, mergeEvents, qToMs, smfStaves, smfToEvents, timemapMarks,
+} from "../../score/timeline.ts";
+import type { AppContext } from "../context.ts";
+import { h } from "../dom.ts";
+import { exportFile, exportNames, type Written } from "./exports.ts";
+import { mountView, openLayer, type Layer, type Mounted } from "./layers.ts";
+import { fvIcon, iconBtn, keepAwake, reducedMotion, setIcon, setText, toast } from "./parts.ts";
+import { handName, handOf, muteFor, practice, speedText, type Hand } from "./practice.ts";
+import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, saveViewPrefs, scoreHash, type ScorePrefs } from "./prefs.ts";
+import { fitsSpread, layoutFor, sheet } from "./sheet.ts";
+import { barLabel, barStrip } from "./strip.ts";
+import { canSendToPiano, sendToPiano } from "./topiano.ts";
+
+/** What is shown. */
+export interface ScoreDoc {
+  xml: string;
+  title: string;
+  composer?: string;
+  /** the credit line its license asks for */
+  attribution?: string;
+  /** library id (the star) */
+  piece?: string;
+  /** made on this device: it can be exported; `keep` = it is not among the recordings yet */
+  written?: Written;
+  keep?: () => Promise<boolean>;
+  /** start at this drawn bar (0-based) */
+  bar?: number;
+}
+
+export interface ScoreView {
+  readonly root: HTMLElement;
+  readonly open: boolean;
+  /** what is shown on the way: "Loading…", or why it cannot be shown */
+  say(text: string, error?: boolean): void;
+  show(doc: ScoreDoc): Promise<void>;
+  close(): void;
+}
+
+/** ms the bars stay after a tap while the score plays */
+export const BARS_MS = 2500;
+/** px from the top of the free space to the system the view moves to */
+const LEAD = 36;
+
+export function openScoreView(ctx: AppContext, title: string, closed: () => void): ScoreView {
+  let engine: ScoreEngine | null = null;
+  let doc: ScoreDoc | null = null;
+  let hash = "";
+  let marks: Marks | null = null;
+  let midi: Uint8Array | null = null;
+  let staves = 0;
+  let prefs: ScorePrefs = { ...DEFAULT_PREFS };
+  const view = loadViewPrefs();
+  let firstPass = new Map<string, number>(); // drawn bar -> its first place in the playing order
+  let cur = -1; // the bar at the playing position (playing order)
+  let page = 0; // page layouts: the first page shown
+  let spread = 1;
+  let laidW = 0, laidH = 0;
+  let dead = false;
+  const session = () => ctx.session();
+  const awake = keepAwake();
+
+  const player = new ScorePlayer({
+    send: (m) => session()?.sendRaw(m),
+    sendMany: (ms) => session()?.sendRawMany(ms),
+    onPos: (ms) => follow(ms),
+    onState: (s) => drawState(s),
+  });
+
+  // ---- the page ----
+  const pic = sheet();
+  const head = h("h1", { class: "fv-title" });
+  const by = h("p", { class: "fv-by" });
+  const credit = h("p", { class: "fv-credit" });
+  const note = h("p", { class: "fv-note", role: "status" });
+  const paperIn = h("div", { class: "fv-sheet" }, head, by, pic.el, credit);
+  const paper = h("div", { class: "fv-paper", "data-act": "paper" }, note, paperIn);
+
+  const topTitle = h("strong", { class: "fv-tt" }, title);
+  const topBar = h("span", { class: "fv-tb", id: "fv-bar" });
+  const star = iconBtn("star", t("Favorite"), "favorite", () => {
+    if (!doc?.piece) return;
+    saveIds(FAVORITES_KEY, toggleId(loadIds(FAVORITES_KEY), doc.piece));
+    drawStar();
+  }, { hidden: true });
+  const share = iconBtn("share", t("Save or export"), "export", () => menu(), { hidden: true, "aria-haspopup": "true" });
+  const menuBox = h("div", { class: "fv-menu", role: "group", "aria-label": t("Save or export"), hidden: true });
+  const top = h("header", { class: "fv-top" },
+    iconBtn("back", t("Back"), "back", () => me.close()),
+    h("div", { class: "fv-names" }, topTitle, topBar), share, star, menuBox);
+
+  const strip = barStrip({
+    seek: (i, done) => {
+      if (!marks) return;
+      if (player.state === "playing" && !done) return setText(topBar, barLabel(marks.measures[i]));
+      player.seek(marks.measures[i]?.t ?? 0);
+    },
+    loop: (a, b, done) => setLoop(a, b, done),
+  });
+  const pill = (act: string, onclick: () => void, ...kids: (Node | string)[]) => h("button", { type: "button", class: "fv-pill", "data-act": act, onclick }, ...kids);
+  const handText = h("span");
+  const hand = pill("hands", () => {
+    const order: Hand[] = ["both", "right", "left"];
+    setMute(muteFor(order[(order.indexOf(handOf(prefs.mute)) + 1) % 3]));
+  }, fvIcon("hands"), handText);
+  const loopBtn = pill("loop", () => {
+    if (prefs.a !== null && prefs.b !== null) return clearLoop();
+    const n = marks?.measures.length ?? 0;
+    if (!n) return;
+    const a = Math.max(0, Math.min(n - 1, cur));
+    setLoop(a, Math.min(n - 1, a + 7), true);
+  }, fvIcon("repeat"), h("span", {}, t("Repeat")));
+  const tempoText = h("span");
+  const tempoBtn = pill("tempo", () => prac.toggle(), tempoText);
+  const pracBtn = pill("practice", () => prac.toggle(), fvIcon("tune"), h("span", {}, t("Practice")));
+  pracBtn.setAttribute("aria-label", t("Practice settings"));
+  const playBtn = h("button", { type: "button", class: "fv-play", "data-act": "play", onclick: () => playPause() });
+  const goBtns = [
+    iconBtn("first", t("To the start"), "first", () => player.seek(0)),
+    iconBtn("prev", t("Previous bar"), "prev", () => stepBar(-1)),
+    iconBtn("next", t("Next bar"), "next", () => stepBar(1)),
+  ];
+  const bottom = h("footer", { class: "fv-bottom" }, strip.el,
+    h("div", { class: "fv-ctl" },
+      h("div", { class: "fv-l" }, hand, loopBtn),
+      h("div", { class: "fv-tr" }, goBtns[0], goBtns[1], playBtn, goBtns[2]),
+      h("div", { class: "fv-r" }, tempoBtn, pracBtn)));
+  const thin = h("i", { class: "fv-thin", "aria-hidden": "true" });
+  const edgeL = iconBtn("prev", t("Previous page"), "page-prev", () => turnPage(-1), { hidden: true });
+  const edgeR = iconBtn("next", t("Next page"), "page-next", () => turnPage(1), { hidden: true });
+  edgeL.classList.add("fv-edge", "l");
+  edgeR.classList.add("fv-edge", "r");
+
+  const prac = practice({
+    state: () => ({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate, transpose: prefs.transpose, mute: prefs.mute, staves, view, spreadFits: fitsSpread(paper.clientWidth, paper.clientHeight) }),
+    rate: (v) => {
+      prefs.rate = Math.max(RATE_MIN, Math.min(RATE_MAX, v));
+      player.setRate(prefs.rate);
+      keep();
+      drawTimes(true);
+      drawControls();
+    },
+    mute: (list) => setMute(list),
+    metronome: (on) => {
+      view.metronome = on;
+      saveViewPrefs(view);
+      if (midi) player.setEvents(events(), false);
+    },
+    countIn: (on) => { view.countIn = on; saveViewPrefs(view); },
+    transpose: (v) => transpose(v),
+    pageTurn: (m) => { view.pageTurn = turner.mode = m; saveViewPrefs(view); },
+    zoom: (v) => setZoom(v),
+    layout: (l) => {
+      if (l === view.layout) return;
+      view.layout = l;
+      saveViewPrefs(view);
+      relayout();
+      drawControls();
+    },
+    toggled: (on) => {
+      for (const b of [tempoBtn, pracBtn]) b.setAttribute("aria-expanded", String(on));
+      root.classList.toggle("prac-open", on);
+      if (on) showBars(true);
+      else hideLater();
+    },
+  });
+  const root = h("div", { class: "fv-score loading", role: "dialog", "aria-modal": "true", "aria-label": title },
+    paper, thin, edgeL, edgeR, top, bottom, prac.el);
+  root.dataset.view = "score";
+
+  // ---- the bars ----
+  let hideTimer: ReturnType<typeof setTimeout> | null = null;
+  const shown = () => !root.classList.contains("bare");
+  function showBars(on: boolean) {
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = null;
+    if (on === shown()) return;
+    if (!on && (top.contains(document.activeElement) || bottom.contains(document.activeElement))) root.focus({ preventScroll: true });
+    root.classList.toggle("bare", !on);
+    if (!on) closeMenu();
+    if (on && player.state === "playing") keepInView(false);
+  }
+  function hideLater() {
+    if (hideTimer) clearTimeout(hideTimer);
+    hideTimer = null;
+    if (player.state !== "playing" || !shown() || prac.open) return;
+    hideTimer = setTimeout(() => showBars(false), BARS_MS);
+  }
+  for (const b of [top, bottom]) for (const ev of ["pointerdown", "pointermove", "keydown"]) b.addEventListener(ev, hideLater);
+  // a mouse near an edge brings them while the score plays
+  root.addEventListener("pointermove", (e: PointerEvent) => {
+    if (e.pointerType !== "mouse" || player.state !== "playing") return;
+    const r = root.getBoundingClientRect();
+    if (e.clientY - r.top < 60 || r.bottom - e.clientY < 90) { showBars(true); hideLater(); }
+  });
+
+  // ---- playing ----
+  const events = () => {
+    if (!midi || !marks || !doc) return [];
+    const notes = smfToEvents(midi, { mute: new Set(prefs.mute) });
+    return view.metronome ? mergeEvents(notes, clickEvents(clickTimes(marks, meterOf(doc.xml)))) : notes;
+  };
+  const countIn = (): CountIn | null => {
+    if (!view.countIn || !marks || !doc) return null;
+    const m = meterOf(doc.xml);
+    const bq = beatQ(m);
+    const q = marks.measures[Math.max(0, lastAt(marks.measures, player.position))]?.q ?? 0;
+    const beatMs = qToMs(marks.qt, q + bq) - qToMs(marks.qt, q);
+    if (!(beatMs > 0)) return null;
+    const n = Math.max(1, Math.round((m.beats * 4) / m.beatType / bq));
+    return { ms: n * beatMs, events: clickEvents(Array.from({ length: n }, (_, i) => ({ t: i * beatMs, accent: i === 0 })), 100, COUNTIN_KEY) };
+  };
+  function playPause() {
+    if (player.state === "playing") return player.pause();
+    if (!marks) return;
+    turner.cancel();
+    if (!session()) toast(t("Not connected: the score plays without sound."));
+    prac.toggle(false);
+    player.play(countIn());
+  }
+  function stepBar(d: -1 | 1) {
+    if (!marks) return;
+    const l = marks.measures;
+    // back within the first moment of a bar goes to the one before, later to its start
+    let i = cur + d;
+    if (d < 0 && l[cur] && player.position - l[cur].t > 700 * player.rate) i = cur;
+    player.seek(l[Math.max(0, Math.min(l.length - 1, i))]?.t ?? 0);
+  }
+  function setMute(list: number[]) {
+    prefs.mute = list;
+    keep();
+    pic.setMuted(list);
+    if (midi) player.setEvents(events(), true);
+    drawControls();
+  }
+  const keep = () => savePrefs(hash, prefs);
+  function applyLoop() {
+    const ms = marks?.measures;
+    const on = !!ms && prefs.a !== null && prefs.b !== null;
+    if (!on) {
+      player.setLoop(null);
+      strip.setLoop(null);
+      pic.setLoop(null);
+      return;
+    }
+    const a = prefs.a!, b = prefs.b!;
+    player.setLoop({ a: ms[a].t, b: b + 1 < ms.length ? ms[b + 1].t : player.duration });
+    strip.setLoop({ a, b });
+    pic.setLoop(new Set(ms.slice(a, b + 1).map((m) => m.id)));
+  }
+  function setLoop(a: number, b: number, done: boolean) {
+    prefs.a = a;
+    prefs.b = b;
+    if (!done) {
+      strip.setLoop({ a, b });
+      return;
+    }
+    keep();
+    applyLoop();
+    if (cur < a || cur > b) player.seek(marks!.measures[a].t);
+    drawControls();
+  }
+  function clearLoop() {
+    prefs.a = prefs.b = null;
+    keep();
+    applyLoop();
+    drawControls();
+  }
+
+  // ---- readouts ----
+  let shownS = -1;
+  function drawTimes(force = false) {
+    const ms = player.position / player.rate;
+    const s = Math.floor(ms / 1000);
+    if (s === shownS && !force) return;
+    shownS = s;
+    strip.setTimes(mmss(ms), mmss(player.duration / player.rate));
+  }
+  function drawState(s: PlayerState) {
+    const on = s === "playing";
+    root.classList.toggle("playing", on);
+    setIcon(playBtn, on ? "pause" : "play", on ? t("Pause") : t("Play"));
+    awake.set(on);
+    if (on) {
+      showBars(false);
+      keepInView(true);
+    } else showBars(true);
+    if (s === "stopped") pic.silence();
+  }
+  function drawStar() {
+    star.hidden = !doc?.piece;
+    const on = !!doc?.piece && loadIds(FAVORITES_KEY).includes(doc.piece);
+    star.setAttribute("aria-pressed", String(on));
+  }
+  function drawControls() {
+    const hx = handOf(prefs.mute);
+    hand.hidden = staves !== 2;
+    setText(handText, handName(hx));
+    hand.classList.toggle("on", hx !== "both");
+    const on = prefs.a !== null && prefs.b !== null;
+    loopBtn.setAttribute("aria-pressed", String(on));
+    setText(tempoText, speedText({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate }));
+    tempoBtn.setAttribute("aria-label", `${t("Tempo")} ${tempoText.textContent}`);
+    const paged = view.layout !== "scroll" && pic.pages.length > spread;
+    edgeL.hidden = !paged || page <= 0;
+    edgeR.hidden = !paged || page + spread >= pic.pages.length;
+    for (const b of [...goBtns, playBtn, loopBtn]) b.disabled = !marks;
+    if (prac.open) prac.sync();
+  }
+
+  function follow(ms: number) {
+    if (!marks || dead) return;
+    const i = lastAt(marks.measures, ms + 0.5);
+    const m = marks.measures[Math.max(0, i)];
+    if (i !== cur) {
+      cur = Math.max(0, i);
+      strip.setPos(cur);
+      pic.setBar(m?.id ?? null);
+      setText(topBar, barLabel(m));
+      keepInView(false);
+    }
+    pic.setSound(ms);
+    thin.style.transform = `scaleX(${player.duration ? Math.min(1, ms / player.duration) : 0})`;
+    drawTimes();
+  }
+
+  // ---- keeping the bar in sight ----
+  let anim = 0;
+  let animEnd: ReturnType<typeof setTimeout> | null = null;
+  const stopScroll = () => {
+    if (anim) cancelAnimationFrame(anim);
+    if (animEnd) clearTimeout(animEnd);
+    anim = 0;
+    animEnd = null;
+  };
+  function scrollTo(y: number, smooth: boolean) {
+    stopScroll();
+    const from = paper.scrollTop;
+    const to = Math.max(0, Math.min(paper.scrollHeight - paper.clientHeight, y));
+    if (Math.abs(to - from) < 2) return;
+    if (!smooth || document.hidden || reducedMotion()) {
+      paper.scrollTop = to;
+      return;
+    }
+    const t0 = performance.now(), D = 260;
+    const step = (now: number) => {
+      const k = Math.min(1, Math.max(0, (now - t0) / D));
+      paper.scrollTop = from + (to - from) * (1 - (1 - k) ** 3);
+      anim = k < 1 ? requestAnimationFrame(step) : 0;
+      if (k >= 1) stopScroll();
+    };
+    anim = requestAnimationFrame(step);
+    // a covered desktop window gets no frames: be there anyway
+    animEnd = setTimeout(() => { stopScroll(); paper.scrollTop = to; }, D + 120);
+  }
+  /**
+   * Bring the playing bar's system into the free space between the bars (the bars gone: the whole screen). While it
+   * plays the view moves on when the system is in the lower part, so what comes next is always there to read.
+   */
+  function keepInView(jump: boolean) {
+    const m = marks?.measures[cur];
+    const b = m && pic.boxes.get(m.id);
+    if (!b) return;
+    if (view.layout !== "scroll" && (b.page < page || b.page >= page + spread)) {
+      page = Math.floor(b.page / spread) * spread;
+      showPages();
+    }
+    const s = pic.systems[b.system];
+    const H = paper.clientHeight;
+    if (!s || !H) return;
+    const y = pic.pages[b.page].offsetTop + paperIn.offsetTop;
+    const topPad = shown() ? top.offsetHeight : 0, lowPad = shown() ? bottom.offsetHeight : 12;
+    const free = H - topPad - lowPad;
+    const playing = player.state === "playing";
+    // the system with its ties and pedal marks, or - higher than the space - the bar's own staves
+    const fits = s.bottom - s.top + 16 <= free;
+    const y0 = y + (fits ? s.top : b.y), y1 = y + (fits ? s.bottom : b.y + b.h);
+    const at0 = y0 - paper.scrollTop, at1 = y1 - paper.scrollTop;
+    const low = playing && view.layout === "scroll" ? topPad + free * 0.66 : H - lowPad;
+    if (at0 >= topPad && at1 <= Math.max(low, topPad + (y1 - y0) + 1)) return;
+    if (view.layout !== "scroll") {
+      // the page as a whole when it fits, else as little as needed
+      const need = at0 < topPad ? at0 - topPad - 8 : at1 - (H - lowPad) + 8;
+      const pageTop = y - (H - pic.pages[b.page].offsetHeight) / 2;
+      return scrollTo(playing && !shown() ? pageTop : paper.scrollTop + need, !jump);
+    }
+    const lead = Math.max(0, Math.min(LEAD, free - (y1 - y0)));
+    scrollTo(y0 - topPad - lead, !jump);
+  }
+  function showPages() {
+    const paged = view.layout !== "scroll";
+    root.classList.toggle("paged", paged);
+    root.classList.toggle("spread", paged && spread > 1);
+    pic.show(paged ? page : null, spread);
+    head.hidden = by.hidden = paged && page > 0;
+    drawControls();
+  }
+  function turnPage(d: -1 | 1): boolean {
+    if (!marks) return false;
+    if (view.layout === "scroll") {
+      const free = paper.clientHeight - (shown() ? top.offsetHeight + bottom.offsetHeight : 0);
+      scrollTo(paper.scrollTop + d * Math.max(120, free * 0.85), true);
+      return true;
+    }
+    const to = page + d * spread;
+    if (to < 0 || to >= pic.pages.length) return false;
+    page = to;
+    showPages();
+    scrollTo(pic.pages[page].offsetTop + paperIn.offsetTop - (paper.clientHeight - pic.pages[page].offsetHeight) / 2, false);
+    return true;
+  }
+  const turner = new PageTurner({ turn: (d) => turnPage(d) });
+  turner.mode = view.pageTurn;
+  const onMidi = (e: Event) => {
+    const m = (e as CustomEvent<Uint8Array>).detail;
+    if (m) turner.feed(m, !!marks && player.state !== "playing" && me.top);
+  };
+  ctx.midi.addEventListener("midi", onMidi);
+
+  // ---- layout ----
+  const opts = () => {
+    const o = layoutFor({ width: paper.clientWidth, height: paper.clientHeight, layout: view.layout, zoom: view.zoom, transpose: prefs.transpose });
+    spread = o.spread;
+    const { spread: _s, ...l } = o;
+    return l;
+  };
+  function draw(svgs: string[]) {
+    laidW = paper.clientWidth;
+    laidH = paper.clientHeight;
+    pic.show(null, 1);
+    pic.draw(svgs, marks!);
+    pic.setMuted(prefs.mute);
+    const id = marks!.measures[Math.max(0, cur)]?.id;
+    pic.setBar(id ?? null);
+    const b = id ? pic.boxes.get(id) : undefined;
+    page = b ? Math.floor(b.page / spread) * spread : 0;
+    showPages();
+    keepInView(true);
+  }
+  function relayout() {
+    if (!engine || !marks || dead) return;
+    draw(engine.layout(opts()));
+    applyLoop();
+  }
+  function setZoom(z: number) {
+    const v = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(z * 100) / 100));
+    if (v === view.zoom) return;
+    view.zoom = v;
+    saveViewPrefs(view);
+    relayout();
+    drawControls();
+  }
+  function transpose(v: number) {
+    const to = Math.max(-12, Math.min(12, v));
+    if (!engine || !doc || to === prefs.transpose) return;
+    prefs.transpose = to;
+    keep();
+    const pos = player.position, was = player.state;
+    const r = engine.load(doc.xml, opts());
+    if (!r) return;
+    take(r);
+    player.load(events(), marks!.end);
+    player.setRate(prefs.rate);
+    cur = -1;
+    draw(r.pages);
+    applyLoop();
+    player.seek(pos);
+    if (was === "playing") player.play();
+    drawControls();
+  }
+  function take(r: Rendered) {
+    marks = timemapMarks(r.timemap, r.expansion);
+    midi = r.midi;
+    staves = smfStaves(r.midi);
+    firstPass = new Map();
+    marks.measures.forEach((m, i) => { if (!firstPass.has(m.id)) firstPass.set(m.id, i); });
+  }
+  let sizeTimer: ReturnType<typeof setTimeout> | null = null;
+  const onSize = () => {
+    if (sizeTimer) clearTimeout(sizeTimer);
+    sizeTimer = setTimeout(() => {
+      const w = paper.clientWidth, hh = paper.clientHeight;
+      if (!w || (Math.abs(w - laidW) < 16 && (view.layout === "scroll" || Math.abs(hh - laidH) < 16))) return;
+      relayout();
+    }, 200);
+  };
+  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(onSize) : null;
+  ro?.observe(paper);
+
+  // ---- touch, mouse, keys on the paper ----
+  let noTap = 0;
+  paper.addEventListener("click", (e: MouseEvent) => {
+    if (performance.now() < noTap || (e.target as Element).closest?.("a, button")) return;
+    if (prac.open || !menuBox.hidden) { prac.toggle(false); closeMenu(); return; }
+    if (player.state === "playing") {
+      showBars(!shown());
+      hideLater();
+      return;
+    }
+    const id = marks && pic.barAt(e.clientX, e.clientY, e.target);
+    const i = id ? firstPass.get(id) : undefined;
+    if (i === undefined) return showBars(!shown());
+    // a bar played twice: the pass being looked at stays when it is the same bar's neighbour in time
+    const near = marks!.measures.reduce((best, m, k) => (m.id === id && Math.abs(k - cur) < Math.abs(best - cur) && cur > 0 && marks!.measures[cur].pass === m.pass ? k : best), i);
+    player.seek(marks!.measures[near].t);
+  });
+  // two fingers: the picture follows at once, the engraving when they lift
+  let pinch: { d: number; z: number; k: number } | null = null;
+  let swipe: { x: number; y: number } | null = null;
+  const dist = (e: TouchEvent) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  paper.addEventListener("touchstart", (e) => {
+    stopScroll();
+    swipe = e.touches.length === 1 && view.layout !== "scroll" ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+    if (e.touches.length !== 2 || !marks) return;
+    pinch = { d: Math.max(1, dist(e)), z: view.zoom, k: 1 };
+    const r = pic.el.getBoundingClientRect();
+    pic.el.style.transformOrigin = `50% ${(e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top}px`;
+  }, { passive: true });
+  paper.addEventListener("touchmove", (e) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    pinch.k = Math.max(ZOOM_MIN / pinch.z, Math.min(ZOOM_MAX / pinch.z, dist(e) / pinch.d));
+    pic.el.style.transform = `scale(${pinch.k})`;
+  }, { passive: false });
+  const touchEnd = (e: TouchEvent) => {
+    if (pinch && e.touches.length < 2) {
+      const z = pinch.z * pinch.k;
+      pinch = null;
+      noTap = performance.now() + 350;
+      pic.el.style.transform = pic.el.style.transformOrigin = "";
+      setZoom(z);
+      return;
+    }
+    const c = e.changedTouches?.[0];
+    if (swipe && c && e.type === "touchend" && !e.touches.length) {
+      const dx = c.clientX - swipe.x, dy = c.clientY - swipe.y;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy) && player.state !== "playing") {
+        noTap = performance.now() + 350;
+        turnPage(dx < 0 ? 1 : -1);
+      }
+    }
+    swipe = null;
+  };
+  paper.addEventListener("touchend", touchEnd);
+  paper.addEventListener("touchcancel", touchEnd);
+  paper.addEventListener("wheel", (e) => {
+    stopScroll();
+    if (!e.ctrlKey || !marks) return;
+    e.preventDefault();
+    if (performance.now() < noTap) return;
+    noTap = performance.now() + 120;
+    setZoom(e.deltaY < 0 ? view.zoom * 1.15 : view.zoom / 1.15);
+  }, { passive: false });
+  root.addEventListener("keydown", (e: KeyboardEvent) => {
+    const el = e.target as Element;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Tab") { showBars(true); hideLater(); return; }
+    if (el.closest("input, select, .fv-prac")) return;
+    const act: Record<string, () => void> = {
+      ArrowLeft: () => stepBar(-1), ArrowRight: () => stepBar(1), Home: () => player.seek(0),
+      PageUp: () => turnPage(-1), PageDown: () => turnPage(1),
+    };
+    if (e.key === " " && !el.closest("button, a")) act[" "] = playPause;
+    if (!act[e.key]) return;
+    e.preventDefault();
+    act[e.key]();
+  });
+
+  // ---- save or export ----
+  let menuLayer: Layer | null = null;
+  const closeMenu = () => menuLayer?.close();
+  function menu() {
+    if (menuLayer) return closeMenu();
+    const w = doc?.written;
+    if (!w) return;
+    const names = exportNames();
+    const item = (act: string, text: string, run: (e: Event) => void) => h("button", { type: "button", "data-act": act, onclick: run }, text);
+    const file = (k: "xml" | "mid") => () => { closeMenu(); void exportFile(w, k).then((s) => toast(s)); };
+    menuBox.replaceChildren(
+      ...(doc!.keep ? [item("keep", t("Save to recordings"), () => {
+        closeMenu();
+        void doc!.keep!().then((ok) => {
+          if (ok && doc) doc.keep = undefined;
+          toast(ok ? t("Saved to recordings.") : t("The recording could not be saved."));
+        });
+      })] : []),
+      item("export-xml", names.xml, file("xml")),
+      item("export-mid", names.mid, file("mid")),
+      ...(canSendToPiano(ctx) ? [item("to-piano", t("Put into the piano"), () => { closeMenu(); player.pause(); sendToPiano(ctx, w); })] : []));
+    menuBox.hidden = false;
+    share.setAttribute("aria-expanded", "true");
+    menuLayer = openLayer(() => {
+      menuLayer = null;
+      menuBox.hidden = true;
+      share.setAttribute("aria-expanded", "false");
+      if (menuBox.contains(document.activeElement)) share.focus({ preventScroll: true });
+    });
+    menuBox.querySelector("button")?.focus({ preventScroll: true });
+  }
+
+  // ---- life ----
+  const onVis = () => { if (document.hidden) player.pause(); };
+  const onLeave = () => player.pause();
+  document.addEventListener("visibilitychange", onVis);
+  window.addEventListener("pagehide", onLeave);
+
+  const me: Mounted = mountView(root, () => {
+    dead = true;
+    player.stop();
+    turner.cancel();
+    stopScroll();
+    awake.dispose();
+    ro?.disconnect();
+    if (sizeTimer) clearTimeout(sizeTimer);
+    if (hideTimer) clearTimeout(hideTimer);
+    ctx.midi.removeEventListener("midi", onMidi);
+    document.removeEventListener("visibilitychange", onVis);
+    window.removeEventListener("pagehide", onLeave);
+    closed();
+  });
+
+  const say = (text: string, error = false) => {
+    setText(note, text);
+    note.hidden = !text;
+    root.classList.toggle("loading", !!text && !error);
+    paperIn.hidden = !!text;
+    bottom.hidden = !!text;
+  };
+  drawState("stopped");
+  drawControls();
+  say(t("Loading the score…"));
+
+  return {
+    root,
+    get open() { return me.open; },
+    say,
+    async show(d) {
+      setText(topTitle, d.title);
+      root.setAttribute("aria-label", d.title);
+      if (!engine) {
+        try {
+          engine = await loadEngine();
+        } catch {
+          return say(t("The score engine could not be loaded."), true);
+        }
+        if (dead) return;
+      }
+      hash = scoreHash(d.xml);
+      prefs = loadPrefs(hash);
+      say(""); // the paper has its size only when it is shown
+      let r: Rendered | null = null;
+      try {
+        r = engine.load(d.xml, opts());
+      } catch (e) {
+        console.error(e);
+      }
+      if (!r) return say(t("This score could not be read."), true);
+      doc = d;
+      setText(head, d.title);
+      setText(by, d.composer ?? "");
+      credit.replaceChildren(...[d.attribution, t("Engraving: Verovio (LGPL-3.0).")].filter(Boolean).map((x) => h("span", {}, x)));
+      take(r);
+      prefs.mute = prefs.mute.filter((x) => x < staves);
+      if (prefs.mute.length >= staves) prefs.mute = [];
+      const n = marks!.measures.length;
+      if (prefs.a === null || prefs.b === null || prefs.a >= n || prefs.b >= n || prefs.a > prefs.b) prefs.a = prefs.b = null;
+      player.load(events(), marks!.end);
+      player.setRate(prefs.rate);
+      strip.setBars(marks!.measures);
+      cur = -1;
+      paper.scrollTop = 0;
+      draw(r.pages);
+      applyLoop();
+      share.hidden = !d.written;
+      drawStar();
+      drawTimes(true);
+      drawControls();
+      const start = d.bar === undefined ? 0 : Math.max(0, marks!.measures.findIndex((m) => m.bar === d.bar));
+      player.seek(marks!.measures[start]?.t ?? 0);
+      if (!start) paper.scrollTop = 0;
+    },
+    close: () => me.close(),
+  };
+}

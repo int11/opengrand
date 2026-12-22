@@ -14,6 +14,11 @@ export interface LayoutOptions {
   scale: number;
   /** pages of this height (CSS px) instead of one long page */
   pageHeight?: number;
+  /** without pageHeight: cut the long sheet into pages of at most this height (CSS px), each as high as what is on it,
+   *  so a view can leave out the drawing of what is not in sight */
+  chunkHeight?: number;
+  /** no title and composer above the music (the view shows its own) */
+  noHeader?: boolean;
   /** semitones up (down < 0), -12..12: applied when the score is loaded (the sound and the picture) */
   transpose?: number;
 }
