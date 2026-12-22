@@ -261,6 +261,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
       draw();
     },
     refresh() {
+      imported.refresh();
       if (known) recent = knownIds(loadIds(RECENT_KEY), known);
       last.refresh();
       if (!known) return;

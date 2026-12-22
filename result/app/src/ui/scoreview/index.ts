@@ -8,6 +8,7 @@ import type { LastScore } from "../../state/lastscore.ts";
 import { recordings } from "../../state/recordings.ts";
 import type { AppContext } from "../context.ts";
 import type { FullViews, ScoreOpen } from "../fullviews.ts";
+import { importRead } from "../importpictures.ts";
 import { songFileScore } from "../recscore.ts";
 import type { ScoreSource } from "../scorerec.ts";
 import { recover } from "./keep.ts";
@@ -94,7 +95,10 @@ export function createFullViews(ctx: AppContext): FullViews {
     openScore(o) {
       closeAll();
       const v = show(nameOf(o));
-      void read(o, () => { if (v.open) v.say(t("Writing the score…")); }).then((doc) => (v.open ? v.show(doc) : undefined)).catch((e) => {
+      void read(o, () => { if (v.open) v.say(t("Writing the score…")); }).then((doc) => {
+        if (doc.last?.kind === "import") importRead(doc.last.id, doc.xml);
+        return v.open ? v.show(doc) : undefined;
+      }).catch((e) => {
         if (!v.open) return;
         console.warn("[score]", e);
         v.say(whyNot(e), true);

@@ -66,3 +66,16 @@ test("Verovio: transpose re-engraves in the new key and the MIDI follows; pages 
   const long = eng.layout({ width: 800, scale: 60, transpose: 5 });
   assert.equal(long.length, 1, "one long page");
 });
+
+test("the strip of an imported score's first bars is the picture the library has, and the next score is laid out as ever", async () => {
+  const { firstLine } = await import("../src/score/incipit.ts");
+  const { readScoreFile } = await import("../src/score/mxl.ts");
+  const lib = join(import.meta.dirname, "..", "score-library");
+  const piece = JSON.parse(readFileSync(join(lib, "index.json"), "utf8")).pieces[0] as { id: string; file: string };
+  const eng = await createEngine();
+  const plain = () => eng.load(SAMPLE, { width: 800, scale: 40, noHeader: true })!.pages.map((p) => /<svg[^>]*?width="[^"]*" height="[^"]*"/.exec(p)![0] + (p.match(/class="system"/g) ?? []).length);
+  const before = plain();
+  const pic = await firstLine(await readScoreFile(new Uint8Array(readFileSync(join(lib, "..", piece.file)))), (xml) => eng.load(xml, { width: 0, scale: 40, strip: true })?.pages[0]);
+  assert.equal(pic!.svg, readFileSync(join(lib, "incipits", `${piece.id}.svg`), "utf8").replace(/^<!--\w+-->/, ""));
+  assert.deepEqual(plain(), before);
+});

@@ -8,6 +8,7 @@ import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
 import type { ScoreOpen } from "./fullviews.ts";
 import { type ImportJob, importJobs, onJobs } from "./importjobs.ts";
+import { drawPictures, firstBarsOf } from "./importpictures.ts";
 import { keptRows } from "./keptrow.ts";
 import { onDispose } from "./scope.ts";
 
@@ -28,6 +29,8 @@ export interface ImportedPane {
   /** only the scores these words (folded) are in; how many */
   filter(words: string[]): number;
   full(on: boolean): void;
+  /** a score view was closed: the engraver is free for the pictures */
+  refresh(): void;
 }
 
 export function importedPane(ctx: AppContext, d: { more(): void; changed(): void }): ImportedPane {
@@ -103,8 +106,8 @@ export function importedPane(ctx: AppContext, d: { more(): void; changed(): void
     const shown = all || words.length ? hit : hit.slice(0, SHORT);
     rows.replaceChildren(...shown.map((r) => make({
       id: r.id, title: r.title, acts: ["import-open", "import-more"],
-      sub: new Date(r.created).toLocaleDateString(getLang(), { month: "short", day: "numeric" }),
-      picture: h("span", { class: "mu-inc mu-kind", "data-none": "1" }, importKind(r)),
+      sub: [r.picture && importKind(r), new Date(r.created).toLocaleDateString(getLang(), { month: "short", day: "numeric" })].filter(Boolean).join(" · "),
+      picture: firstBarsOf(r) ?? h("span", { class: "mu-inc mu-kind", "data-none": "1" }, importKind(r)),
       open: () => void open(r),
       rename: (to) => void store.rename(r.id, to).catch(failed),
       ask: t("Delete the score {name}?", { name: r.title }),
@@ -125,6 +128,7 @@ export function importedPane(ctx: AppContext, d: { more(): void; changed(): void
     }
     draw();
     d.changed();
+    void drawPictures(infos);
   };
   onDispose(store.onChange(() => void read()));
   onDispose(onJobs(drawJobs));
@@ -142,5 +146,6 @@ export function importedPane(ctx: AppContext, d: { more(): void; changed(): void
       all = on;
       draw();
     },
+    refresh: () => void drawPictures(infos),
   };
 }

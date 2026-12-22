@@ -1,7 +1,7 @@
 // 「Import」 of the Music tab (ui/musicimport.ts): which kind takes a file, that what was opened stays in 「Sheet music」
 // (ui/musicimported.ts, state/importstore.ts) and opens again, and what is said when a file or the storage is no good.
 import { byText, dom, tapTwice, turns as tick } from "./_dom.ts";
-import { closeAll, setup, top, views, W, xmlOf } from "./_scoreview.ts";
+import { closeAll, fakeEngine, setup, top, views, W, xmlOf } from "./_scoreview.ts";
 import { fakeIdb } from "./_idb.ts";
 import { staffSmf } from "./fixtures/smf2.ts";
 import { afterEach, beforeEach, test } from "node:test";
@@ -38,9 +38,10 @@ afterEach(async () => {
   _resetMusicScoresForTests();
 });
 
+const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++) await tick(5); assert.ok(f(), String(f)); };
 const file = (name: string, data: string | Uint8Array, type = "") => new File([data as BlobPart], name, { type });
-async function music() {
-  const s = await setup();
+async function music(o: Parameters<typeof setup>[0] = {}) {
+  const s = await setup(o);
   const opened: Opened[] = [];
   const real = s.ctx.views!;
   s.ctx.views = { openRecord: real.openRecord, openScore: (o) => (opened.push(o), real.openScore(o)) };
@@ -543,4 +544,46 @@ test("in a browser with real dialogs, whose close event comes later, the importe
   assert.equal(m.q("#import-sheet"), null);
   assert.ok(document.querySelector("html > .fv"), "the score view is still there");
   await m.back();
+});
+
+test("the first bars are drawn once, when no score is open, and stay with the score", async (t) => {
+  const { _setEngineLoaderForTests } = await import("../src/score/load.ts");
+  const { drawPictures } = await import("../src/ui/importpictures.ts");
+  const PIC = '<svg><svg class="definition-scale" viewBox="0 0 30000 3000"><g class="page-margin"><g class="staff"><path d="M900 0 L29000 0" stroke-width="13" /></g></g></svg></svg>';
+  const s = await music();
+  const log = { load: [], layout: [], xml: [] } as import("./_scoreview.ts").Log;
+  const eng = fakeEngine(log);
+  const strips: boolean[] = []; // was a view open then?
+  _setEngineLoaderForTests(async () => ({ ...eng, load: (xml, o) => {
+    if (o.strip) strips.push(views() > 0);
+    const r = eng.load(xml, o)!;
+    return o.strip ? { ...r, pages: [PIC] } : r;
+  } }));
+  t.after(() => _setEngineLoaderForTests(null));
+  await s.pick(file("mine.musicxml", xmlOf("Mine")));
+  await until(() => log.xml.length > 0);
+  await tick(40);
+  assert.deepEqual(strips, [], "the engraver belongs to the open score");
+  assert.equal((await importStore().list())[0]!.picture, undefined);
+  document.dispatchEvent(new W.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await until(() => !!document.querySelector("#imports-list img"));
+  assert.deepEqual(strips, [false]);
+  const img = s.q<HTMLImageElement>("#imports-list img");
+  assert.match(decodeURIComponent(img.getAttribute("src")!), /^data:image\/svg\+xml,<svg xmlns[^>]*viewBox="540 /);
+  assert.match(s.q("#imports-list .mu-sub").textContent!, /^MusicXML · /, "the kind is still told");
+  assert.equal(s.q("#imports-list .mu-row").dataset.bare, undefined);
+  assert.ok(s.q(".mu-last .mu-inc img"), "the card of the last score shows it too");
+  await drawPictures(await importStore().list());
+  assert.equal(strips.length, 1, "once");
+});
+
+test("a score kept before there were pictures gets one; one that cannot be drawn keeps the word for its kind", async () => {
+  let n = 0;
+  await importStore().add({ title: "Old", created: 1, from: "MusicXML" }, { open: { kind: "file", name: "old.musicxml", data: new TextEncoder().encode(xmlOf("Old")) } });
+  const s = await music({ engine: { load: () => (n++, null), layout: () => [] } });
+  await until(() => n > 0);
+  await tick(40);
+  assert.equal((await importStore().list())[0]!.picture, "");
+  assert.equal(s.q("#imports-list .mu-kind").textContent, "MusicXML");
+  assert.equal(n, 1, "not tried again");
 });
