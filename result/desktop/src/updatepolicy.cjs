@@ -6,6 +6,9 @@
 //   { "schema": 1,
 //     "android": { "version": "1.2.0", "versionCode": 14, "file": "OpenGrand-1.2.0-phone.apk", "sha256": "<hex>", "size": n },
 //     "desktop": { "version": "0.3.0", "file": "OpenGrand-0.3.0-win-x64.zip", "sha256": "<hex>", "size": n } }
+// A test (beta) version has one more key, "channel": "beta", and is a GitHub pre-release. `releases/latest` never names
+// a pre-release, so an app with 「시험판도 받기」 off (and every app from before that switch) sees full releases only; with
+// the switch on, the newest version over the list of releases counts, full or test.
 // No signature: trust is HTTPS to api.github.com / github.com and this repository's release. Other keys (e.g. a "sig"
 // that older releases carry) are ignored. The downloaded asset must have exactly `size` bytes and the `sha256`.
 "use strict";
@@ -14,6 +17,7 @@ const path = require("node:path");
 
 const REPO = "int11/opengrand";
 const LATEST_URL = `https://api.github.com/repos/${REPO}/releases/latest`;
+const LIST_URL = `https://api.github.com/repos/${REPO}/releases?per_page=20`;
 const RELEASES_PAGE = `https://github.com/${REPO}/releases/latest`;
 const MANIFEST_NAME = "update.json";
 const MAX_MANIFEST = 64 * 1024;
@@ -42,7 +46,7 @@ function checkEntry(e, what, android) {
   if (android && (!Number.isSafeInteger(e.versionCode) || e.versionCode <= 0)) throw new Error(`${what}.versionCode`);
 }
 
-/** Parse and check update.json text. Returns { schema, android?, desktop? } or throws with err.code "manifest". */
+/** Parse and check update.json text. Returns { schema, beta, android?, desktop? } (beta: any channel but the full one) or throws with err.code "manifest". */
 function verifyManifest(text) {
   const fail = (msg) => Object.assign(new Error(msg), { code: "manifest" });
   if (typeof text !== "string" || text.length > MAX_MANIFEST) throw fail("update.json too large");
@@ -60,7 +64,7 @@ function verifyManifest(text) {
   } catch (e) {
     throw fail(`update.json: bad ${e.message}`);
   }
-  return { schema: 1, android: m.android, desktop: m.desktop };
+  return { schema: 1, beta: m.channel !== undefined && m.channel !== "stable", android: m.android, desktop: m.desktop };
 }
 
 /**
@@ -84,6 +88,15 @@ function releaseAssets(rel) {
     }
   }
   return { tag: typeof rel.tag_name === "string" ? rel.tag_name : "", page: typeof rel.html_url === "string" && /^https:\/\/github\.com\//.test(rel.html_url) ? rel.html_url : RELEASES_PAGE, assets };
+}
+
+/** From the GitHub release list: what releaseAssets() gives for each published release that has an update.json. */
+function releaseList(list) {
+  if (!Array.isArray(list)) throw Object.assign(new Error("releases: not a list"), { code: "manifest" });
+  return list
+    .filter((r) => r && typeof r === "object" && r.draft !== true && Array.isArray(r.assets))
+    .map((r) => ({ ...releaseAssets(r), prerelease: r.prerelease === true }))
+    .filter((r) => r.assets.has(MANIFEST_NAME));
 }
 
 /**
@@ -186,6 +199,7 @@ function safeEntryName(name) {
 module.exports = {
   REPO,
   LATEST_URL,
+  LIST_URL,
   RELEASES_PAGE,
   MANIFEST_NAME,
   MAX_MANIFEST,
@@ -193,6 +207,7 @@ module.exports = {
   verifyManifest,
   httpProblem,
   releaseAssets,
+  releaseList,
   updatePlan,
   helperEnv,
   HELPER_PS1,

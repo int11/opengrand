@@ -358,6 +358,7 @@ function startUpdater() {
   updater = createUpdater({
     fetch: (url, init) => net.fetch(url, init),
     currentVersion: app.getVersion(),
+    currentBeta: require("../package.json").opengrandChannel === "beta", // written by scripts/release_build.mjs --beta
     plan,
     dir: path.join(app.getPath("userData"), "update"),
     log,
@@ -393,6 +394,12 @@ ipcMain.handle("upd:state", (e) => (fromApp(e) && updater ? updState() : null));
 ipcMain.handle("upd:check", async (e) => {
   if (!fromApp(e) || !updater) return null;
   await updater.check();
+  return updState();
+});
+// 「시험판도 받기」: which releases count is this side's decision, so the switch is kept here too
+ipcMain.handle("upd:beta", async (e, on) => {
+  if (!fromApp(e) || !updater) return null;
+  await updater.setBeta(on === true);
   return updState();
 });
 ipcMain.handle("upd:apply", (e) => (fromApp(e) && updater ? updater.apply({ relaunch: true }) : false));

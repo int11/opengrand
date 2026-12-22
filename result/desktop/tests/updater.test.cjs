@@ -383,3 +383,234 @@ test("updater: after the swap the new version reads the helper's result and drop
   assert.equal(fs.existsSync(path.join(s.root, "userData", "update", "staged.json")), false);
   fs.rmSync(s.root, { recursive: true, force: true });
 });
+
+// ---------------------------------------------------------------- test versions (beta channel)
+
+/**
+ * A GitHub with releases like the real one: /releases/latest leaves drafts and pre-releases out (404 when none is left),
+ * /releases lists everything it is given, in the given order.
+ *   rels: [{ v, beta, draft, prerelease, latest, noManifest, noZip, noDesktop, manifest, manifestStatus }]
+ */
+function channelGithub(rels, over = {}) {
+  const calls = [];
+  const bytes = new Map();
+  const gh = { calls, fail: null, onZip: null };
+  const json = rels.map((r) => {
+    const zip = makeZip([["OpenGrand.exe", `exe ${r.v}`, false]]);
+    const file = `OpenGrand-${r.v}-win-x64.zip`;
+    const m = { schema: 1, desktop: { version: r.v, file, sha256: sha256(zip), size: zip.length }, ...(r.beta ? { channel: "beta" } : {}) };
+    if (r.noDesktop) delete m.desktop;
+    const base = `https://dl/${r.v}/`;
+    const assets = [];
+    if (!r.noManifest) assets.push("update.json");
+    if (!r.noZip) assets.push(file);
+    bytes.set(`${base}update.json`, { status: r.manifestStatus || 200, data: Buffer.from(r.manifest ?? JSON.stringify(m)) });
+    bytes.set(base + file, { status: 200, data: zip });
+    return {
+      tag_name: `r${r.v}`, html_url: `https://github.com/int11/opengrand/releases/tag/r${r.v}`,
+      draft: !!r.draft, prerelease: r.prerelease ?? !!r.beta, assets: assets.map((name) => ({ name, browser_download_url: base + name })),
+    };
+  });
+  const res = (status, data) => ({
+    status,
+    json: async () => JSON.parse(data.toString()),
+    text: async () => data.toString(),
+    body: { getReader: () => { let i = 0; return { read: async () => (i >= data.length ? { done: true } : { done: false, value: new Uint8Array(data.subarray(i, (i += 40))) }), cancel: async () => {} }; } },
+  });
+  gh.fetch = async (url) => {
+    calls.push(url);
+    if (gh.fail === "offline") throw new TypeError("fetch failed");
+    if (gh.fail) return res(gh.fail, Buffer.from("{}"));
+    if (url === P.LATEST_URL) {
+      const r = json.find((x) => !x.draft && !x.prerelease);
+      return r ? res(200, Buffer.from(JSON.stringify(r))) : res(404, Buffer.from('{"message":"Not Found"}'));
+    }
+    if (url === P.LIST_URL) return res(200, Buffer.from(over.list ?? JSON.stringify(json)));
+    if (url.endsWith(".zip") && gh.onZip) await gh.onZip(url);
+    const b = bytes.get(url);
+    return b ? res(b.status, b.data) : res(404, Buffer.from(""));
+  };
+  return gh;
+}
+
+function channelSetup(rels, over) {
+  const s = setup();
+  const gh = channelGithub(rels, over);
+  const dir = path.join(s.root, "userData", "update");
+  const staged = () => (fs.existsSync(path.join(dir, "staged.json")) ? JSON.parse(fs.readFileSync(path.join(dir, "staged.json"), "utf8")) : null);
+  return { ...s, gh, dir, staged, mk: (extra = {}) => s.mk({ fetch: gh.fetch, ...extra }), done: () => fs.rmSync(s.root, { recursive: true, force: true }) };
+}
+
+test("the shared fixture's test-version manifest: old keys unchanged, the channel read", () => {
+  assert.equal(P.verifyManifest(FIX.manifest).beta, false);
+  const v = P.verifyManifest(JSON.stringify({ ...JSON.parse(FIX.manifest), channel: "beta" }));
+  assert.equal(v.beta, true);
+  assert.equal(v.desktop.version, "0.3.0");
+});
+
+test("beta off (the default): only releases/latest is asked, a newer test version is not seen", async () => {
+  const s = channelSetup([{ v: "0.5.0", beta: true }, { v: "0.3.0" }]);
+  const u = s.mk();
+  assert.equal(u.state().beta, false);
+  const st = await u.check();
+  assert.equal(st.available, "0.3.0");
+  assert.equal(st.availableBeta, false);
+  assert.ok(!s.gh.calls.includes(P.LIST_URL));
+  s.done();
+});
+
+test("beta off: a repository with test versions only has no release; one marked latest by mistake is not offered", async () => {
+  const only = channelSetup([{ v: "0.5.0", beta: true }]);
+  assert.equal((await only.mk().check()).error, "norelease");
+  only.done();
+  const slip = channelSetup([{ v: "0.5.0", beta: true, prerelease: false }]);
+  assert.equal((await slip.mk().check()).phase, "uptodate");
+  assert.equal(slip.staged(), null);
+  slip.done();
+});
+
+test("beta on: the highest version wins wherever it is in the list, full or test; drafts and unusable releases are passed over", async () => {
+  const s = channelSetup([
+    { v: "0.3.1", beta: true },
+    { v: "0.9.0", beta: true, draft: true },
+    { v: "0.8.0", noManifest: true },
+    { v: "0.7.0", beta: true, manifest: "broken" },
+    { v: "0.6.0", beta: true, noZip: true },
+    { v: "0.5.5", beta: true, manifestStatus: 404 },
+    { v: "0.10.0", noDesktop: true },
+    { v: "0.5.0", beta: true },
+    { v: "0.4.0" },
+  ]);
+  const u = s.mk();
+  assert.equal((await u.setBeta(true)).beta, true);
+  const st = await u.check();
+  assert.equal(st.phase, "ready", JSON.stringify(st));
+  assert.equal(st.available, "0.5.0");
+  assert.equal(st.availableBeta, true);
+  assert.match(st.page, /r0\.5\.0$/);
+  assert.equal(s.staged().beta, true);
+  assert.equal(s.mk().state().availableBeta, true); // a new start offers it again
+  s.done();
+
+  const full = channelSetup([{ v: "0.5.0", beta: true }, { v: "0.6.0" }]);
+  const f = full.mk({ currentVersion: "0.5.0", currentBeta: true });
+  await f.setBeta(true);
+  const st2 = await f.check();
+  assert.equal(st2.available, "0.6.0");
+  assert.equal(st2.availableBeta, false);
+  assert.equal(st2.currentBeta, true);
+  full.done();
+});
+
+test("beta: never back to an older version, neither on nor after switching off", async () => {
+  const s = channelSetup([{ v: "0.4.0", beta: true }, { v: "0.3.0" }]);
+  const u = s.mk({ currentVersion: "0.5.0", currentBeta: true });
+  await u.setBeta(true);
+  assert.equal((await u.check()).phase, "uptodate");
+  await u.setBeta(false);
+  assert.equal((await u.check()).phase, "uptodate");
+  assert.equal(s.staged(), null);
+  s.done();
+});
+
+test("beta on: offline, rate limit, empty list, no update.json, broken only, not a list", async () => {
+  const cases = [
+    [[{ v: "0.5.0", beta: true }], "offline", "offline"],
+    [[{ v: "0.5.0", beta: true }], 403, "ratelimit"],
+    [[{ v: "0.5.0", beta: true }], 429, "ratelimit"],
+    [[], null, "norelease"],
+    [[{ v: "0.5.0", noManifest: true }], null, "norelease"],
+    [[{ v: "0.5.0", manifest: "{}" }], null, "manifest"],
+    // the newest could not be read and nothing newer than this copy is known: not "up to date"
+    [[{ v: "0.5.0", beta: true, manifestStatus: 500 }, { v: "0.2.0" }], null, "http"],
+  ];
+  for (const [rels, fail, kind] of cases) {
+    const s = channelSetup(rels);
+    const u = s.mk();
+    await u.setBeta(true);
+    s.gh.fail = fail;
+    const st = await u.check();
+    assert.equal(st.error, kind, JSON.stringify([rels, st]));
+    s.done();
+  }
+  const odd = channelSetup([], { list: '{"message":"x"}' });
+  const u = odd.mk();
+  await u.setBeta(true);
+  assert.equal((await u.check()).error, "manifest");
+  odd.done();
+});
+
+test("switching off: a staged test version is deleted and never applied; the switch is kept over a restart", async () => {
+  const s = channelSetup([{ v: "0.5.0", beta: true }, { v: "0.2.0" }]);
+  const u = s.mk();
+  await u.setBeta(true);
+  assert.equal((await u.check()).phase, "ready");
+  assert.equal(s.mk().state().beta, true);
+  const st = await u.setBeta(false);
+  assert.equal(st.phase, "idle");
+  assert.equal(st.available, undefined);
+  assert.equal(fs.existsSync(s.plan.newDir), false);
+  assert.equal(s.staged(), null);
+  assert.equal(u.apply({ relaunch: false }), false); // quitting swaps nothing in
+  assert.equal(s.mk().state().beta, false);
+  assert.equal((await u.check()).phase, "uptodate");
+  s.done();
+});
+
+test("switching off keeps a staged full version", async () => {
+  const s = channelSetup([{ v: "0.4.0", beta: true }, { v: "0.5.0" }]);
+  const u = s.mk();
+  await u.setBeta(true);
+  await u.check();
+  const st = await u.setBeta(false);
+  assert.equal(st.phase, "ready");
+  assert.equal(st.available, "0.5.0");
+  assert.equal(await u.apply({ relaunch: false }), true);
+  // the helper has started: too late to change
+  assert.equal((await u.setBeta(true)).beta, false);
+  s.done();
+});
+
+test("switching off during the download: stopped, nothing staged, the next check follows the new setting", async () => {
+  const s = channelSetup([{ v: "0.5.0", beta: true }, { v: "0.3.0" }]);
+  const u = s.mk();
+  await u.setBeta(true);
+  let off;
+  s.gh.onZip = () => { s.gh.onZip = null; off = u.setBeta(false); };
+  const st = await u.check();
+  assert.notEqual(st.phase, "ready");
+  assert.equal((await off).phase, "idle");
+  assert.equal(s.staged(), null);
+  assert.equal(fs.existsSync(s.plan.newDir), false);
+  assert.deepEqual(fs.readdirSync(s.dir), []);
+  assert.equal((await u.check()).available, "0.3.0");
+  s.done();
+});
+
+test("a staged test version left behind by an interrupted switch-off is deleted at the next start", async () => {
+  const s = channelSetup([{ v: "0.5.0", beta: true }]);
+  const u = s.mk();
+  await u.setBeta(true);
+  await u.check();
+  fs.rmSync(path.join(s.dir, "channel.json"));
+  assert.equal(s.mk().state().phase, "idle");
+  assert.equal(fs.existsSync(s.plan.newDir), false);
+  assert.equal(s.staged(), null);
+  s.done();
+});
+
+test("beta on: size and sha256 are still checked", async () => {
+  const s = channelSetup([{ v: "0.5.0", beta: true }]);
+  const orig = s.gh.fetch;
+  const u = s.mk({ fetch: async (url, init) => {
+    const r = await orig(url, init);
+    if (!url.endsWith("update.json")) return r;
+    const t = JSON.parse(await r.text());
+    t.desktop.sha256 = "0".repeat(64);
+    return { ...r, text: async () => JSON.stringify(t) };
+  } });
+  await u.setBeta(true);
+  assert.equal((await u.check()).error, "sha256");
+  assert.equal(s.staged(), null);
+  s.done();
+});
