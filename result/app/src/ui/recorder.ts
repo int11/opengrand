@@ -137,8 +137,11 @@ export interface RecorderCore {
   usb: UsbPane;
   /** ● into the piano's recorder: standby, or the question that must be answered first */
   rec(): void;
-  /** stop what plays (a USB file, a piano song) as one transport job; never while recording */
-  quiet(): Promise<void>;
+  /** stop what plays (a USB file, a piano song) as one transport job; never while recording. false: a newer request
+   *  replaced it, so something else may play or record now - the caller starts nothing */
+  quiet(): Promise<boolean>;
+  /** end the piano's recording, or its wait for one: the same as the bar's ■ */
+  stop(): void;
   /** a piano song plays or is paused, or a USB file plays */
   running(): boolean;
   /** a recording runs or waits for its first key */
@@ -415,7 +418,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   };
   const recTap = () => {
     note.textContent = "";
-    if (isRecState(m.state)) return standby(false);
+    if (isRecState(m.state)) return stop(); // the button says 「Stop recording」 (ui/screens/music.ts)
     if (refuseTable()) return;
     // a recording goes to the piano song: the bar shows it from here on
     setSrc("internal");
@@ -458,7 +461,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       if (m.rec) await op(RecorderCmd.Stop);
       else kawai(MUSIC_CMD.Stop);
     }
-  }, { kind: "stop" }).then(() => {});
+  }, { kind: "stop" });
   const saved = saveSheet(ctx, "save-sheet", {
     lock, formats: KINDS.piano.saveTo, quiet,
     refresh: () => usb.reload(),
@@ -780,7 +783,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   renderNow();
   const running = () => m.state === 0 || m.state === 1 || usbAnyRunning(pb);
   return {
-    bar: panel, sheet: saved.el, songs: list, usb, rec: recTap, quiet, running,
+    bar: panel, sheet: saved.el, songs: list, usb, rec: recTap, quiet, stop, running,
     recording: () => isRecState(m.state),
     refresh: () => {
       renderSongs(); // what was written is noted in the shared list

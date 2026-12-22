@@ -36,8 +36,12 @@ export interface AppContext {
   /** the full-screen score and recording views; unset where there is no score view (the panel) */
   views?: FullViews;
   /** end what the piano or the panel plays (a piano song, a USB file, a built-in song) before this app plays or records;
-   *  null when nothing does. Set by the Music tab, which owns those players, while it is shown */
-  hush?(): Promise<void> | null;
+   *  null when nothing does. false: a newer request took its place, so this app starts nothing. Set by the Music tab,
+   *  which owns those players, while it is shown */
+  hush?(): Promise<boolean | void> | null;
+  /** the piano's own recorder records, waits for the first key or counts in: nothing of this app may sound into it.
+   *  `stop` ends it as the player bar's ■ does; null when it does not record. Set with hush */
+  pianoRec?(): { stop(): void } | null;
 }
 
 export interface AppHooks {

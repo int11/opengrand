@@ -210,12 +210,14 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
       builtin.stopOwn();
       return rec.running() ? rec.quiet() : null;
     };
+    const pianoRecNow = () => (rec.recording() ? { stop: () => rec.stop() } : null);
     ctx.hush = hush;
+    ctx.pianoRec = pianoRecNow;
     // the lists use the whole width of a wide window (styles/musicapp.css); the other tabs keep the page's
     document.body.classList.add("mu-wide");
     onDispose(() => {
       if (ctx.hush !== hush) return; // the tab was built again before this one went
-      ctx.hush = undefined;
+      ctx.hush = ctx.pianoRec = undefined;
       document.body.classList.remove("mu-wide");
     });
   }
