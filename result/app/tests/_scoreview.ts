@@ -54,8 +54,9 @@ export const xmlOf = (title = "Two staves", numbers = ["1", "2", "3"]) => '<scor
   + numbers.map((n, i) => `<measure number="${n}">${i ? "" : "<attributes><time><beats>2</beats><beat-type>4</beat-type></time></attributes>"}</measure>`).join("") + "</part></score-partwise>";
 
 /** The app's page as the shell builds it, a fake piano on the other side of the link, the views in ctx.views. `echo`: the
- *  app's channel-10 notes come back from the piano as a MIDI thru would send them. */
-export async function setup(o: { engine?: Engine; offline?: boolean; echo?: boolean } = {}) {
+ *  app's channel-10 notes come back from the piano as a MIDI thru would send them. `o` may change later: `other` takes
+ *  the session's place. */
+export async function setup(o: { engine?: Engine; offline?: boolean; echo?: boolean; other?: unknown } = {}) {
   const p = await pianoPair();
   p.piano.onMessage((m) => {
     p.sent.push(toHex(m));
@@ -65,7 +66,7 @@ export async function setup(o: { engine?: Engine; offline?: boolean; echo?: bool
   });
   const store = new ParamStore();
   store.attach(p.session);
-  const ctx = createContext(store, { session: () => (o.offline ? null : p.session) });
+  const ctx = createContext(store, { session: () => (o.offline ? null : (o.other as typeof p.session | undefined) ?? p.session) });
   p.session.onMidi((m) => ctx.midi.dispatchEvent(new CustomEvent("midi", { detail: m }))); // as main.ts
   const log: Log = { load: [], layout: [], xml: [] };
   _setEngineLoaderForTests(async () => o.engine ?? fakeEngine(log));

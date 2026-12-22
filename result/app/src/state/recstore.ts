@@ -27,6 +27,7 @@ export function idbRecordingStore(idb: IDBFactory | null | undefined): Recording
       return r && { info: r.info, xml: r.data.xml, smf: r.data.smf };
     },
     add: (r) => s.add(r.info, { xml: r.xml, smf: r.smf }),
+    update: (id, r) => s.replace(id, r.info, { xml: r.xml, smf: r.smf }),
   };
 }
 

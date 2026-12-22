@@ -1,10 +1,11 @@
 // A recording (or a song file) written down as a score, ready to be shown, kept (state/recordings.ts) and exported.
 import { t } from "../../i18n.ts";
-import { barMs, quarterMs, toSmf, type Meter, type Recording } from "../../score/capture.ts";
+import { readSmf } from "../../protocol/kso.ts";
+import { barMs, quarterMs, recordingOf, toSmf, type Meter, type Recording } from "../../score/capture.ts";
 import { keyName } from "../../score/key.ts";
 import { toMusicXml } from "../../score/musicxml.ts";
 import type { WriteReply } from "../../score/writeworker.ts";
-import { recordings, type RecordingInfo } from "../../state/recordings.ts";
+import { recordings, type RecordingData, type RecordingInfo } from "../../state/recordings.ts";
 import type { ScoreSource } from "../scorerec.ts";
 import { barCount, type Written } from "./exports.ts";
 import { keyLabel } from "./parts.ts";
@@ -68,10 +69,70 @@ export async function writeDownAsync(src: ScoreSource, busy?: () => void): Promi
   }
 }
 
+/** MusicXML under another title. */
+function titled(xml: string, title: string): string {
+  const esc = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return xml.replace(/<movement-title>[^<]*</, () => `<movement-title>${esc}<`);
+}
+
 /** The same score under another name. */
 export function retitle(w: Take, title: string): Take {
-  const esc = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  return { ...w, title, xml: w.xml.replace(/<movement-title>[^<]*</, () => `<movement-title>${esc}<`), info: { ...w.info, title } };
+  return { ...w, title, xml: titled(w.xml, title), info: { ...w.info, title } };
+}
+
+/** The recording itself with no score yet (xml ""): enough to write it down later (storedTake). `live`: keep.ts. */
+export function rawTake({ rec, title, opts, smf }: ScoreSource, live?: string): Take {
+  const m = rec.meter ?? opts.meter ?? { bpm: 120, beats: 4, beatType: 4 };
+  return {
+    title,
+    xml: "",
+    smf: smf ?? toSmf(rec),
+    meter: { beats: m.beats, beatType: m.beatType },
+    info: {
+      title,
+      created: Date.now(),
+      bars: 0,
+      key: "",
+      bpm: Math.round(m.bpm),
+      notes: rec.notes.length,
+      durationMs: Math.max(0, Math.round(rec.length - rec.countIn)),
+      raw: { countIn: rec.countIn, length: rec.length, meter: rec.meter, origin: opts.origin, free: opts.free, live },
+    },
+  };
+}
+
+/** What rawTake() was made from. */
+function sourceOf({ info, smf }: RecordingData): ScoreSource {
+  const r = info.raw!;
+  const f = readSmf(smf);
+  const ms = 60000 / (f.ppq * (r.meter?.bpm ?? 120)); // capture.ts toSmf: one tempo throughout
+  const events = f.events.filter((e) => e.status < 0xf0).map((e) => ({ t: e.tick * ms, msg: Uint8Array.of(e.status, e.d1, e.d2) }));
+  const rec = recordingOf(events, { countIn: r.countIn, meter: r.meter, length: r.length });
+  return { rec, title: info.title, smf, opts: { follow: true, meter: r.meter, origin: r.origin, free: r.free } };
+}
+
+/** A recording of the app as it is shown and exported: its score under its present title, written down now (and kept)
+ *  when it has none yet. null = it is not there; throws, with the reason for the user, when it cannot be written down -
+ *  the recording stays. */
+export async function storedTake(id: string, busy?: () => void): Promise<Written | null> {
+  const store = recordings();
+  const r = await store?.get(id);
+  if (!store || !r) return null;
+  if (!r.info.raw) return { title: r.info.title, xml: titled(r.xml, r.info.title), smf: r.smf };
+  let take: Take;
+  try {
+    take = await writeDownAsync(sourceOf(r), busy);
+  } catch (e) {
+    console.error("[score]", e);
+    throw new Error(t("This recording could not be written down as a score. The playing itself is safe in My recordings, and can be saved from there as a MIDI file."));
+  }
+  const now = (await store.get(id))?.info; // renamed or deleted meanwhile
+  const w = now ? retitle(take, now.title) : take;
+  if (now?.raw) {
+    await store.update?.(id, { info: { ...w.info, created: now.created }, xml: w.xml, smf: w.smf })
+      .catch((e) => console.error("[recordings]", e)); // shown all the same, and written down again next time
+  }
+  return w;
 }
 
 function takeOf(src: ScoreSource, { xml, transcription: tr }: Score): Take {

@@ -9,9 +9,13 @@ import type { AppContext } from "../context.ts";
 import type { FullViews, ScoreOpen } from "../fullviews.ts";
 import { songFileScore } from "../recscore.ts";
 import type { ScoreSource } from "../scorerec.ts";
+import { recover } from "./keep.ts";
+import { dropOldEntries } from "./layers.ts";
+import { toast } from "./parts.ts";
 import { openRecordView, type RecordView } from "./record.ts";
+import { addRecStrings } from "./strings.ts";
 import { openScoreView, type ScoreDoc, type ScoreView } from "./view.ts";
-import { keepTake, writeDownAsync } from "./written.ts";
+import { keepTake, storedTake, writeDownAsync } from "./written.ts";
 
 /** Why it cannot be shown: a text for the reader. */
 class Say extends Error {}
@@ -29,9 +33,9 @@ async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
     return { ...(await fromSource(o.source, busy)), bar: o.bar, last: last("import", o.kept) };
   }
   if (o.kind === "recording") {
-    const r = await recordings()?.get(o.id);
-    if (!r) throw new Say(t("This recording is no longer here."));
-    return { xml: r.xml, title: r.info.title, written: { title: r.info.title, xml: r.xml, smf: r.smf }, bar: o.bar, last: last("recording", o.id) };
+    const w = await storedTake(o.id, busy).catch((e) => { throw new Say((e as Error).message); });
+    if (!w) throw new Say(t("This recording is no longer here."));
+    return { xml: w.xml, title: w.title, written: w, bar: o.bar, last: last("recording", o.id) };
   }
   if (o.kind === "file") {
     const from = { bar: o.bar, last: last("import", o.kept) };
@@ -53,7 +57,15 @@ async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
 
 const nameOf = (o: ScoreOpen): string => (o.kind === "source" ? o.source.title : o.kind === "file" ? o.title || o.name : t("Sheet music"));
 
+/** Once at the start of the app, after createFullViews: what an earlier run of the page left behind. */
+export function resumeFullViews(ctx: AppContext): void {
+  dropOldEntries();
+  void recover((r) => toast(t("The app closed while you were recording. What you had played is in My recordings: {name}", { name: r.title }), 15000,
+    { label: t("Open as score"), run: () => ctx.views?.openScore({ kind: "recording", id: r.id }) })).catch((e) => console.error("[recordings]", e));
+}
+
 export function createFullViews(ctx: AppContext): FullViews {
+  addRecStrings();
   let score: ScoreView | null = null;
   let record: RecordView | null = null;
   const closeAll = () => {

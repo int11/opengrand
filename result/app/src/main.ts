@@ -24,7 +24,7 @@ import { DisplayController } from "./ui/display.ts";
 import { h } from "./ui/dom.ts";
 import { fullViewHost } from "./ui/fullviewhost.ts";
 import { initRecordingStore } from "./state/recstore.ts";
-import { createFullViews } from "./ui/scoreview/index.ts";
+import { createFullViews, resumeFullViews } from "./ui/scoreview/index.ts";
 import { APP_VERSION, infoScreen } from "./ui/info.ts";
 import { confirmLoaderOnConnect } from "./ui/otaloader.ts";
 import { installPanelScreenGlobals } from "./ui/panelscreenbox.ts";
@@ -139,6 +139,7 @@ const conn = new ConnectionManager({
   onSession: (s) => {
     session = s;
     if (s) attachSession(s);
+    if (typeof __NO_SCORE__ === "undefined") ctx.midi.dispatchEvent(new Event("session")); // ui/scoreview/link.ts
   },
   wake: (s) => autoWake(s),
   // displaced right after connecting = the panel's start-up CONNECT (one-binding firmware): say so, take nothing back.
@@ -283,6 +284,7 @@ if (typeof __NO_SCORE__ === "undefined") {
   initRecordingStore();
   ctx.views = createFullViews(ctx);
   fullViewHost([header, nav, main]);
+  resumeFullViews(ctx);
 }
 if (embedded) document.body.classList.add("panel");
 if (kwmShell) document.body.classList.add("kwm");

@@ -7,7 +7,8 @@ import { barMs, recordingOf, type Meter, type TimedMessage } from "../src/score/
 import { createEngine } from "../src/score/engine.ts";
 import { readScoreFile } from "../src/score/mxl.ts";
 import { toMusicXml } from "../src/score/musicxml.ts";
-import { ScorePlayer, type ScoreEvent } from "../src/score/player.ts";
+import { ScorePlayer } from "../src/score/player.ts";
+import type { ScoreEvent } from "../src/score/timeline.ts";
 import { mergeEvents, smfToEvents, timemapMarks } from "../src/score/timeline.ts";
 
 /** `bars` bars of `m` after a bar of count-in, an octave a beat apart from the `step`-th note, a little off the clock. */

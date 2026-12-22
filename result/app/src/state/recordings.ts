@@ -11,6 +11,21 @@ export interface RecordingInfo {
   bpm: number;
   notes: number;
   durationMs: number;
+  /** set = only the recording itself (`smf`) is there and the score is not written down yet: `xml` is "", bars 0, key "".
+   *  What the score will need is in here (ui/scoreview/written.ts storedTake writes it when it is opened). */
+  raw?: RawRecording;
+}
+export interface RawRecording {
+  /** ms from the start of the recording to bar 1 */
+  countIn: number;
+  /** ms */
+  length: number;
+  /** what the player was given, and how to read it (score/transcribe.ts) */
+  meter?: { bpm: number; beats: number; beatType: number };
+  origin?: number;
+  free?: boolean;
+  /** it is still being played, or the app ended while it was: who is recording (ui/scoreview/keep.ts recover) */
+  live?: string;
 }
 export interface RecordingData { info: RecordingInfo; /** MusicXML */ xml: string; /** the recording itself (SMF), lossless */ smf: Uint8Array }
 
@@ -21,6 +36,8 @@ export interface RecordingStore {
   add(r: { info: Omit<RecordingInfo, "id">; xml: string; smf: Uint8Array }): Promise<RecordingInfo>;
   rename(id: string, title: string): Promise<void>;
   remove(id: string): Promise<void>;
+  /** Other contents under the same id; rejects when it is gone. A store without it is given only finished recordings. */
+  update?(id: string, r: { info: Omit<RecordingInfo, "id">; xml: string; smf: Uint8Array }): Promise<void>;
   /** the list changed; returns the unsubscribe */
   onChange(fn: () => void): () => void;
 }
