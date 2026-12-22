@@ -4,8 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const { PerformanceCapture, listenMidi, recordingOf, toSmf, BleClock, barMs } = await import("../src/score/capture.ts");
-const { readSmf } = await import("../src/protocol/kso.ts");
+const { PerformanceCapture, listenMidi, fromBar1, recordingOf, toSmf, BleClock, barMs } = await import("../src/score/capture.ts");
+const { checkKso, ksoToSmf, parseKso, readSmf, smfToKso } = await import("../src/protocol/kso.ts");
 
 test("capture: notes and CC 64/66/67 only, time from start, count-in from the meter, held keys end at stop", () => {
   let now = 1000;
@@ -98,4 +98,49 @@ test("BleClock: 13-bit timestamps unwrap across 8192 ms and keep their spacing i
   // a faster delivery lowers the delay estimate: never later than arrival
   const f = c.at(200, 100380);
   assert.ok(f <= 100380);
+});
+
+/** The piano song a recording becomes: bars, tempos, first bar's meter, note-ons and pedals as [tick (96 a quarter), key / CC, value]. */
+function songOf(rec: import("../src/score/capture.ts").Recording) {
+  const { kso, bars } = smfToKso(fromBar1(toSmf(rec)));
+  assert.equal(checkKso(kso), null);
+  const ev = readSmf(ksoToSmf(kso, { leadBar: false })).events;
+  const of = (st: number) => ev.filter((e) => (e.status & 0xf0) === st).map((e) => [e.tick, e.d1, e.d2]);
+  return { bars, tempos: parseKso(kso).tempos, sig: [...ev.find((e) => e.meta === 0x58)!.data!].slice(0, 2), notes: of(0x90), offs: of(0x80), pedals: of(0xb0) };
+}
+const at = (t: number, ...msg: number[]) => ({ t, msg: Uint8Array.from(msg) });
+
+test("fromBar1: a piano song begins at bar 1, not with the count-in; tempo, meter and pedal as they were there", () => {
+  // field 2026-12-23: 8 bars at 100 bpm after one bar of count-in became 9 bars
+  const meter = { bpm: 100, beats: 4, beatType: 4 };
+  const ev = Array.from({ length: 32 }, (_, i) => [at(2400 + i * 600, 0x90, 60 + (i % 12), 80), at(2900 + i * 600, 0x80, 60 + (i % 12), 0)]).flat();
+  const s = songOf(recordingOf([at(500, 0xb0, 64, 127), at(900, 0xb0, 64, 0), at(2000, 0xb0, 64, 90), at(2100, 0xb0, 67, 40), ...ev, at(3000, 0xb0, 64, 0)], { countIn: 2400, meter }));
+  assert.equal(s.bars, 8);
+  assert.deepEqual(s.notes.map((n) => n[0]), Array.from({ length: 32 }, (_, i) => i * 96));
+  assert.deepEqual(s.tempos, [{ tick: 0, bpm: 100 }]);
+  assert.deepEqual(s.sig, [4, 2]);
+  assert.deepEqual(s.pedals, [[0, 64, 90], [0, 67, 40], [96, 64, 0]]);
+  // 6/8, two bars of count-in, the playing begins in bar 2
+  const six = songOf(recordingOf([at(4500, 0x90, 60, 80), at(5000, 0x80, 60, 0)], { countIn: 3000, meter: { bpm: 120, beats: 6, beatType: 8 } }));
+  assert.deepEqual([six.bars, six.sig, six.notes], [2, [6, 3], [[288, 60, 80]]]);
+});
+
+test("fromBar1: an early key is on bar 1, an upbeat keeps its bar, nothing is lost", () => {
+  const o = { countIn: 4000, meter: { bpm: 120, beats: 4, beatType: 4 } }; // two bars
+  const early = songOf(recordingOf([at(3960, 0x90, 60, 80), at(3990, 0x90, 64, 81), at(3995, 0xb0, 64, 127), at(4005, 0x90, 67, 82), at(4500, 0x80, 60, 0), at(4500, 0x80, 64, 0), at(4500, 0x80, 67, 0)], o));
+  assert.equal(early.bars, 1);
+  assert.deepEqual(early.notes, [[0, 60, 80], [0, 64, 81], [1, 67, 82]]);
+  assert.deepEqual(early.pedals, [[0, 64, 127]]);
+  assert.deepEqual(early.offs.map((n) => n[0]), [96, 96, 96], "released when they were");
+  const up = songOf(recordingOf([at(3750, 0x90, 60, 80), at(3900, 0x80, 60, 0), at(4000, 0x90, 64, 81), at(4500, 0x80, 64, 0)], o));
+  assert.deepEqual([up.bars, up.notes], [2, [[336, 60, 80], [384, 64, 81]]], "one empty bar gone, the upbeat's stays");
+  // let go before bar 1: not a note of bar 1
+  const grace = songOf(recordingOf([at(3950, 0x90, 60, 80), at(3990, 0x80, 60, 0), at(4000, 0x90, 64, 81), at(4500, 0x80, 64, 0)], o));
+  assert.equal(grace.notes.length, 2);
+  assert.equal(grace.notes[1][0], 384);
+});
+
+test("fromBar1: without a count-in, and a file from elsewhere, as it is", () => {
+  const smf = toSmf(recordingOf([at(2500, 0x90, 60, 80), at(3000, 0x80, 60, 0)], { meter: { bpm: 120, beats: 4, beatType: 4 } }));
+  assert.equal(fromBar1(smf), smf);
 });

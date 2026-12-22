@@ -8,7 +8,7 @@
 // on localhost / ?sim), never on the shell or the panel (field 2026-11-01: the phone showed only the simulator).
 // section 5.
 import { t } from "../i18n.ts";
-import type { LinkChoice } from "../state/connection.ts";
+import type { ConnState, LinkChoice } from "../state/connection.ts";
 import type { BtFound } from "../transport/desktop.ts";
 import type { LinkCandidate } from "../transport/link.ts";
 import { h } from "./dom.ts";
@@ -89,7 +89,22 @@ export function deviceRow(c: Shown, inUse: boolean, onPick: () => void): HTMLBut
     h("span", { class: "dev-go" }, inUse ? `✓ ${t("in use")}` : t("Connect")));
 }
 
+const openNow = () => document.querySelector<HTMLDialogElement>("dialog#picker[open]");
+
+/** The piano got connected some other way (reopened by itself): an open picker has nothing left to ask. One opened while
+ *  connected, to choose another device, stays. */
+export function closePickerOnConnect(conn: { state: ConnState; onChange(fn: (s: ConnState) => void): unknown }): void {
+  let was = conn.state.phase;
+  conn.onChange(({ phase }) => {
+    if (was === "connecting" && ["syncing", "ready", "displaced"].includes(phase)) openNow()?.close();
+    was = phase;
+  });
+}
+
+/** Opens the picker; the one already open when there is one (the app opens it by itself as well). */
 export function openPicker(deps: PickerDeps): HTMLDialogElement {
+  const open = openNow();
+  if (open) return open;
   const dlg = h("dialog", { class: "sheet", id: "picker" }) as HTMLDialogElement;
   const list = h("div", { class: "list" }, h("p", { class: "muted" }, t("Searching…")));
   dlg.append(h("h3", {}, t("Connect to the piano")), list, h("button", { onclick: () => dlg.close() }, t("Close")));
