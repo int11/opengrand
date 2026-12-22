@@ -32,6 +32,13 @@ export function tapTwice(el: Element | null): void {
 }
 
 export const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+/**
+ * Like tick, in steps of 2 ms: a chain of replies needs event-loop turns, not only time. One long timer that fires late on
+ * a busy machine (all test files at once) leaves the chain half done. Takes longer than `ms`: not for tests of real time.
+ */
+export const turns = async (ms = 20): Promise<void> => {
+  for (let left = ms; left > 0; left -= 2) await tick(2);
+};
 
 export function byText<T extends Element = HTMLElement>(root: ParentNode, sel: string, text: string | RegExp): T {
   const el = [...root.querySelectorAll(sel)].find((e) => (typeof text === "string" ? e.textContent?.trim() === text : text.test(e.textContent ?? "")));

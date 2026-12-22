@@ -1,7 +1,7 @@
 // Music tab (ui/screens/music.ts): the built-in songs are the panel app's MIDI files, not the piano's - the tab lists
 // them (protocol/builtinsongs.ts) and plays one only through the panel shell (kwmcore bridge). These tests check the
 // bytes and bridge calls, with a fake shell standing in for the panel.
-import { byText, change, field, pianoPair, tick } from "./_dom.ts";
+import { byText, change, field, pianoPair, turns as tick } from "./_dom.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -361,8 +361,7 @@ test("music tab on the panel: Stop on a new screen ends Concert Magic started fr
   document.body.append(a);
   byText(a, "button", "Concert Magic").click();
   (rows(a)[0].querySelector("button") as HTMLButtonElement).click();
-  // not a fixed wait: with every test file running at once the shell's answers can take longer
-  for (let i = 0; i < 200 && !sent.includes("F0 40 7F 31 08 02 52 1D 7F 05 F7"); i++) await tick(10);
+  await tick(30);
   assert.ok(sent.includes("F0 40 7F 31 08 02 52 1D 7F 05 F7"));
   a.remove();
   const b = S.musicScreen(store);

@@ -1,6 +1,6 @@
 // 「Import」 of the Music tab (ui/musicimport.ts): which kind takes a file, that what was opened stays in 「Sheet music」
 // (ui/musicimported.ts, state/importstore.ts) and opens again, and what is said when a file or the storage is no good.
-import { byText, tapTwice, tick } from "./_dom.ts";
+import { byText, tapTwice, turns as tick } from "./_dom.ts";
 import { closeAll, setup, top, views, W, xmlOf } from "./_scoreview.ts";
 import { fakeIdb } from "./_idb.ts";
 import { staffSmf } from "./fixtures/smf2.ts";
