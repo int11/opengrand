@@ -20,11 +20,13 @@ What fails (one line per finding, exit status 1; a missing --sys file is exit st
            scores inside their .mxl included) and of app.asar, with scripts/leakcheck.allow
   stock    a 16-byte run shared with the stock system file (leakcheck.py StockIndex) in the web build files, app.asar's
            files and the APK's classes*.dex / AndroidManifest.xml / resources.arsc
+Two files of the web build are third-party binaries copied as they are; they pass by their SHA-256 (UPSTREAM).
 The Electron / Chromium runtime files of the desktop zip are only name-checked: they are the upstream binaries.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -50,6 +52,15 @@ RE_WEB = re.compile("^(" + "|".join((
     r"score-library/(mutopia|nifc|beyer|opentiles)/(?P<mxl>[a-z0-9-]+)\.mxl|score-library/incipits/(?P<svg>[a-z0-9-]+)\.svg",
     r"licenses/(NOTICE|GPL-3\.0|LICENSE-EXCEPTION|LGPL-3\.0|Apache-2\.0|(android|onnxruntime|verovio)-parts)\.txt",
 )) + ")$")
+# the two engines the web build copies from npm packages as they are: sha256 of the package's file. Only these exact bytes
+# skip the content rules (they share chance runs and tables with the stock file, like any large binary). A new package
+# version fails until its digest is put here and in leakcheck.allow, from the file in node_modules.
+UPSTREAM = {
+    "score-verovio": "50939c8976c90992c9e20521424d9128066daa0b219ca86bad1578f2dc6eb013",  # verovio 6.4.1 dist/verovio-module.mjs
+    "audio-ort": "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d",  # onnxruntime-web 1.31.1 dist/ort-wasm-simd-threaded.wasm
+}
+# Emscripten's made-up home folder, in the ONNX Runtime loader inside audio-worker-*.js: not a path of anyone's machine
+EMSCRIPTEN_HOME = b'HOME:"/ho' + b'me/web_user"'
 LIBRARY_INDEX = "score-library/index.json"
 MUST_HAVE = ("index.html", "licenses/NOTICE.txt", "licenses/GPL-3.0.txt", "score-library/NOTICE", "audio-models/NOTICE.txt")
 RE_MXL_MEMBER = re.compile(r"^(mimetype|META-INF/container\.xml|[A-Za-z0-9_-]+\.(musicxml|xml))$")
@@ -114,6 +125,11 @@ def scan_web(s: Scan, label: str, prefix: str, z: zipfile.ZipFile, names: list[s
         if piece and piece not in ids:
             s.add(f"{label}!{n}", "layout", "a score that is not in the library's list")
         data = z.read(n)
+        if hashlib.sha256(data).hexdigest() == UPSTREAM.get(sub.rsplit("-", 1)[0]):
+            s.files += 1
+            continue
+        if sub.startswith("audio-worker-"):
+            data = data.replace(EMSCRIPTEN_HOME, b'HOME:""')
         s.content(label, n, data, is_text(sub))
         if m["mxl"]:
             scan_mxl(s, f"{label}!{n}", data)

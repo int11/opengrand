@@ -3,6 +3,7 @@
 
 No Kawai file and no build needed: the "stock file" is made up too.
 """
+import hashlib
 import io
 import json
 import os
@@ -128,6 +129,23 @@ class ReleaseScan(unittest.TestCase):
         self.both({"score-library/CAx9_P06.SYS": b"x"}, "name", "vendor material")
         self.both({"audio-models/basic-pitch.onnx": b"m" + STOCK[100:260]}, "stock", "identical to the stock file")
         self.both({"audio-ort-0A1B2C3D.wasm": STOCK[1000:1100]}, "stock", "identical to the stock file")
+
+    def test_upstream_engine_only_by_its_exact_bytes(self):
+        engine = b"engine " + STOCK[200:300]
+        real = dict(rs.UPSTREAM)
+        rs.UPSTREAM["audio-ort"] = hashlib.sha256(engine).hexdigest()
+        try:
+            self.assertEqual(self.apk({"audio-ort-0A1B2C3D.wasm": engine}), [])
+            self.both({"audio-ort-0A1B2C3D.wasm": engine + b"!"}, "stock", "identical to the stock file")
+            self.both({"score-verovio-0A1B2C3D.js": engine}, "stock", "identical to the stock file")
+        finally:
+            rs.UPSTREAM.clear()
+            rs.UPSTREAM.update(real)
+
+    def test_emscripten_home_only(self):
+        w = "audio-worker-0A1B2C3D.js"
+        self.assertEqual(self.zip({w: b'a={USER:"web_user",' + rs.EMSCRIPTEN_HOME + b"}"}), [])
+        self.both({w: rs.EMSCRIPTEN_HOME + b' "/ho' + b'me/somebody/x"'}, "homepath", "somebody")
 
     def test_outside_the_web_build(self):
         self.assertTrue(any("outside assets/www" in x for x in self.apk({}, {"assets/other/a.txt": b"x"})))
