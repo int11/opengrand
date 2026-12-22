@@ -99,6 +99,23 @@ test("a worker still reading a score nobody wants gives way to the next score", 
   assert.ok(await b);
 });
 
+test("an engine that crashes between two jobs is not asked again: the next score gets a new one at once", async () => {
+  const { desk, all } = await byHand();
+  const a = desk.load("a", O);
+  await settle();
+  all[0].head(); all[0].page(); all[0].over();
+  const first = (await a)!;
+  all[0].onerror!({ message: "out of memory" } as ErrorEvent);
+  assert.ok(all[0].ended);
+  const again = desk.layout(first, { ...O, width: 500 });
+  await settle();
+  assert.equal(all.length, 2);
+  assert.equal(all[0].jobs.length, 1);
+  assert.deepEqual(all[1].jobs.map((j) => j.job.do === "load" && j.job.xml), ["a"], "read again");
+  all[1].head(); all[1].page(); all[1].over();
+  assert.ok(await again);
+});
+
 const breaks: [string, (w: Hand, t: TestContext) => void, RegExp][] = [
   ["throws", (w) => w.say({ n: w.n, error: "RuntimeError: unreachable" }), /unreachable/],
   ["crashes", (w) => w.onerror!({ message: "out of memory" } as ErrorEvent), /out of memory/],

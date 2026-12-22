@@ -67,17 +67,20 @@ function inThread(e: ScoreEngine): Runner {
   };
 }
 
-function inWorker(make: () => EngineWorker): Promise<Runner> {
+/** `died`: the started engine is gone, whether it had a job or not */
+function inWorker(make: () => EngineWorker, died: () => void): Promise<Runner> {
   return new Promise((started, failed) => {
     const w = make();
     let n = 0;
+    let up = false;
     let job: { step(s: Step): void; end(why?: Error): void } | null = null;
     let timer: ReturnType<typeof setTimeout>;
     const kill = (why: Error) => {
       clearTimeout(timer);
       w.onmessage = w.onerror = null;
       w.terminate();
-      failed(why); // nothing when it had started
+      if (up) died();
+      else failed(why);
       const j = job;
       job = null;
       j?.end(why);
@@ -94,6 +97,7 @@ function inWorker(make: () => EngineWorker): Promise<Runner> {
     w.onmessage = ({ data: m }) => {
       if ("ready" in m) {
         clearTimeout(timer);
+        up = true;
         return started({
           run: (j, step) => new Promise<void>((ok, no) => {
             job = { step, end: (why) => (why ? no(why) : ok()) };
@@ -147,7 +151,7 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
     const made: Promise<Runner> = (async () => {
       if (worker) {
         try {
-          return await inWorker(worker);
+          return await inWorker(worker, () => { if (engine === made) drop(); });
         } catch (e) {
           console.warn("[score] no engine worker:", e);
         }
@@ -167,9 +171,10 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
 
   async function work(t: Task): Promise<void> {
     const now: NonNullable<typeof running> = (running = { task: t, runner: null, reads: true });
+    const from = start();
     let runner: Runner;
     try {
-      runner = await start();
+      runner = await from;
     } catch (e) {
       return t.no(e);
     }
@@ -200,7 +205,7 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
         held = { score, transpose: t.o.transpose ?? 0 };
       });
     } catch (e) {
-      drop();
+      if (engine === from) drop();
       return t.no(e);
     }
     if (t.over) return;
