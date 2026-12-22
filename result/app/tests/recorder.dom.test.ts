@@ -104,7 +104,9 @@ function fakeSession(feat2: number, o: { id?: number[]; store?: number; full?: b
         if (store !== 0 && cmd !== 2 && cmd !== 3) return reply(0x1e, [2, 3, cmd]); // table check failed: busy
         if (recState && [1, 4, 5, 6, 7].includes(cmd)) return reply(0x1e, [2, 4, cmd]);
         if (cmd === 1 && song >= 2) return reply(0x1e, [2, 6, cmd]); // nothing recorded
-        if (cmd === 8 && song < 2 && !(arg & 0x100)) return reply(0x1e, [2, 11, cmd]); // the part holds a recording
+        // the part holds a recording (recctl.c rec_arm; listRaw: song 1 = part 1, song 2 = both)
+        const to = (arg & 0x7f) === 0x7f ? recPart : arg & 0x7f;
+        if (cmd === 8 && !(arg & 0x100) && ([1, 3][song] ?? 0) & (to ? 2 : 1)) return reply(0x1e, [2, 11, cmd]);
         if (cmd === 11 && state !== 3 && state !== 5 && state !== 6) return reply(0x1e, [2, 10, cmd]);
         reply(0x1e, [2, 0, cmd]);
         if (cmd === 1) { state = 1; bar = bar || 2; }

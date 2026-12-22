@@ -6,7 +6,8 @@
 // Time: the app sees incoming MIDI as CustomEvent<Uint8Array> "midi" on ctx.midi without the BLE packet timestamp,
 // so the default time is performance.now() at arrival. A transport that has a better clock passes `at` to feed();
 // BleClock turns BLE-MIDI 13-bit timestamps into that clock.
-import { keySigMeta, tempoMeta, textMeta, timeSigMeta, writeSmf, type SmfEvent } from "./smfwrite.ts";
+import { readSmf } from "../protocol/kso.ts";
+import { keySigMeta, meta, tempoMeta, textMeta, timeSigMeta, writeSmf, type SmfEvent } from "./smfwrite.ts";
 
 export const CAPTURE_CC = [64, 66, 67] as const;
 
@@ -168,6 +169,8 @@ export interface SmfOptions {
   key?: { fifths: number; minor: boolean };
 }
 
+const BAR1 = "bar 1";
+
 /**
  * The recording as SMF format 1: track 0 = tempo (the given one, else 120), time signature, a "bar 1" marker at the
  * end of the count-in; track 1 = the messages as received, at ppq ticks per quarter. Tick 0 = start of capture.
@@ -179,7 +182,7 @@ export function toSmf(rec: Recording, o: SmfOptions = {}): Uint8Array {
   const conductor: SmfEvent[] = [{ tick: 0, bytes: tempoMeta(bpm) }];
   if (rec.meter) conductor.push({ tick: 0, bytes: timeSigMeta(rec.meter.beats, rec.meter.beatType) });
   if (o.key) conductor.push({ tick: 0, bytes: keySigMeta(o.key.fifths, o.key.minor) });
-  if (rec.countIn > 0) conductor.push({ tick: tick(rec.countIn), bytes: textMeta(0x06, "bar 1") });
+  if (rec.countIn > 0) conductor.push({ tick: tick(rec.countIn), bytes: textMeta(0x06, BAR1) });
   const notes: SmfEvent[] = [{ tick: 0, bytes: textMeta(0x03, "Piano") }];
   for (const e of rec.events) notes.push({ tick: tick(e.t), bytes: e.msg });
   // keys still held at stop end there
@@ -191,4 +194,36 @@ export function toSmf(rec: Recording, o: SmfOptions = {}): Uint8Array {
   }
   for (const k of held) notes.push({ tick: tick(rec.length), bytes: Uint8Array.of(0x80 | (k >> 7), k & 0x7f, 0) });
   return writeSmf(ppq, [conductor, notes], 1);
+}
+
+/**
+ * A recording's SMF (toSmf) without its count-in, for a piano song: tick 0 = bar 1. Whole bars go, and only those no
+ * note begins in: an upbeat keeps the bar it is in. A key struck up to a 32nd early (as songrec.ts) and still down at
+ * bar 1 is struck there. A pedal has at the new start the value it had. Any other SMF comes back as it is.
+ */
+export function fromBar1(smf: Uint8Array): Uint8Array {
+  const { ppq, events } = readSmf(smf);
+  const isMeta = (e: (typeof events)[number], type: number) => e.status === 0xff && e.meta === type;
+  const bar1 = events.find((e) => isMeta(e, 0x06) && new TextDecoder().decode(e.data) === BAR1)?.tick ?? 0;
+  // toSmf writes one tempo and one meter, at tick 0
+  if (!bar1 || events.some((e) => e.tick > 0 && (isMeta(e, 0x51) || isMeta(e, 0x58)))) return smf;
+  const sig = events.find((e) => isMeta(e, 0x58))?.data;
+  const bar = sig ? (ppq * 4 * sig[0]) / 2 ** sig[1] : ppq * 4;
+  const sorted = [...events].sort((a, b) => a.tick - b.tick || a.seq - b.seq);
+  const played = sorted.filter((e) => e.status < 0xf0).map((e) => ({ t: e.tick, msg: Uint8Array.of(e.status, e.d1, e.d2) }));
+  const { notes } = notesOf(played, played.length ? played[played.length - 1].t : 0);
+  const first = notes.filter((n) => n.on < bar1 - ppq / 8 || n.off <= bar1).reduce((a, n) => Math.min(a, n.on), bar1);
+  const start = bar1 - Math.ceil((bar1 - first) / bar) * bar;
+
+  const tracks: SmfEvent[][] = [];
+  const pedals = new Map<number, (typeof events)[number]>(); // the last value of each before the start
+  for (const e of sorted) if (e.tick < start && (e.status & 0xf0) === 0xb0) pedals.set((e.status << 8) | e.d1, e);
+  const before = new Set(pedals.values());
+  for (const e of sorted) {
+    const track = (tracks[e.track] ??= []);
+    if (isMeta(e, 0x2f)) continue; // writeSmf's own
+    if (e.status < 0xf0 && e.tick < start && (e.status & 0xf0) !== 0x90 && !before.has(e)) continue;
+    track.push({ tick: Math.max(0, e.tick - start), bytes: e.status === 0xff ? meta(e.meta!, e.data!) : Uint8Array.of(e.status, e.d1, e.d2) });
+  }
+  return writeSmf(ppq, Array.from(tracks, (t) => t ?? []), 1);
 }

@@ -81,21 +81,26 @@ export function row(label: string, ...kids: (Node | false | null)[]): HTMLElemen
 }
 
 /** A short message over the page; it outlives the view that said it. `act`: a button in it that does something about it. */
-export function toast(text: string, ms = 3500, act?: { label: string; run(): void }): void {
+export function toast(text: string, ms = 3500, act?: { label: string; run(): void }): HTMLElement | null {
   document.querySelectorAll("html > .fv-toast").forEach((x) => x.remove());
-  if (!text) return;
+  if (!text) return null;
   const el = h("div", { class: "fv-toast", role: "status" }, text,
     act && h("button", { type: "button", "data-act": "toast-act", onclick: () => { el.remove(); act.run(); } }, act.label));
   document.documentElement.append(el);
   setTimeout(() => el.remove(), ms);
+  return el;
 }
 
 /** While the piano's own recorder records (or waits to), nothing starts here: what this app plays would go into that
- *  recording. Says so, with a button that ends it. true = refused. */
+ *  recording. Says so until it ends, with a button that ends it. true = refused. */
 export function pianoRecords(ctx: AppContext): boolean {
   const r = ctx.pianoRec?.();
   if (!r) return false;
-  toast(t("Not now: the piano is recording. Stop the recording first."), 8000, { label: t("Stop recording"), run: () => r.stop() });
+  const el = toast(t("Not now: the piano is recording. Stop the recording first."), 8000, { label: t("Stop recording"), run: () => r.stop() });
+  const timer = setInterval(() => {
+    if (!ctx.pianoRec?.()) el?.remove();
+    if (!el?.isConnected) clearInterval(timer);
+  }, 200);
   return true;
 }
 

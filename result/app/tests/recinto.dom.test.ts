@@ -8,7 +8,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 const i18n = await import("../src/i18n.ts");
-const { sendToPiano } = await import("../src/ui/scoreview/topiano.ts");
+const { putIntoSong, sendToPiano } = await import("../src/ui/scoreview/topiano.ts");
 beforeEach(() => i18n.setLang("en"));
 afterEach(closeAll);
 
@@ -139,5 +139,16 @@ test("a score into the stock: refused while the piano records; what plays is sto
   await put(w, 3);
   assert.deepEqual(w.st.files, ["T.KSO > 3"]);
   assert.ok(w.tx.indexOf(MUSIC(2)) >= 0 && w.tx.indexOf(MUSIC(2)) < w.tx.indexOf(SELECT(3)), w.tx.join("\n"));
+  w.el.remove();
+});
+
+test("a score put into a song: the line over the list counts it as the rows do", async () => {
+  const w = await stockPiano(LAYOUT(), disk());
+  await w.scan();
+  assert.equal(w.q("#songs-status")!.textContent, "2 of 10 songs recorded");
+  await putIntoSong(w.ctx, { smf, title: "A" } as never, 4, () => {});
+  await tick(300);
+  assert.notEqual(w.row(5), "Empty");
+  assert.equal(w.q("#songs-status")!.textContent, "3 of 10 songs recorded");
   w.el.remove();
 });

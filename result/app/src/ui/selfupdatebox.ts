@@ -161,7 +161,7 @@ export function selfUpdateBox(hub: SelfUpdateHub): HTMLElement {
 }
 
 /** Banner under the header while a new version is ready (closed with 「나중에」 until the next version). */
-export function selfUpdateBanner(hub: SelfUpdateHub): HTMLElement {
+export function selfUpdateBanner(hub: SelfUpdateHub): { el: HTMLElement; /** in the language set now */ redraw(): void } {
   const msg = h("span", {});
   const later = h("button", { id: "self-update-later" }, t("Later")) as HTMLButtonElement;
   const slot = h("span", { class: "inline" });
@@ -181,5 +181,5 @@ export function selfUpdateBanner(hub: SelfUpdateHub): HTMLElement {
   };
   hub.onChange(draw);
   draw(hub.state);
-  return el;
+  return { el, redraw: () => draw(hub.state) };
 }

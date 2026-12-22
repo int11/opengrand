@@ -34,6 +34,8 @@ export interface BtAudioBadge {
   el: HTMLElement;
   /** read op 0x1A now (after a power action) */
   refresh(): void;
+  /** the same state in the language set now */
+  redraw(): void;
 }
 
 /** Header chip: reads op 0x1A on connect · focus · visibility · refresh() (periodic only if `periodMs` > 0); a tap opens the page. */
@@ -45,7 +47,9 @@ export function btAudioBadge(session: () => PianoSession | null, conn: { state: 
   let timer: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
   const live = () => ["ready", "waking", "displaced"].includes(conn.state.phase) && (typeof document === "undefined" || !document.hidden);
+  let shown: BtAudioDiag | null = null;
   const show = (d: BtAudioDiag | null) => {
+    shown = d;
     lbl.textContent = btAudioShort(d);
     const full = d ? btAudioText(d) : t("Bluetooth");
     el.title = full;
@@ -86,5 +90,5 @@ export function btAudioBadge(session: () => PianoSession | null, conn: { state: 
   });
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (!document.hidden && live()) void poll(); });
   if (typeof addEventListener === "function") addEventListener("focus", () => { if (live()) void poll(); });
-  return { el, refresh: () => void poll() };
+  return { el, refresh: () => void poll(), redraw: () => show(shown) };
 }

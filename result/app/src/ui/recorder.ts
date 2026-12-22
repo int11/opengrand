@@ -64,7 +64,7 @@
 import { t } from "../i18n.ts";
 import { findParam, progress } from "../protocol/codecs.ts";
 import {
-  NgClient, ngHas, NgRecorder, parseRecorderNotice, REC_PART_NOW, RecorderCmd, RecorderEvent,
+  NgClient, ngHas, NgRecorder, parseRecorderNotice, REC_PART_NOW, RecorderCmd, RecorderEvent, RecorderRc,
   type RecorderSong, type RecorderStatus,
 } from "../protocol/ngext.ts";
 import { SONGS } from "../protocol/songs.ts";
@@ -125,6 +125,19 @@ const shownSource = new WeakMap<AppContext, ListId>();
 /** The piano song a USB file was put into (a KSO tap), per context and session: the next tap plays that song again
  *  instead of filling another one. */
 const putInto = new WeakMap<AppContext, { session: unknown; at: Map<string, number> }>();
+
+/** The recording this device's user asked for (● or ▶ in standby), per context: the tab may be left and opened again, or
+ *  drawn again, before it ends. at: when it was asked for (a standby that never became a recording stops counting). */
+const askedRec = new WeakMap<AppContext, { mine: boolean; at: number }>();
+/** The tab built last, per context. Built again while it is on the page (a re-sync ended, another language) the new tab
+ *  takes over what ● was doing; a tab that was left drops it. */
+interface Heir {
+  /** ● once more: the press came to nothing, or its question went with the old tab */
+  again(): void;
+  /** the line under the bar */
+  say(text: string): void;
+}
+const lastTab = new WeakMap<AppContext, { session: unknown; shown(): boolean; hand(to: Heir): void }>();
 
 /** What the Music tab gives: the screen the pieces go into, and its word on what else plays there. */
 export interface RecorderHost {
@@ -254,7 +267,10 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       renderNow();
     }, ANSWER_MS);
   };
-  const send = recSender(store, pb, m, (text) => (note.textContent = text));
+  // the tab drawn in this one's place, if any
+  let heir: Heir | null = null;
+  const say = (text: string): void => (heir ? heir.say(text) : void (note.textContent = text));
+  const send = recSender(store, pb, m, say);
   const { kawai, ensureMode, op, standby } = send;
   // the bar's two sources: the piano song (⏮ ⏭ = the neighbouring song number) and the USB file
   const piano: PlayerSource = {
@@ -270,8 +286,13 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   // the device whose user pressed Rec only (field 2026-11-27: recorded from the desktop, the sheet also opened on the
   // panel, which every controller's song notices reach)
   let recSong = -1;
-  let recByMe = false;
-  let standbyAt = 0; // when this device asked for the standby (a standby that never became a recording stops counting after 10 s)
+  const asked = askedRec.get(ctx) ?? { mine: false, at: 0 };
+  askedRec.set(ctx, asked);
+  const askedNow = () => {
+    asked.mine = true;
+    asked.at = Date.now();
+  };
+  let stock = false; // no recorder op: a state not reported is no recording
   /** What the bar says loads while a tap is carried out (null: nothing loads). */
   const loadingText = (): string | null => {
     const g = tp.target();
@@ -285,14 +306,15 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     if (hint.textContent !== ht) hint.textContent = ht;
     player.set(view());
     player.loading(loadingText());
-    if (m.state === 4) recSong = m.sel;
+    if (lastTab.get(ctx) !== me) { /* a newer tab follows the recording */ }
+    else if (m.state === 4) recSong = m.sel;
     else if (recSong >= 0 && !isRecState(m.state)) {
       const n = recSong;
-      const mine = recByMe;
+      const mine = asked.mine;
       recSong = -1;
-      recByMe = false;
+      asked.mine = false;
       if (mine && m.state === 2 && typeof document !== "undefined" && el.isConnected) openSave(n, true);
-    } else if (recByMe && !isRecState(m.state) && recSong < 0 && standbyAt && Date.now() - standbyAt > 10_000) recByMe = false; // a standby that never became a recording
+    } else if (asked.mine && (m.state !== null || stock) && !isRecState(m.state) && Date.now() - asked.at > 10_000) asked.mine = false; // a standby that never became a recording
     host.changed?.();
   };
   /** true = refused (the reason is under the bar) */
@@ -323,8 +345,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       if (m.state === 4) return; // records already
       // standby / count-in: the core starts the recording (cmd 11). Never Music 4 (see the head of this file); Music 1
       // would play the song on the stock - there the first key starts the recording
-      recByMe = true;
-      standbyAt = Date.now();
+      askedNow();
       if (m.recCtl) await op(RecorderCmd.RecStart);
       else note.textContent = t("Play a key to start recording.");
       return;
@@ -374,9 +395,16 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   };
   // ● asks the piano before it records: ■, a newer ● or another tab meanwhile, and what it was about to do is dropped
   let recTry = 0;
+  let pending = 0; // the press that has neither been taken by the piano nor refused with a reason
   const attempt = () => {
-    const n = ++recTry;
+    const n = pending = ++recTry;
     return () => n === recTry && panel.isConnected;
+  };
+  /** The end of a press: cut off by the tab being drawn again (a re-sync), the new tab goes on with it. */
+  const carryOn = () => {
+    if (!heir || !pending || pending !== recTry) return;
+    pending = 0;
+    heir.again();
   };
   /** ■ in a state the stock's Stop does nothing in (FUN_4016A050): 5, the standby without the metronome, ends by way of
    *  the other standby - Music 3, then Stop, as the core does it; for 6, the count-in, it has no command. */
@@ -468,11 +496,34 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
         return room;
       }
     }
-    recByMe = true;
-    standbyAt = Date.now();
-    standby(overwrite, part);
-    if (!m.recCtl) expectAnswer();
-    return true;
+    askedNow();
+    const sent = standby(overwrite, part);
+    if (!m.recCtl) {
+      pending = 0;
+      expectAnswer();
+      return true;
+    }
+    const rc = await sent;
+    if (rc !== null && rc > RecorderRc.Nop) asked.mine = false;
+    if (rc !== RecorderRc.Exists) {
+      pending = 0;
+      return true;
+    }
+    // a take the list did not show: the question - about the song the piano has chosen, which is the one it refused
+    if (!live()) return true;
+    const st = await m.rec!.status();
+    if (!live()) return true;
+    if (!st) {
+      say(t("No answer from the piano."));
+      return true;
+    }
+    onStatusRef?.(st);
+    if (isRecState(m.state) || refuseTable()) return true;
+    note.textContent = "";
+    songs[m.sel] = { n: m.sel, hasData: true, bars: songs[m.sel]?.hasData ? songs[m.sel]!.bars : null, parts: null };
+    renderSongs();
+    void readNg();
+    return null;
   };
   /** A scan chooses song after song, a file goes into one: no recording then. true = said so */
   const busyNow = (): boolean => {
@@ -497,7 +548,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     return tp.request(async () => {
       if (m.sel !== n || isRecState(m.state)) return; // the answer was about song n, and about starting
       if ((await startRecNow(live, overwrite, part)) !== true && live() && m.sel >= 0) askReplace(m.sel);
-    }, { kind: "piano", n });
+    }, { kind: "piano", n }).then((ran) => { if (ran) carryOn(); });
   };
   /** Song n holds a recording, or may: only the user's word records over it. */
   const askReplace = (n: number) => askOver(
@@ -537,7 +588,8 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
         await ensureMode();
         if (live() && !lock.busy && !isRecState(m.state) && m.sel === sel) room = await askRoom(sel);
       }, { kind: "piano", n: sel }).then(() => {
-        if (!live() || isRecState(m.state)) return;
+        if (!live()) return carryOn();
+        if (isRecState(m.state)) return;
         if (room === null && m.sel === sel) askReplace(sel);
         else recTap(read, true);
       });
@@ -561,7 +613,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
           if (went === null) break;
         }
         if (live() && m.sel >= 0) askReplace(m.sel);
-      }, { kind: "piano", n: to });
+      }, { kind: "piano", n: to }).then((ran) => { if (ran) carryOn(); });
     });
     // which songs are empty is not known: they are read, and Rec goes on by itself. Only when they cannot be read is
     // there a question: recording over the chosen one stays possible
@@ -575,6 +627,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
         if (ours) await list.scan();
         note.textContent = "";
         if (ours && live() && !isRecState(m.state)) recTap(true);
+        else if (ours) carryOn();
       }).finally(() => { reading = false; });
       return;
     }
@@ -883,6 +936,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
 
   // ---- OpenGrand playback control: the song table, the selected song and the state come as notices ----
   const s = ctx.session();
+  let booted: Promise<void> = Promise.resolve(); // what the piano says of itself is known
   if (s && s.state === "ready") { // main.ts draws the tab again when the session becomes ready
     const onStatus = (st: RecorderStatus) => {
       m.ngMode = st.musicMode;
@@ -939,8 +993,9 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       renderSongs();
       renderNow();
     });
-    void (async () => {
+    booted = (async () => {
       const id = await identifyShared(s);
+      stock = !ngHas(id, "recorder");
       if (!ngHas(id, "recorder") || ctx.session() !== s) return void off(); // stock or a payload without the feature
       const rec = new NgRecorder(new NgClient(s));
       m.rec = rec;
@@ -956,6 +1011,29 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     })();
   }
 
+  const again = () => {
+    const go = () => {
+      if (recTry) return; // ● or ■ was pressed here meanwhile
+      if (heir) heir.again();
+      else if (el.isConnected && !isRecState(m.state)) recTap();
+    };
+    void booted.then(go, go);
+  };
+  const me = {
+    session: s,
+    shown: () => panel.isConnected,
+    hand: (to: Heir) => {
+      heir = to;
+      // ●'s question goes with this tab: asked again there (not the one about a file that replaces a song)
+      if (over.hidden || over.querySelector('[data-act="into-confirm"]')) return;
+      pending = 0;
+      hideOver();
+      to.again();
+    },
+  };
+  const before = lastTab.get(ctx);
+  lastTab.set(ctx, me);
+  if (before && before.session === s && before.shown()) before.hand({ again, say });
   renderSongs();
   renderNow();
   const running = () => m.state === 0 || m.state === 1 || usbAnyRunning(pb);

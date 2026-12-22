@@ -215,3 +215,33 @@ test("picker rows: the driver suffix leaves the name, the transport goes to the 
   assert.equal(picker.transportOf(c("ws://x", "websocket")), "sim");
   assert.equal(picker.transportOf(c("CA79 MIDI 1", "webmidi")), "midi");
 });
+
+test("one picker at a time; it closes when the piano gets connected some other way, not when opened while connected", async () => {
+  // field 2026-12-23 (tablet): a start whose remembered piano has nothing to reopen asked for the list twice
+  const sh = fakeShell();
+  const open = () => void picker.openPicker(sh.deps());
+  const fns: ((s: never) => void)[] = [];
+  const conn = { state: { phase: "connecting" }, onChange: (fn: (s: never) => void) => fns.push(fn) };
+  const go = (phase: string) => fns.forEach((f) => f({ phase } as never));
+  picker.closePickerOnConnect(conn as never);
+  const count = () => document.querySelectorAll("dialog#picker").length;
+  open();
+  open();
+  await tick(10);
+  assert.equal(count(), 1);
+  assert.equal(sh.scans, 1);
+  go("lost"); // a try that failed: the list stays
+  go("connecting");
+  assert.equal(count(), 1);
+  go("syncing");
+  assert.equal(count(), 0);
+  open(); // 「Connect another device…」
+  go("ready");
+  go("waking");
+  go("ready");
+  assert.equal(count(), 1);
+  document.querySelector<HTMLDialogElement>("#picker")!.close();
+  open();
+  assert.equal(count(), 1, "closed: the next one opens");
+  document.querySelector<HTMLDialogElement>("#picker")!.close();
+});
