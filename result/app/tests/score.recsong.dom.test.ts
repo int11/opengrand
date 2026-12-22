@@ -1,12 +1,13 @@
 // 「악보로 보기」 on a piano song (ui/recscore.ts): the Music tab's song row fetches the song through the file channel
 // (24 0A as SMF into a temporary USB file, 24 04 read, 24 06 delete) and the full score view opens on the transcription.
-// Also 「파일 열기」 of a .mid. A fake file channel and a stand-in engine, the real view; the song is synthetic
+// Also 「가져오기」 of a .mid. A fake file channel and a stand-in engine, the real view; the song is synthetic
 // (SMF → smfToKso → the piano-style SMF).
 import { tick } from "./_dom.ts";
 import { closeAll, type Engine, fakeEngine, type Log, top, views, W } from "./_scoreview.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { buildSmf, note, sig, tempo } from "./fixtures/kso_cases.ts";
+import { fakeIdb } from "./_idb.ts";
 
 const { ParamStore } = await import("../src/state/store.ts");
 const { createContext } = await import("../src/ui/context.ts");
@@ -16,6 +17,7 @@ const { _setEngineLoaderForTests } = await import("../src/score/load.ts");
 const { _setSaverForTests } = await import("../src/ui/savefile.ts");
 const { smfToKso, ksoToSmf } = await import("../src/protocol/kso.ts");
 const { FILE_TYPE, FileAccessError } = await import("../src/protocol/fileaccess.ts");
+const { idbImportStore, _setImportStoreForTests } = await import("../src/state/importstore.ts");
 const i18n = await import("../src/i18n.ts");
 type ScoreOpen = import("../src/ui/fullviews.ts").ScoreOpen;
 
@@ -32,6 +34,7 @@ function songSmf(): Uint8Array {
 afterEach(async () => {
   await closeAll();
   _setSaverForTests(null);
+  _setImportStoreForTests(null);
   _resetMusicForTests();
 });
 
@@ -126,9 +129,11 @@ test("a failed fetch says why on the song list's status line and opens nothing",
   assert.equal(views(), 0);
 });
 
-test("「Open file」 takes a .mid and shows it as a transcription", async () => {
+test("「Import」 takes a .mid and shows it as a transcription", async () => {
   const s = setup();
-  const input = s.rec.querySelector<HTMLInputElement>("#score-file")!;
+  _setImportStoreForTests(idbImportStore(fakeIdb() as never));
+  s.rec.querySelector<HTMLButtonElement>('[data-act="import"]')!.click();
+  const input = document.querySelector<HTMLInputElement>("#import-sheet #score-file")!;
   assert.match(input.accept, /\.mid/);
   Object.defineProperty(input, "files", { value: [{ name: "waltz.mid", arrayBuffer: async () => songSmf().slice().buffer }], configurable: true });
   input.dispatchEvent(new W.Event("change"));

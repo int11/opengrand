@@ -1,6 +1,7 @@
 /* Music tab (ui/screens/music.ts): head with search and Record, the piece played last, the classes, the lists, and the
    dock with the player bar. Loaded by the app and by the panel (Chrome 71: tests/css71.test.ts - no flex gap, no
-   min()/max()/clamp(), no aspect-ratio). The rows of the piano's songs and files, and the player bar itself, are in styles.css. */
+   min()/max()/clamp(), no aspect-ratio). The app's own lists (sheet music, recordings, import) are
+   in musicapp.css, which the panel does not load. The rows of the piano's songs and files, and the player bar itself, are in styles.css. */
 .screen.music { display: block; }
 .screen.music > * { margin-bottom: 0; }
 
@@ -26,24 +27,6 @@
 .mu-none { margin: 40px 0; color: var(--dim); }
 .music[data-off] .mu-group[data-group="piano"], .music[data-off] .mu-group[data-group="usb"] { display: none; }
 
-/* ---- the piece played last: a sheet of paper with its caption ---- */
-.mu-last > button { display: block; width: 100%; margin: 20px 0 0; padding: 0; overflow: hidden; border: 0; border-radius: 6px; background: var(--deep); color: #fff; text-align: left; }
-.mu-last > button:active { background: #0a4a51; }
-.mu-paper { display: block; overflow: hidden; background: var(--paper); }
-.mu-paper .mu-inc { width: 100%; height: 132px; border-radius: 0; }
-.mu-paper .mu-inc img { top: 0; left: 6px; height: 128px; }
-.mu-paper .mu-inc[data-none] { height: 12px; }
-.mu-cap { display: flex; align-items: center; padding: 12px 18px; }
-.mu-cap-txt { flex: 1; min-width: 0; margin-right: 16px; }
-.mu-cap-name { display: block; font-size: 22px; line-height: 1.3; font-weight: 600; }
-.mu-cap-sub { display: block; margin-top: 2px; font-size: var(--fs-sub); opacity: .85; }
-.mu-go { display: flex; flex: none; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 50%; background: #fff; color: #0a4a51; }
-.mu-go .pl-ico { width: 28px; height: 28px; }
-@media (min-width: 760px) {
-  .mu-paper .mu-inc { height: 190px; }
-  .mu-paper .mu-inc img { height: 184px; }
-}
-
 /* ---- classes ---- */
 .mu-chips { display: flex; margin: 20px 0 6px; overflow-x: auto; border-bottom: 1px solid var(--line); -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .mu-chips::-webkit-scrollbar { display: none; }
@@ -57,41 +40,6 @@
 .mu-ghead h2 { flex: 1 1 auto; margin: 0 12px 0 0; font-size: var(--fs-h2); line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
 .mu-quiet { flex: none; padding: 0 12px; background: transparent; color: var(--dim); font-size: var(--fs-sub); white-space: nowrap; }
 .mu-quiet[data-act="rec-piano"] { color: var(--danger); }
-.mu-status { display: flex; flex-wrap: wrap; align-items: center; margin: 10px 0; }
-.mu-status[hidden] { display: none; }
-.mu-status .spinner { flex: none; margin-right: 10px; }
-.mu-status button { margin-left: 10px; }
-.mu-filters { display: flex; flex-wrap: wrap; margin: 4px 0 8px; }
-.mu-filters > * { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: 44px; margin: 0 8px 8px 0; }
-.mu-list { display: block; }
-.mu-row { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); }
-/* a basis that is not 0: next to the 100 % of .row-acts a 0 would stay in the same line, squeezed */
-.mu-open { display: grid; flex: 1 1 200px; grid-template-columns: minmax(150px, 34%) minmax(0, 1fr); grid-gap: 18px; gap: 18px; align-items: center; min-width: 0; min-height: 84px; padding: 10px 0; border: 0; border-radius: 6px; background: transparent; text-align: left; }
-.mu-open:active { background: var(--s1); }
-.mu-inc { display: block; position: relative; height: 64px; overflow: hidden; border-radius: 4px; background: var(--paper); }
-.mu-inc img { display: block; position: absolute; top: -10px; left: -4px; width: auto; max-width: none; height: 84px; }
-.mu-inc[data-none] { background: var(--s1); }
-.mu-notes { background: var(--s1); }
-.mu-notes svg { display: block; width: 100%; height: 100%; }
-.mu-notes path { fill: none; stroke: var(--teal); stroke-width: 3; }
-.mu-txt { display: block; min-width: 0; }
-.mu-name { display: block; font-size: var(--fs-lg); line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
-.mu-serif { font-family: var(--serif); }
-.mu-sub { display: block; margin-top: 3px; color: var(--dim); font-size: var(--fs-sub); line-height: 1.4; }
-.mu-star { flex: none; width: 48px; min-height: 48px; margin-left: 8px; padding: 0; background: transparent; color: var(--dim); font-size: 22px; line-height: 1; }
-.mu-star[aria-pressed="true"] { color: #f3c64e; }
-.mu-row > .row-acts { flex: 1 0 100%; }
-.mu-row > .confirm-ask { flex: 1 0 100%; margin: 0 8px 10px; }
-.mu-naming { display: flex; flex: 1 0 100%; padding: 0 3px 6px; }
-.mu-naming input { flex: 1; min-width: 0; min-height: 44px; margin-right: 8px; }
-.mu-more { display: block; width: 100%; margin-top: 12px; background: var(--s1); }
-@media (max-width: 760px) {
-  .mu-open { grid-template-columns: minmax(0, 1fr); grid-gap: 10px; padding: 12px 0; }
-  /* the star and the menu stay next to the text, under the picture */
-  .mu-row { position: relative; }
-  .mu-txt { padding-right: 56px; }
-  .mu-row > .mu-star, .mu-row > .row-more { position: absolute; top: 84px; right: 0; margin: 0; }
-}
 
 /* the piano's songs and the files: in 「Everything」 only what can be played, and no upload / format */
 .music[data-view="all"] .song-row[data-state="empty"], .music[data-view="all"] #usb-manage { display: none; }
@@ -122,7 +70,6 @@
   .screen.music > .mu-dock { bottom: 12px; margin-top: 16px; }
   .mu-search { max-width: 360px; }
   .music .pane-result:not(:empty) { top: 12px; }
-  .mu-open:hover, .mu-more:hover { background: var(--s1); }
   .mu-chips button:hover { color: var(--ink); }
 }
 /* wide: rows of short text two per line (1 2 / 3 4: one scroll) */

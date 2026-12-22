@@ -17,6 +17,7 @@ import type { ParamStore } from "../../state/store.ts";
 import { builtinPane } from "../builtin.ts";
 import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
+import { openImport } from "../musicimport.ts";
 import { type RecsPane, recsPane } from "../musicrecs.ts";
 import { type ScoresPane, scoresPane } from "../musicscores.ts";
 import { recorderCore, type RecorderCore } from "../recorder.ts";
@@ -35,6 +36,9 @@ declare const __NO_SCORE__: boolean | undefined;
 type View = "all" | "scores" | "recs" | "usb" | "builtin";
 type Group = "scores" | "recs" | "piano" | "usb" | "builtin";
 const VIEW_TEXT: Record<View, string> = { all: "Everything", scores: "Sheet music", recs: "My recordings", usb: "USB", builtin: "Built-in songs" };
+
+/** toggleAttribute, which Chrome has from 69 only (the panel's bundle is held to older calls: tests/bundlecore.test.ts). */
+const flag = (el: Element, name: string, on: boolean) => (on ? el.setAttribute(name, "") : el.removeAttribute(name));
 
 /** The class and the search words, per context (the tab is rebuilt on every visit and language change). */
 const kept = new WeakMap<AppContext, { view: View; q: string }>();
@@ -136,11 +140,11 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
     builtinLively = own;
     const st = ctx.session()?.state;
     const offText = st === "ready" ? "" : st === "connecting" || st === "syncing" ? t("Connecting…") : t("Connect to the piano to see its songs and the USB memory.");
-    root.toggleAttribute("data-off", !!offText);
+    flag(root, "data-off", !!offText);
     if (off.textContent !== offText) off.textContent = offText;
     const on = core.recording();
     if (recBtn.hasAttribute("data-on") !== on) {
-      recBtn.toggleAttribute("data-on", on);
+      flag(recBtn, "data-on", on);
       recText.textContent = t(on ? "Stop recording" : "Record");
     }
     if (state.q.trim()) {
@@ -171,7 +175,7 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
     if (searching && scores) hits.scores = scores.filter(state.q); // the list may have come after the words
     if (searching && recs && hits.recs === null) hits.recs = recs.filter(state.q);
     root.setAttribute("data-view", state.view);
-    root.toggleAttribute("data-search", searching);
+    flag(root, "data-search", searching);
     chips.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.getAttribute("data-view") === state.view)));
     scores?.full(state.view === "scores");
     let any = false;
@@ -198,6 +202,20 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
     });
     back.observe(document.documentElement, { childList: true });
     onDispose(() => back.disconnect());
+  }
+
+  // files dropped on the screen (desktop, tablet with a file manager beside it) go to the import sheet
+  if (typeof __NO_SCORE__ === "undefined" && ctx.views) {
+    const over = (on: boolean) => (e: Event) => {
+      const d = (e as DragEvent).dataTransfer;
+      if (!d || !Array.from(d.types ?? []).includes("Files")) return;
+      e.preventDefault();
+      flag(root, "data-drop", on);
+      if (e.type === "drop") openImport(ctx, Array.from(d.files));
+    };
+    root.addEventListener("dragover", over(true));
+    root.addEventListener("dragleave", over(false));
+    root.addEventListener("drop", over(false));
   }
 
   root.append(head, off, ...(scores ? [cardBox] : []), chips, none, ...(Object.values(groups) as HTMLElement[]), dock, rec.sheet);

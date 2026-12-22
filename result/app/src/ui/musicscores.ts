@@ -1,5 +1,5 @@
 // The sheet music part of the Music tab (ui/screens/music.ts): the piece played last as a sheet of paper, and the
-// score library as rows with the first bars of each piece. Not in the panel's bundle (__NO_SCORE__), and only where
+// score library as rows with the first bars of each piece, with the user's own imported scores (musicimported.ts) above. Not in the panel's bundle (__NO_SCORE__), and only where
 // there is a full score view to open a piece in (ctx.views).
 //
 // The pictures are files drawn beforehand by scripts/incipits.ts (score-library/incipits/<id>.svg) and the browser reads
@@ -12,6 +12,9 @@ import {
 } from "../score/library.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
+import { openImport } from "./musicimport.ts";
+import { addImportStrings } from "./musicimport.strings.ts";
+import { importedPane } from "./musicimported.ts";
 import { icon } from "./screens/songctl.ts";
 
 /** Fields newer score lists have (Korean names); an older list leaves them out. */
@@ -19,7 +22,6 @@ type Piece = LibraryPiece & { titleKo?: string; composerKo?: string };
 
 /** In 「Everything」 the library is this many rows (what was played last, the favorites, then the list's start). */
 const SHORT = 8;
-const ACCEPT = ".musicxml,.xml,.mxl,.mid,.midi,.kso";
 
 // the list is read once per page, not per visit of the tab
 let catalog: Promise<Piece[]> | null = null;
@@ -78,6 +80,8 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
     return box;
   };
 
+  addImportStrings();
+  const imported = importedPane(ctx, { more: d.more, changed: d.changed });
   const card = h("section", { class: "mu-last", hidden: true });
   const status = h("p", { class: "muted mu-status", id: "scores-status", role: "status" });
   const favBtn = h("button", { type: "button", class: "chip", "data-act": "scores-fav", "aria-pressed": "false", onclick: () => { favOnly = !favOnly; draw(); } }, `★ ${t("Favorites")}`);
@@ -89,14 +93,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   const rows = h("div", { class: "list mu-list", id: "scores-list" });
   const moreBtn = h("button", { type: "button", class: "mu-more", "data-act": "scores-all", hidden: true, onclick: () => d.more() });
 
-  // a file of this device: MusicXML and MXL are scores already, MID and KSO are written down by the score view
-  const file = h("input", { type: "file", accept: ACCEPT, hidden: true, id: "score-file" }) as HTMLInputElement;
-  file.addEventListener("change", async () => {
-    const f = file.files?.[0];
-    file.value = "";
-    if (f) ctx.views!.openScore({ kind: "file", name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
-  });
-  const fileBtn = h("button", { type: "button", class: "mu-quiet", "data-act": "score-open-file", onclick: () => file.click() }, t("Open file"));
+  const importBtn = h("button", { type: "button", class: "mu-quiet", "data-act": "import", onclick: () => openImport(ctx) }, `＋ ${t("Import")}`);
 
   const star = (b: HTMLElement, on: boolean) => {
     b.setAttribute("aria-pressed", String(on));
@@ -201,18 +198,20 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   else void load();
 
   const el = h("section", { class: "mu-group", "data-group": "scores" },
-    h("div", { class: "mu-ghead" }, h("h2", {}, t("Sheet music")), fileBtn, file),
-    filters, status, rows, moreBtn);
+    h("div", { class: "mu-ghead" }, h("h2", {}, t("Sheet music")), importBtn),
+    imported.el, filters, status, rows, moreBtn);
   return {
     card, el,
     filter(q) {
       words = fold(q).split(/\s+/).filter(Boolean);
       draw();
-      return failed ? 0 : hits;
+      const own = imported.filter(words);
+      return failed ? own : hits === null ? null : hits + own;
     },
     full(on) {
       if (all === on) return;
       all = on;
+      imported.full(on);
       draw();
     },
     refresh() {

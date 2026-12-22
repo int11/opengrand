@@ -123,7 +123,7 @@ test("full stock dump: every control has its value; only the 4 stock-less values
   assert.equal(field<HTMLSelectElement>(screens.metronome, "Rhythm").selectedIndex, 0);
   // no row left in the "unknown" state except the stock-less ones
   const unknown = Object.values(screens).flatMap((s) => [...s.querySelectorAll(".row.unknown")].map((r) => r.querySelector("span")!.textContent));
-  assert.deepEqual(unknown.sort(), ["Play mode", "Preview volume", "Repeat", "Song transpose"]);
+  assert.deepEqual([...new Set(unknown)].sort(), ["Play mode", "Preview volume", "Repeat", "Song transpose"]);
 });
 
 test("dump cut short: the values it lost are read back one by one and shown", { skip: noTrace }, async () => {
@@ -298,9 +298,10 @@ test("OpenGrand firmware simulator: sync + read-back, the remaining unknowns are
     const { findParam } = await import("../src/protocol/codecs.ts");
     for (const b of [0, 1, 2, 3]) assert.ok(store.getBand(findParam("UserEqGain"), 0x7f, b), `UserEqGain band ${b}`);
     for (const b of [1, 2]) assert.ok(store.getBand(findParam("UserEqFreq"), 0x7f, b), `UserEqFreq band ${b}`);
-    // everything else the screens show came with the dump
+    // everything else the screens show came with the dump (each once: the Music tab has two player bars with the same
+    // rows, the piano songs' and the built-in songs')
     const unknown = screens.flatMap((s) => [...s.querySelectorAll(".row.unknown")].map((r) => r.querySelector("span")!.textContent));
-    assert.deepEqual(unknown.sort(), ["Play mode", "Preview volume", "Repeat", "Song transpose"].sort());
+    assert.deepEqual([...new Set(unknown)].sort(), ["Play mode", "Preview volume", "Repeat", "Song transpose"].sort());
   } finally {
     link.close();
   }

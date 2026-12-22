@@ -1,0 +1,73 @@
+/* What the Music tab has in the app only, not in the panel's bundle: the piece played last, sheet music (ui/musicscores.ts),
+   recordings (ui/musicrecs.ts), imported scores and the import sheet (ui/musicimported.ts, ui/musicimport.ts). Loaded after
+   music.css. */
+/* ---- the piece played last: a sheet of paper with its caption ---- */
+.mu-last > button { display: block; width: 100%; margin: 20px 0 0; padding: 0; overflow: hidden; border: 0; border-radius: 6px; background: var(--deep); color: #fff; text-align: left; }
+.mu-last > button:active { background: #0a4a51; }
+.mu-paper { display: block; overflow: hidden; background: var(--paper); }
+.mu-paper .mu-inc { width: 100%; height: 132px; border-radius: 0; }
+.mu-paper .mu-inc img { top: 0; left: 6px; height: 128px; }
+.mu-paper .mu-inc[data-none] { height: 12px; }
+.mu-cap { display: flex; align-items: center; padding: 12px 18px; }
+.mu-cap-txt { flex: 1; min-width: 0; margin-right: 16px; }
+.mu-cap-name { display: block; font-size: 22px; line-height: 1.3; font-weight: 600; }
+.mu-cap-sub { display: block; margin-top: 2px; font-size: var(--fs-sub); opacity: .85; }
+.mu-go { display: flex; flex: none; align-items: center; justify-content: center; width: 56px; height: 56px; border-radius: 50%; background: #fff; color: #0a4a51; }
+.mu-go .pl-ico { width: 28px; height: 28px; }
+@media (min-width: 760px) {
+  .mu-paper .mu-inc { height: 190px; }
+  .mu-paper .mu-inc img { height: 184px; }
+}
+
+/* ---- rows ---- */
+.mu-status { display: flex; flex-wrap: wrap; align-items: center; margin: 10px 0; }
+.mu-status[hidden] { display: none; }
+.mu-status .spinner { flex: none; margin-right: 10px; }
+.mu-status button { margin-left: 10px; }
+.mu-filters { display: flex; flex-wrap: wrap; margin: 4px 0 8px; }
+.mu-filters > * { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: 44px; margin: 0 8px 8px 0; }
+.mu-list { display: block; }
+.mu-row { display: flex; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); }
+/* a basis that is not 0: next to the 100 % of .row-acts a 0 would stay in the same line, squeezed */
+.mu-open { display: grid; flex: 1 1 200px; grid-template-columns: minmax(150px, 34%) minmax(0, 1fr); grid-gap: 18px; gap: 18px; align-items: center; min-width: 0; min-height: 84px; padding: 10px 0; border: 0; border-radius: 6px; background: transparent; text-align: left; }
+.mu-open:active { background: var(--s1); }
+.mu-inc { display: block; position: relative; height: 64px; overflow: hidden; border-radius: 4px; background: var(--paper); }
+.mu-inc img { display: block; position: absolute; top: -10px; left: -4px; width: auto; max-width: none; height: 84px; }
+.mu-inc[data-none] { background: var(--s1); }
+.mu-notes { background: var(--s1); }
+.mu-notes svg { display: block; width: 100%; height: 100%; }
+.mu-notes path { fill: none; stroke: var(--teal); stroke-width: 3; }
+.mu-txt { display: block; min-width: 0; }
+.mu-name { display: block; font-size: var(--fs-lg); line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+.mu-serif { font-family: var(--serif); }
+.mu-sub { display: block; margin-top: 3px; color: var(--dim); font-size: var(--fs-sub); line-height: 1.4; }
+.mu-star { flex: none; width: 48px; min-height: 48px; margin-left: 8px; padding: 0; background: transparent; color: var(--dim); font-size: 22px; line-height: 1; }
+.mu-star[aria-pressed="true"] { color: #f3c64e; }
+.mu-row > .row-acts { flex: 1 0 100%; }
+.mu-row > .confirm-ask { flex: 1 0 100%; margin: 0 8px 10px; }
+.mu-naming { display: flex; flex: 1 0 100%; padding: 0 3px 6px; }
+.mu-naming input { flex: 1; min-width: 0; min-height: 44px; margin-right: 8px; }
+.mu-more { display: block; width: 100%; margin-top: 12px; background: var(--s1); }
+@media (max-width: 760px) {
+  .mu-open { grid-template-columns: minmax(0, 1fr); grid-gap: 10px; padding: 12px 0; }
+  /* the star and the menu stay next to the text, under the picture */
+  .mu-row { position: relative; }
+  .mu-txt { padding-right: 56px; }
+  .mu-row > .mu-star, .mu-row > .row-more { position: absolute; top: 84px; right: 0; margin: 0; }
+}
+@media (min-width: 900px) { .mu-open:hover, .mu-more:hover { background: var(--s1); } }
+
+/* ---- import ---- */
+.mu-kind { display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: var(--fs-sub); }
+.mu-imported { margin-bottom: 20px; }
+.mu-imported h3 { margin: 4px 0; font-size: var(--fs-sub); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--dim); }
+.screen.music[data-drop], dialog.mu-import.over { outline: 3px solid var(--teal); outline-offset: 4px; }
+dialog.mu-import.over { outline-offset: -3px; }
+dialog.mu-import { max-width: 560px; max-height: 88vh; overflow-y: auto; }
+.mu-import-kind { display: block; width: 100%; padding: 14px 16px; text-align: left; }
+.mu-import-kind b { display: block; font-size: var(--fs-lg); font-weight: 600; }
+.mu-import-kind span { display: block; margin-top: 2px; color: var(--dim); font-size: var(--fs-sub); }
+.mu-import-drop { display: none; margin: 14px 0 0; }
+.mu-import-status { margin: 14px 0 0; white-space: pre-line; overflow-wrap: anywhere; color: var(--warn); }
+.mu-import-status:empty { display: none; }
+@media (hover: hover) and (pointer: fine) { .mu-import-drop { display: block; } }

@@ -6,11 +6,11 @@
 import { getLang, t } from "../i18n.ts";
 import { smfToEvents } from "../score/timeline.ts";
 import { type RecordingInfo, recordings } from "../state/recordings.ts";
-import { confirmTap } from "./confirm2.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
+import { keptRows } from "./keptrow.ts";
 import { fileName, saveBytes, saveMessage } from "./savefile.ts";
-import { clock, iconButton } from "./screens/songctl.ts";
+import { clock } from "./screens/songctl.ts";
 import { onDispose } from "./scope.ts";
 
 const W = 400, H = 64;
@@ -63,7 +63,6 @@ export interface RecsPane {
 export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
   let infos: RecordingInfo[] | null = null;
   let words: string[] = [];
-  let openId = "";
   const store = recordings();
   const status = h("p", { class: "muted mu-status", id: "recs-status", role: "status" });
   const rows = h("div", { class: "list mu-list", id: "recs-list" });
@@ -112,43 +111,23 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
     return m ? t(m[2] === "major" ? "{tonic} major" : "{tonic} minor", { tonic: m[1]! }) : k;
   };
   const day = (ms: number) => new Date(ms).toLocaleDateString(getLang(), { month: "short", day: "numeric" });
+  const make = keptRows(rows, "data-rec");
   const row = (r: RecordingInfo): HTMLElement => {
     const box = h("span", { class: "mu-inc mu-notes", "data-pic": r.id });
     if (seen) seen.observe(box);
     else void load(box, r.id);
-    // the name is typed in the row: the desktop app (Electron) has no window.prompt
-    const name = h("input", { type: "text", value: r.title, maxlength: 120, "aria-label": t("Name") }) as HTMLInputElement;
-    const naming = h("form", { class: "mu-naming", hidden: true, onsubmit: (e: Event) => {
-      e.preventDefault();
-      const to = name.value.trim();
-      naming.hidden = true;
-      if (to && to !== r.title) void store!.rename(r.id, to).catch(failed);
-    } }, name, h("button", { type: "submit", "data-act": "rename-save" }, t("Save")));
-    const acts = h("div", { class: "row-acts", hidden: openId !== r.id }, naming,
-      h("button", { type: "button", "data-act": "rename", onclick: () => {
-        naming.hidden = !naming.hidden;
-        if (!naming.hidden) name.select();
-      } }, t("Rename")),
-      h("button", { type: "button", "data-act": "save-xml", onclick: () => void exportAs(r.id, "xml") }, t("Save MusicXML")),
-      h("button", { type: "button", "data-act": "save-mid", onclick: () => void exportAs(r.id, "mid") }, t("Save MIDI")),
-      h("button", { type: "button", class: "danger", "data-act": "delete", onclick: (e: Event) => {
-        confirmTap(e.currentTarget, t("Delete the recording {name}?", { name: r.title }), () => void store!.remove(r.id).catch(failed));
-      } }, t("Delete")));
-    const more = iconButton("more", t("More"), { class: "row-more", "data-act": "rec-more", "aria-expanded": String(openId === r.id), onclick: () => {
-      const to = openId === r.id ? "" : r.id;
-      openId = to;
-      for (const x of Array.from(rows.children) as HTMLElement[]) {
-        const on = x.dataset.rec === to;
-        x.querySelector<HTMLElement>(".row-acts")!.hidden = !on;
-        x.querySelector(".row-more")!.setAttribute("aria-expanded", String(on));
-      }
-    } });
-    return h("div", { class: "mu-row", "data-rec": r.id },
-      h("button", { type: "button", class: "mu-open", "data-act": "rec-open", onclick: () => ctx.views!.openScore({ kind: "recording", id: r.id }) },
-        box,
-        h("span", { class: "mu-txt" }, h("span", { class: "mu-name" }, r.title),
-          h("span", { class: "mu-sub" }, [day(r.created), t("{n} bars", { n: r.bars }), keyWord(r.key), clock(r.durationMs)].filter(Boolean).join(" · ")))),
-      more, acts);
+    return make({
+      id: r.id, title: r.title, picture: box, acts: ["rec-open", "rec-more"],
+      sub: [day(r.created), t("{n} bars", { n: r.bars }), keyWord(r.key), clock(r.durationMs)].filter(Boolean).join(" · "),
+      open: () => ctx.views!.openScore({ kind: "recording", id: r.id }),
+      rename: (to) => void store!.rename(r.id, to).catch(failed),
+      ask: t("Delete the recording {name}?", { name: r.title }),
+      remove: () => void store!.remove(r.id).catch(failed),
+      extra: [
+        h("button", { type: "button", "data-act": "save-xml", onclick: () => void exportAs(r.id, "xml") }, t("Save MusicXML")),
+        h("button", { type: "button", "data-act": "save-mid", onclick: () => void exportAs(r.id, "mid") }, t("Save MIDI")),
+      ],
+    });
   };
   let hits: number | null = null;
   const draw = () => {
