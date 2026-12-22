@@ -18,7 +18,7 @@ import { identifyShared } from "../identify.ts";
 import { KSO_TEXT } from "../midikso.ts";
 import { songEmptyNow, stockRecords } from "../recguard.ts";
 import { TABLE_TEXT } from "../recmodel.ts";
-import { loadUsbList, usbListState } from "../usblist.ts";
+import { loadUsbList, usbFilesNow, usbListState } from "../usblist.ts";
 import { usbAnyRunning, usbPlayback, usbStopAll } from "../usbplay.ts";
 import { MUSIC_MODE } from "../screens/songctl.ts";
 import type { Written } from "./exports.ts";
@@ -63,8 +63,7 @@ export async function putIntoSong(ctx: AppContext, w: Written, n: number, step: 
   if (bad) throw new KsoError("kso", bad);
   if (usbAnyRunning(usbPlayback(ctx))) await usbStopAll(ctx);
   step(t("Writing to the USB memory…"));
-  if (!(await loadUsbList(ctx, true)) || noUsb(ctx)) throw new Error("No USB memory");
-  const name = freeName(ctx.usbFiles, usbBase(w.title), "KSO");
+  const name = freeName(await usbFilesNow(ctx), usbBase(w.title), "KSO");
   await fa.write(name, r.kso);
   // what is imported is the file on the USB memory, not these bytes
   const back = await fa.read(name);

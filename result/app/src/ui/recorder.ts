@@ -87,6 +87,7 @@ import { type SongList, songList } from "./recsongs.ts";
 import { usbSource } from "./recusb.ts";
 import { saveSheet } from "./savesheet.ts";
 import { KINDS, kindOf } from "./songkinds.ts";
+import { usbFilesNow } from "./usblist.ts";
 import { transport, type TransportTarget } from "./transport.ts";
 import { usbAnyRunning, usbPlayback } from "./usbplay.ts";
 
@@ -655,7 +656,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
         const made: { v: { name: string; warnings: string[] } | null } = { v: null };
         const ok = await usb.run(t("Convert to a piano song"), async () => {
           try {
-            made.v = await midToKsoFile(ctx.files()!, name, ctx.usbFiles);
+            made.v = await midToKsoFile(ctx.files()!, name, await usbFilesNow(ctx));
           } catch (e) {
             throw e instanceof KsoError ? new Error(t(KSO_TEXT[e.code])) : e;
           }

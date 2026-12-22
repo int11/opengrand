@@ -826,6 +826,9 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "Song {n} is no longer empty. Choose again.": "ソング {n} は空ではなくなりました。もう一度選んでください。",
     "Another window of the app holds the storage. Close it and try again.": "アプリの別のウィンドウが保存領域を使っています。それを閉じてからやり直してください。",
     "The piano did not say whether song {n} is empty. Choose it again to replace it.": "ソング {n} が空かどうか、ピアノから返事がありません。上書きするには、もう一度選んでください。",
+    "There is already a file named {name}. Choose another name.": "{name} という名前のファイルはすでにあります。別の名前にしてください。",
+    "On a USB memory upper and lower case are the same name. Choose another name.": "USB メモリーでは大文字と小文字は同じ名前です。別の名前にしてください。",
+    "The piano knows only plain Latin letters in file names. The file is now called {name}.": "ピアノが扱えるファイル名は英数字だけです。ファイル名は {name} になりました。",
   },
   ko: {
     "Sheet music": "악보",
@@ -1687,5 +1690,8 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "Song {n} is no longer empty. Choose again.": "곡 {n}번은 이제 비어 있지 않습니다. 다시 고르세요.",
     "Another window of the app holds the storage. Close it and try again.": "앱의 다른 창이 저장 공간을 쓰고 있습니다. 그 창을 닫고 다시 하세요.",
     "The piano did not say whether song {n} is empty. Choose it again to replace it.": "곡 {n}번이 비었는지 피아노가 답하지 않았습니다. 덮어쓰려면 다시 고르세요.",
+    "There is already a file named {name}. Choose another name.": "{name}이라는 이름의 파일이 이미 있습니다. 다른 이름을 쓰세요.",
+    "On a USB memory upper and lower case are the same name. Choose another name.": "USB 메모리에서는 대문자와 소문자가 같은 이름입니다. 다른 이름을 쓰세요.",
+    "The piano knows only plain Latin letters in file names. The file is now called {name}.": "피아노는 영문자와 숫자로 된 파일 이름만 압니다. 파일 이름은 {name}이(가) 되었습니다.",
   },
 };
