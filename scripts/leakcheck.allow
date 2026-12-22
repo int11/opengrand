@@ -49,3 +49,5 @@ stock-text:\s*
 # else (a changed byte, a longer run, another offset or file) still fails.  Keep this list as short as possible.
 # (none: ota_loader_v4's stage-0 cache sync is written so that it shares no 16-byte run with the stock file - the
 # retired ota_loader_v3 needed one entry for its D-cache clean loop)
+# model weights: two bytes followed by 14 zeros, a coincidence
+stock-bin:result/app/audio-models/basic-pitch.onnx 0x2af1e 16 bd54ae04e06f19adab18e83234f1784a4793a6f4760101a8b5b8333d60fc46f5
