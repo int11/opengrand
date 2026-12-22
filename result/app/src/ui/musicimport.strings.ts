@@ -43,5 +43,6 @@ export function addImportStrings(): void {
 export function scoreFileProblem(e: ScoreFileError): string {
   if (e.code === "big") return t("This score is too large to open.");
   if (e.code === "long") return t("This score is too long to open with all its repeats.");
+  if (e.code === "broken") return t("This score could not be read.");
   return t("This file is not a MusicXML score.");
 }

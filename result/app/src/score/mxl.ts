@@ -3,10 +3,10 @@
 // stored or deflate entries) and deflate goes through the browser's DecompressionStream("deflate-raw"), so no zip
 // library rides in the app.
 
-import { playLength, tooLongToPlay } from "./playlength.ts";
+import { impossible, playLength, tooLongToPlay } from "./playlength.ts";
 
 export class ScoreFileError extends Error {
-  readonly code: "zip" | "inflate" | "noscore" | "notxml" | "big" | "long";
+  readonly code: "zip" | "inflate" | "noscore" | "notxml" | "big" | "long" | "broken";
   constructor(code: ScoreFileError["code"], message: string) {
     super(message);
     this.code = code;
@@ -135,6 +135,7 @@ export function xmlRoot(xml: string): string {
 export function checkScore(xml: string): string {
   if (!/^score-(partwise|timewise)$/.test(xmlRoot(xml))) throw new ScoreFileError("notxml", "not a MusicXML score");
   if (xml.length > MAX_SCORE_BYTES) throw new ScoreFileError("big", "the score is too large");
+  if (impossible(xml)) throw new ScoreFileError("broken", "a number no score has");
   if (tooLongToPlay(playLength(xml))) throw new ScoreFileError("long", "the score is too long with its repeats");
   return xml;
 }

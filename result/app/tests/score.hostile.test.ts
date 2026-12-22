@@ -246,3 +246,38 @@ test("a file the worker cannot finish in time is given up, not begun again on th
   assert.ok(ended);
 });
 
+test("a number no score has is refused before the engraver gets it", async () => {
+  // each of these ran without end or took the engraver to its 2 GB
+  const put = (from: RegExp, to: string) => { const x = SAMPLE.replace(from, to); assert.notEqual(x, SAMPLE); return bytes(x); };
+  for (const v of ["400000", "99999999", "4294967296", "-2147483648"]) {
+    await assert.rejects(readScoreFile(put(/<duration>\d+</, `<duration>${v}<`)), refused("long"), v);
+  }
+  for (const v of ["<![CDATA[99999999]]>", "<!-- -->99999999", "&#57;9999999"]) {
+    await assert.rejects(readScoreFile(put(/<duration>\d+</, `<duration>${v}<`)), refused("broken"), v);
+  }
+  await assert.rejects(readScoreFile(put(/<duration>\d+</, '<duration x="a>1">99999999<')), refused("long"));
+  await assert.rejects(readScoreFile(put(/<\/note>/, "</note><forward><duration>99999999</duration></forward>")), refused("long"));
+  await assert.rejects(readScoreFile(put(/<beat-type>\d+</, "<beat-type>-2147483648<")), refused("broken"));
+  for (const v of ["0", "-8", "0.5"]) await assert.rejects(readScoreFile(put(/<divisions>\d+</, `<divisions>${v}<`)), refused("broken"), v);
+  for (const x of ["<staves>20000000</staves>", "<staff-details><staff-lines>100000</staff-lines></staff-details>", "<measure-style><multiple-rest>-2147483648</multiple-rest></measure-style>"]) {
+    await assert.rejects(readScoreFile(put(/<\/attributes>/, x + "</attributes>")), refused("broken"), x);
+  }
+  await assert.rejects(readScoreFile(put(/<\/note>/, "<notations><technical><fret>20000000</fret></technical></notations></note>")), refused("broken"));
+  // what music has: a long free bar, five-line staves, a rest of many bars, an empty element
+  await readScoreFile(put(/<duration>\d+</, "<duration>200<"));
+  await readScoreFile(put(/<\/attributes>/, "<staff-details><staff-lines>5</staff-lines></staff-details><measure-style><multiple-rest>120</multiple-rest></measure-style></attributes>"));
+  await readScoreFile(put(/<duration>\d+<\/duration>/, "<duration/>"));
+});
+
+test("a few notes with hours between them are written down beside the page", async (t) => {
+  t.after(() => { _setWriteWorkerForTests(null); WRITE_LIMIT.ms = 300_000; });
+  let started = 0;
+  _setWriteWorkerForTests(() => { started++; return { postMessage() {}, terminate() {} } as unknown as Worker; });
+  WRITE_LIMIT.ms = 10;
+  const at = (gap: number) => ({ ...smfToSong(buildSmf(0, 96, [[...note(0, 0, 40, 60), ...note(0, gap, 40, 62)]])), title: "x" });
+  await writeDownAsync(at(960));
+  assert.equal(started, 0); // a short one stays on the page
+  await assert.rejects(writeDownAsync(at(96 * 2 * 3600)), ScoreTooLongError); // an hour at 120
+  assert.equal(started, 1);
+});
+

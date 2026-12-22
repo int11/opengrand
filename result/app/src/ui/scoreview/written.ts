@@ -46,7 +46,11 @@ export function _setWriteWorkerForTests(w: (() => Worker) | null): void { startW
 /** From this many notes on it is work the screen would stand still for: 0.1 s on a desktop PC, several times that on a
  *  tablet (2000 notes: 0.8 s on the PC). */
 export const SLOW_NOTES = 150;
-export const slow = (src: ScoreSource): boolean => !!startWorker && src.rec.notes.length >= SLOW_NOTES;
+/** ... and from this length on, however few the notes: a silence costs the square of its length (two notes an hour apart
+ *  over 1 s, a broken file of a few notes over hours half a minute). */
+export const SLOW_MS = 10 * 60_000;
+export const slow = ({ rec: { notes } }: ScoreSource): boolean =>
+  !!startWorker && (notes.length >= SLOW_NOTES || notes.reduce((m, n) => Math.max(m, n.off), 0) - notes.reduce((m, n) => Math.min(m, n.on), Infinity) >= SLOW_MS);
 
 /** A song file or a kept recording still not written down after this is given up. 10,000 notes take 1 s on a desktop PC. */
 export const WRITE_LIMIT = { ms: 5 * 60_000 };
