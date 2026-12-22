@@ -110,9 +110,10 @@ main { padding: 8px 16px 48px; margin: 0 auto; }
    shows on the side that has more (nav.fade-l / nav.fade-r, set by main.ts from the scroll position) */
 @media (max-width: 899px) {
   nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; padding: 0 0 env(safe-area-inset-bottom, 0); background: var(--bg); border-top: 1px solid var(--line); }
-  nav .tabs { display: flex; overflow-x: auto; overflow-y: hidden; padding: 4px 4px; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: none; }
+  nav .tabs { display: flex; overflow-x: auto; overflow-y: hidden; padding: 4px 2px; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: none; }
   nav .tabs::-webkit-scrollbar { display: none; }
-  nav button { flex: 1 0 auto; min-width: 72px; min-height: 56px; padding: 5px 6px 4px; }
+  nav button { flex: 1 0 auto; min-width: 44px; min-height: 56px; padding: 5px 0 4px; } /* the 8 tabs fit one row at 390 px in Korean / Japanese */
+  nav button .lbl { padding: 0 4px; }
   nav::before, nav::after { content: ""; position: absolute; top: 0; bottom: 0; z-index: 1; width: 28px; pointer-events: none; opacity: 0; transition: opacity var(--t); }
   nav::before { left: 0; background: linear-gradient(to right, #000, rgba(0, 0, 0, 0)); }
   nav::after { right: 0; background: linear-gradient(to left, #000, rgba(0, 0, 0, 0)); }
@@ -130,19 +131,22 @@ main { padding: 8px 16px 48px; margin: 0 auto; }
   nav { position: fixed; left: 0; top: 0; bottom: 0; width: 88px; z-index: 4; padding: 12px 8px 200px; overflow-y: auto; scrollbar-width: none; background: var(--bg); border-right: 1px solid var(--line); }
   nav::-webkit-scrollbar { display: none; }
   nav button { width: 100%; min-height: 60px; margin: 0 0 4px; padding: 6px 2px; }
-  header { position: fixed; left: 0; top: auto; bottom: 0; width: 87px; min-height: 0; padding: 8px 0 10px; flex-wrap: wrap; justify-content: center; }
+  header { position: fixed; left: 0; top: auto; bottom: 0; width: 88px; box-shadow: inset -1px 0 var(--line); min-height: 0; padding: 8px 0 10px; flex-wrap: wrap; justify-content: center; }
   header::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0; border-top: 1px solid var(--line); }
   header > * + * { margin-left: 0; }
   header .hinfo { flex: 0 0 100%; padding: 6px 4px 4px; text-align: center; }
   header .status, header .cobound { font-size: 12px; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
   header .status::before { margin-right: 5px; }
-  header .btchip, header .powerbtn { width: 43px; min-width: 43px; padding: 0; justify-content: center; }
+  header .btchip, header .powerbtn { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
   header .btchip .lbl, header .powerbtn .lbl { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-  header #connect { width: 76px; min-width: 0; margin: 2px 5px 0; padding: 0 4px; font-size: var(--fs-cap); white-space: normal; line-height: 1.2; }
+  header #connect { width: 76px; min-width: 0; margin: 2px 6px 0; padding: 0 4px; font-size: var(--fs-cap); white-space: normal; line-height: 1.2; }
   main { max-width: 1360px; margin: 0; padding: 24px 40px 60px; }
   .screen-title { margin: 0 0 24px; font-size: var(--fs-h1); }
   .screen { display: block; -webkit-column-width: 400px; column-width: 400px; -webkit-column-gap: 56px; column-gap: 56px; /* c71: multi-column column-gap (Chrome 50), not flex gap */ }
   .screen > * { -webkit-column-break-inside: avoid; page-break-inside: avoid; break-inside: avoid; margin: 0 0 40px; }
+  /* a section longer than a column may break between its rows */
+  .screen > .long { -webkit-column-break-inside: auto; page-break-inside: auto; break-inside: auto; }
+  .screen > .long > * { -webkit-column-break-inside: avoid; page-break-inside: avoid; break-inside: avoid; }
   /* the tab's main section runs across, the settings below it flow into columns */
   .screen > .lead { -webkit-column-span: all; column-span: all; }
   .banner { padding-left: 40px; padding-right: 40px; }
@@ -175,7 +179,7 @@ button.danger { color: var(--danger); }
 button.big { width: 100%; min-height: 60px; margin: 12px 0; font-size: 20px; border-radius: 14px; }
 select { font: inherit; color: var(--ink); background-color: var(--s2); border: 1px solid transparent; border-radius: var(--r); padding: 6px 34px 6px 14px; min-height: 44px; -webkit-appearance: none; -moz-appearance: none; appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23a6a6a6' stroke-width='2'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; text-overflow: ellipsis; }
-.row select { max-width: 60%; }
+.row select { min-width: 104px; max-width: 60%; }
 select option { background: var(--s1); color: var(--ink); }
 input[type=text], input[type=number], input:not([type]) { font: inherit; color: var(--ink); background: var(--s1); border: 1px solid #6b6b6b; border-radius: var(--r); padding: 6px 12px; min-height: 44px; }
 /* range: drawn here (Chrome 71 has no accent-color) */
@@ -254,6 +258,8 @@ pre.bt-log { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break
 /* a small heading inside a section (when another device plays / device to call on power-on) */
 p.sub { margin: 16px 0 6px; font-weight: 600; }
 /* the mechanism behind a short sentence */
+summary { min-height: 44px; line-height: 44px; }
+details.fold > summary { line-height: inherit; }
 details.more > summary { display: inline-block; min-height: 44px; line-height: 44px; color: var(--dim); cursor: pointer; }
 
 /* groups of buttons / pickers outside a row: wrap instead of squeezing (a file picker + two buttons on a phone) */
@@ -261,6 +267,7 @@ div.inline { display: flex; flex-wrap: wrap; align-items: center; margin: 2px -4
 div.inline > *, div.inline > * + * { margin: 4px; }
 label.inline { min-height: 44px; }
 label.inline > input[type=checkbox] { margin-right: 12px; }
+.row > * + input[type=checkbox] { margin-left: 16px; }
 .row > .inline { flex: none; justify-content: flex-end; }
 
 /* ---- Information tab (ui/info.ts): short labels never break; long values wrap ---- */
@@ -340,8 +347,13 @@ body { zoom: var(--ui-scale, 1); }
 /* auto display off (feature 73): the backlight is dimmed by the shell; in a browser darken the page */
 html.display-off body { filter: brightness(0.05); }
 
+/* the tab's name says it already; the heading stays for screen readers */
+.sound-pick > h3, .metronome > .card > h3, .info > .card:first-child > h3 { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
 /* ---- Sound tab: the chosen sound large, its part and category, then a plain list ---- */
-.current-sound { margin: 16px 0 0; }
+.cs-row { display: flex; flex-wrap: wrap; align-items: flex-end; margin: 20px 0 12px; }
+.current-sound { flex: 1 1 260px; min-width: 0; margin: 0 16px 0 0; }
+.cs-row > .transport { flex: none; margin: 8px -4px 0; }
 .current-sound .cs-lbl { display: block; color: var(--dim); font-size: var(--fs-sub); }
 .current-sound .cs-name { display: block; font-size: 30px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .sound-item { display: flex; align-items: center; min-width: 0; border-top: 1px solid var(--line); }
@@ -359,12 +371,18 @@ html.display-off body { filter: brightness(0.05); }
 }
 
 /* ---- Metronome tab: the number and Start are the screen ---- */
-.metronome { max-width: 560px; margin-left: auto; margin-right: auto; }
+.screen.metronome { max-width: 560px; margin-left: auto; margin-right: auto; -webkit-column-width: auto; column-width: auto; }
 .tempo-row { display: flex; align-items: center; justify-content: space-between; }
 .tempo-row > * + * { margin-left: 8px; }
 .tempo-row button { width: 56px; min-width: 56px; min-height: 56px; padding: 0; border-radius: 50%; font-size: 24px; }
 .tempo-row .tempo-10 { font-size: var(--fs-body); }
 .tempo { flex: 1; min-width: 0; font-size: 88px; line-height: 1.1; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; text-align: center; }
+/* a phone is too narrow for the number between four buttons: the number gets its own line above them */
+@media (max-width: 479px) {
+  .tempo-row { flex-wrap: wrap; justify-content: center; }
+  .tempo-row > .tempo { flex: 0 0 100%; order: -1; margin: 0 0 12px; font-size: 104px; }
+  .tempo-row > button { margin: 0 8px; }
+}
 .tempo-term { display: flex; align-items: center; justify-content: center; margin-top: 4px; color: var(--dim); }
 .tempo-term-name { min-width: 9em; text-align: center; font-size: var(--fs-lg); }
 .tempo-term-step { min-width: 44px; font-size: 20px; background: transparent; }
@@ -373,7 +391,13 @@ html.display-off body { filter: brightness(0.05); }
 .dot { width: 16px; height: 16px; border-radius: 50%; background: #5a5a5a; }
 .dot.on { background: var(--teal); box-shadow: 0 0 0 5px var(--deep); }
 
-/* ---- chord dictionary keyboard (feature 80) ---- */
+/* ---- Chords tab ---- */
+.screen.chords { max-width: 860px; -webkit-column-width: auto; column-width: auto; }
+@media (min-width: 900px) {
+  .chord-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 24px; }
+  .chord-picks > .row { display: block; border-top: 0; color: var(--dim); font-size: var(--fs-sub); }
+  .chord-picks > .row > select { display: block; width: 100%; max-width: none; margin: 6px 0 0; font-size: var(--fs-body); }
+}
 .kb { --kw: calc(100% / var(--whites, 21)); --kb: calc(var(--kw) * .62); position: relative; display: flex; height: 120px; margin: 16px 0; -webkit-user-select: none; user-select: none; }
 .kb .white { flex: 1; border: 1px solid #474747; border-radius: 0 0 6px 6px; background: #f0f0f0; }
 .kb .black { position: absolute; top: 0; width: var(--kb); height: 60%; background: #000; border: 1px solid #474747; border-top: 0; border-radius: 0 0 4px 4px; z-index: 1; }
@@ -622,7 +646,7 @@ body.panel .pl-pill { font-size: 14px; }
 .row-acts > button { flex: 0 1 auto; margin: 3px; padding: 4px 12px; font-size: .9em; white-space: nowrap; background: transparent; border-color: #353434; }
 .row-acts > button:active { background: var(--raised); }
 .row-acts > .danger { border-color: #5a2626; }
-p.muted.row-note { margin: 0 12px 10px; font-size: .8em; }
+p.muted.row-note { margin: -4px 0 12px; max-width: 60ch; font-size: var(--fs-cap); }
 .song-row > .confirm-ask, .file-row > .confirm-ask { margin: 0 8px 8px 12px; }
 /* Recorder tab, wide windows: the two lists side by side instead of one at a time behind [Piano songs | USB memory]
    (ui/recorder.ts still sets [hidden] on the one not chosen - it is what a narrow window shows) */

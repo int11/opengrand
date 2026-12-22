@@ -145,15 +145,15 @@ export function metronomeScreen(store: ParamStore, beatEvents: EventTarget): HTM
   });
   root = h(
     "div",
-    { class: "screen" },
+    { class: "screen metronome" },
     section(
       t("Metronome"),
       // ±1 and ±10 (the panel's left / right and up / down swipes)
       h("div", { class: "tempo-row" },
         h("button", { class: "tempo-10", "aria-label": t("Tempo −10"), onclick: () => setTempo(curTempo() - 10) }, "−10"),
-        h("button", { onclick: () => setTempo(curTempo() - 1) }, "−"),
+        h("button", { "aria-label": t("Tempo −1"), onclick: () => setTempo(curTempo() - 1) }, "−"),
         tempoOut,
-        h("button", { onclick: () => setTempo(curTempo() + 1) }, "+"),
+        h("button", { "aria-label": t("Tempo +1"), onclick: () => setTempo(curTempo() + 1) }, "+"),
         h("button", { class: "tempo-10", "aria-label": t("Tempo +10"), onclick: () => setTempo(curTempo() + 10) }, "+10")),
       termRow,
       dots,

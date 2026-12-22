@@ -55,3 +55,10 @@ test("a full view makes the tabs inert and leaves the notices usable; closing it
   await tick(5);
   assert.ok(!doc.body.classList.contains("fullview-open"));
 });
+
+test("the panel bundle carries neither the full views nor their host", async () => {
+  const { buildApp } = await import("../scripts/bundlecore.ts");
+  const js = (await buildApp("0.0.0")).filter((f) => f.path.endsWith(".js")).map((f) => f.data.toString()).join("\n");
+  assert.ok(js.length > 100_000, "the app bundle is there");
+  assert.ok(!js.includes("fullview-open"));
+});
