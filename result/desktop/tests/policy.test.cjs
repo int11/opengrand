@@ -4,7 +4,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("node:path");
+const fs = require("node:fs");
 const p = require("../src/policy.cjs");
+const updates = require("../src/updatepolicy.cjs");
 
 test("remote debugging and automation are off by default", () => {
   const o = p.parseOptions([], {});
@@ -27,16 +29,45 @@ test("flags and env turn them on", () => {
 });
 
 test("permissions: only the app origin, only the listed ones", () => {
-  for (const perm of ["midi", "midiSysex", "usb"]) assert.ok(p.permissionAllowed(perm, "app://ca79ng/index.html"), perm);
+  for (const perm of ["midi", "midiSysex"]) assert.ok(p.permissionAllowed(perm, "app://ca79ng/index.html"), perm);
   assert.ok(!p.permissionAllowed("geolocation", "app://ca79ng/"));
   assert.ok(!p.permissionAllowed("media", "app://ca79ng/"));
   assert.ok(!p.permissionAllowed("midiSysex", "https://example.com/"));
   assert.ok(!p.permissionAllowed("midiSysex", "app://other/"));
   assert.ok(!p.permissionAllowed("midiSysex", "file:///C:/x.html"));
   assert.ok(!p.permissionAllowed("midiSysex", ""));
-  assert.ok(p.devicePermissionAllowed("usb", "app://ca79ng"));
-  assert.ok(!p.devicePermissionAllowed("hid", "app://ca79ng"));
-  assert.ok(!p.devicePermissionAllowed("usb", "https://example.com"));
+  for (const perm of ["usb", "hid", "serial", "openExternal"]) assert.ok(!p.permissionAllowed(perm, "app://ca79ng/index.html"), perm);
+});
+
+test("the browser is opened only at the pages the app links to", () => {
+  for (const url of ["https://github.com/Audiveris/audiveris/releases", updates.RELEASES_PAGE, `https://github.com/${updates.REPO}/releases/tag/v0.3.0`]) assert.ok(p.externalAllowed(url), url);
+  for (const url of [
+    "https://evil.example/?d=secret",
+    "http://github.com/int11/opengrand/releases",
+    "https://github.com.evil.example/int11/opengrand/releases",
+    "https://github.com@evil.example/int11/opengrand/releases",
+    "https://x@github.com/int11/opengrand/releases",
+    "https://github.com:8443/int11/opengrand/releases",
+    "https://github.com/int11/opengrand/releases/../../../evil/repo",
+    "https://github.com/int11/opengrand/releases/%2e%2e/%2e%2e/%2e%2e/evil",
+    "https://github.com/int11/opengrand/releases/..%2f..%2fissues",
+    "https://github.com/int11/opengrand/releasesx",
+    "https://github.com/int11/opengrand/issues/new?body=secret",
+    "https://github.com/int11/opengrand/releases?d=secret",
+    "https://github.com/int11/opengrand/releases#secret",
+    "https://github.com/evil/repo/releases",
+    "file:///C:/Windows/System32/calc.exe",
+    "ms-settings:",
+    "",
+    undefined,
+  ]) assert.ok(!p.externalAllowed(url), String(url));
+});
+
+test("every web address the app links to is one the browser may be opened at", () => {
+  const src = path.join(__dirname, "../../app/src");
+  const links = fs.readdirSync(src, { recursive: true }).filter((f) => /\.ts$/.test(f)).flatMap((f) => [...fs.readFileSync(path.join(src, f), "utf8").matchAll(/"(https:\/\/[^"\s]+)"/g)].map((m) => m[1]));
+  assert.ok(links.length);
+  for (const url of links) assert.ok(p.externalAllowed(url), url);
 });
 
 test("app:// requests stay inside the app folder", () => {

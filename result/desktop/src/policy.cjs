@@ -10,11 +10,12 @@ const HOST = "ca79ng";
 const ORIGIN = `${SCHEME}://${HOST}`;
 
 // Permissions the app origin gets without asking. Web MIDI (+ SysEx: the whole protocol is SysEx),
-// WebUSB (USB-MIDI devices that are not class compliant, future DFU), clipboard write (log copy),
-// fullscreen. Everything else (camera, location, notifications …) is denied.
-const ALLOWED_PERMISSIONS = new Set(["midi", "midiSysex", "usb", "clipboard-sanitized-write", "fullscreen"]);
-// device grants (setDevicePermissionHandler): WebUSB only; HID / serial are not used by the app
-const ALLOWED_DEVICE_TYPES = new Set(["usb"]);
+// clipboard write (log copy), fullscreen. Everything else (USB, camera, location, notifications …) is denied.
+const ALLOWED_PERMISSIONS = new Set(["midi", "midiSysex", "clipboard-sanitized-write", "fullscreen"]);
+
+// What the browser may be opened at: the pages the app links to (the converter's downloads, src/import/omrpanel.ts, and
+// this app's releases). An address with anything else in it - a query, another repository - could carry data out.
+const EXTERNAL = /^https:\/\/github\.com\/(Audiveris\/audiveris|int11\/opengrand)\/releases(\/[\w.\/-]*)?$/;
 
 const DEFAULT_BT_PATTERN = "CA79|KAWAI"; // device names the automation mode picks by default
 
@@ -48,8 +49,13 @@ function permissionAllowed(permission, origin) {
   return isAppOrigin(origin) && ALLOWED_PERMISSIONS.has(permission);
 }
 
-function devicePermissionAllowed(deviceType, origin) {
-  return isAppOrigin(origin) && ALLOWED_DEVICE_TYPES.has(deviceType);
+/** A web page the browser may be opened at (shell.openExternal). */
+function externalAllowed(url) {
+  try {
+    return EXTERNAL.test(new URL(url).href);
+  } catch {
+    return false;
+  }
 }
 
 const truthy = (v) => v !== undefined && v !== "" && !/^(0|false|no|off)$/i.test(String(v));
@@ -224,7 +230,7 @@ module.exports = {
   appWebPreferences,
   isAppOrigin,
   permissionAllowed,
-  devicePermissionAllowed,
+  externalAllowed,
   parseOptions,
   resolveAppFile,
   mimeType,
