@@ -7,6 +7,8 @@ import { STRINGS } from "../i18n.strings.ts";
 export const UX_ROWS: readonly (readonly [string, string, string])[] = [
   // connectgate.ts
   ["Connect to the piano to use these controls. You can look around without it.", "ピアノに接続すると操作できます。接続しなくても見ることはできます。", "피아노에 연결하면 조작할 수 있습니다. 연결하지 않아도 둘러볼 수는 있습니다."],
+  // scoreview/topiano.ts
+  ["The piano's songs could not be read: {e}.", "ピアノの曲を読み込めませんでした: {e}。", "피아노 곡을 읽지 못했습니다: {e}."],
   // scoreview/pickbar.ts, strip.ts
   ["Tap the first bar to repeat.", "くり返しの最初の小節をタップしてください。", "반복을 시작할 마디를 누르세요."],
   ["From {bar}. Now tap the last bar.", "{bar}から。次に最後の小節をタップしてください。", "{bar}부터. 이제 마지막 마디를 누르세요."],

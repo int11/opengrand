@@ -8,7 +8,7 @@ import { findParam } from "../../protocol/codecs.ts";
 import { FileAccessError, resultText } from "../../protocol/fileaccess.ts";
 import { KsoError, checkKso, smfToKso } from "../../protocol/kso.ts";
 import { NgClient, NgRecorder, RecorderCmd, ngHas } from "../../protocol/ngext.ts";
-import { SONGS, type SongInfo } from "../../protocol/songs.ts";
+import { InternalSongs, SONGS, type SongInfo } from "../../protocol/songs.ts";
 import { freeName } from "../audiorec.ts";
 import { confirmTap } from "../confirm2.ts";
 import type { AppContext } from "../context.ts";
@@ -17,6 +17,7 @@ import { songCache, songInfoOf } from "../files.ts";
 import { identifyShared } from "../identify.ts";
 import { KSO_TEXT } from "../midikso.ts";
 import { TABLE_TEXT } from "../recmodel.ts";
+import { isRecState } from "../screens/songctl.ts";
 import { loadUsbList, usbListState } from "../usblist.ts";
 import { usbAnyRunning, usbPlayback, usbStopAll } from "../usbplay.ts";
 import type { Written } from "./exports.ts";
@@ -49,6 +50,23 @@ async function look(ctx: AppContext): Promise<{ rec: NgRecorder | null; songs: (
   list?.forEach((g, n) => { cache.songs[n] = songInfoOf(g, n); });
   if (st.playing) await rec.command(RecorderCmd.Stop);
   return { rec, songs: cache.songs, no: null };
+}
+
+/** The stock tells its songs one by one, and only when asked: read them where nobody has yet (as the Music tab's Scan does;
+ *  the song chosen before is chosen again at the end). `row`: one more is known. Throws when the piano does not answer. */
+async function readStock(ctx: AppContext, row: (n: number) => void): Promise<void> {
+  const s = ctx.session();
+  if (!s) throw new Error("Not connected to the piano.");
+  const { songs } = songCache(ctx);
+  const val = (name: string, fn?: number) => ctx.store.get(findParam(name, fn)!, 0x7f);
+  // choosing a song would cut a recording off
+  if (isRecState(val("Music", 0x32)?.[0] ?? null)) throw new Error("Stop the recording first.");
+  if (usbAnyRunning(usbPlayback(ctx))) await usbStopAll(ctx);
+  const was = val("SongSelect");
+  await new InternalSongs(s).scan({ song: was?.[0] === 0 ? (was[1]! << 7) | was[2]! : 0, part: val("IntSongPart")?.[0] }, (i) => {
+    songs[i.n] = i;
+    row(i.n);
+  });
 }
 
 /** Convert, write, compare, import. Returns what the converter had to leave out. `last`: asked right before the import -
@@ -122,20 +140,32 @@ export function sendToPiano(ctx: AppContext, w: Written, closed?: () => void): v
     }
     busy = false;
   };
-  const draw = (songs: (SongInfo | null)[]) => list.replaceChildren(...Array.from({ length: SONGS }, (_, n) => {
+  /** `reading`: the song that is asked for now; nothing can be chosen until all are known */
+  const draw = (songs: (SongInfo | null)[], reading = SONGS) => list.replaceChildren(...Array.from({ length: SONGS }, (_, n) => {
     const i = songs[n];
-    const state = !i ? t("Unknown") : i.hasData ? (i.bars ? t("{n} bars", { n: i.bars }) : t("Recorded")) : t("Empty");
-    const b = h("button", { type: "button", "data-song": String(n), onclick: () => {
+    const state = !i ? (reading === SONGS ? t("Unknown") : n === reading ? t("Reading…") : "…") : i.hasData ? (i.bars ? t("{n} bars", { n: i.bars }) : t("Recorded")) : t("Empty");
+    const b = h("button", { type: "button", "data-song": String(n), disabled: reading < SONGS, onclick: () => {
       if (i && !i.hasData) void go(n, false);
       else confirmTap(b, t("Song {n} is replaced.", { n: n + 1 }), () => void go(n, true));
     } }, `${n + 1}. ${state}`);
     return h("div", {}, b);
   }));
-  void look(ctx).then((l) => {
+  void look(ctx).then(async (l) => {
     if (dead) return;
     if (l.no) return setText(status, l.no);
     if (noUsb(ctx)) return setText(status, t("This needs a USB memory in the piano: the song goes through it."));
-    setText(status, t("Choose a piano song. It goes through the USB memory in the piano."));
+    const choose = t("Choose a piano song. It goes through the USB memory in the piano.");
+    let unread = "";
+    if (!l.rec && !l.songs.some((i) => i)) {
+      draw(l.songs, 0);
+      try {
+        await readStock(ctx, (n) => { if (!dead && n + 1 < SONGS) draw(l.songs, n + 1); });
+      } catch (e) {
+        unread = `${t("The piano's songs could not be read: {e}.", { e: why(e).replace(/\.$/, "") })} `;
+      }
+      if (dead) return;
+    }
+    setText(status, unread + choose);
     draw(l.songs);
   }, (e) => { if (!dead) setText(status, why(e)); });
 }
