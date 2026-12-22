@@ -111,12 +111,19 @@ test("pages are joined in order with one number of divisions; a page without a k
   const p1 = doc([attr({ time: "4/4", key: 2, staves: 2 }) + full, full]);
   const eight = note(32, { staff: 1 }) + back(32) + note(32, { staff: 2 });
   const r = cleanScore([p1, doc([attr({ time: "4/4", staves: 2, div: 8 }) + eight])]);
-  assert.deepEqual(said(r), []);
+  assert.deepEqual(said(r), ["key@2"], "nothing on paper says so: worth a look");
   assert.equal(r.bars, 3);
   assert.equal(parse(r.xml).querySelectorAll("divisions").length, 1);
   assert.deepEqual([...parse(r.xml).querySelectorAll("fifths")].map((k) => k.textContent), ["2", "0"]);
   const same = cleanScore([p1, p1]);
   assert.equal(parse(same.xml).querySelectorAll("fifths").length, 1, "the same key again is dropped");
+});
+
+test("a key change without a double bar is reported: a misread signature shifts a whole system", () => {
+  const key = (n: number) => `<attributes><key><fifths>${n}</fifths></key></attributes>`;
+  const dbl = `<barline location="right"><bar-style>light-light</bar-style></barline>`;
+  assert.deepEqual(said(cleanScore([doc([A44 + full, key(3) + full])])), ["key@1"]);
+  assert.deepEqual(said(cleanScore([doc([A44 + full + dbl, key(3) + full])])), []);
 });
 
 test("one staff, more parts, no notes", () => {

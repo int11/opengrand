@@ -11,6 +11,8 @@ export type OmrWarningKind =
   | "long" | "short"
   /** a note no piano has */
   | "pitch"
+  /** the key signature changes without a double bar: a misread one turns a whole system wrong and every bar still adds up */
+  | "key"
   /** mended: triplets without a number, padding or rests taken out */
   | "triplets" | "trimmed"
   /** the time signature was not read / did not fit and was worked out from the bars */
@@ -33,7 +35,7 @@ export interface OmrWarning {
 }
 
 /** Warnings that say "look here"; the others tell what was mended. */
-export const SUSPECT: readonly OmrWarningKind[] = ["long", "short", "pitch"];
+export const SUSPECT: readonly OmrWarningKind[] = ["long", "short", "pitch", "key"];
 
 export interface CleanResult { xml: string; warnings: OmrWarning[]; bars: number }
 
@@ -434,14 +436,17 @@ function checkBars(ms: Element[], mt: Meter[], D: number, warn: (w: OmrWarning) 
   }
 }
 
-/** Key signatures that repeat the one in force (readers write one per page). */
-function dropRepeatedKeys(ms: Element[]): void {
+/** Drops key signatures that repeat the one in force (readers write one per page) and reports doubtful changes. */
+function checkKeys(ms: Element[], warn: (w: OmrWarning) => void): void {
   let old = "";
-  for (const at of ms.flatMap((m) => kids(m, "attributes"))) for (const k of kids(at, "key")) {
-    const v = `${k.getAttribute("number") ?? ""}:${kid(k, "fifths")?.textContent?.trim()}`;
-    if (v === old) k.remove();
-    old = v;
-  }
+  ms.forEach((m, bar) => {
+    for (const at of kids(m, "attributes")) for (const k of kids(at, "key")) {
+      const v = `${k.getAttribute("number") ?? ""}:${kid(k, "fifths")?.textContent?.trim()}`;
+      if (v === old) k.remove();
+      else if (old && !edge(m, "left") && !edge(ms[bar - 1], "right")) warn({ kind: "key", bar });
+      old = v;
+    }
+  });
 }
 
 /** Joins and tidies the readers' results (in page order). Throws when one is not a MusicXML score. */
@@ -465,7 +470,7 @@ export function cleanScore(xmls: string[], title = ""): CleanResult {
   parts.forEach((p) => {
     const ms = kids(p, "measure");
     if (!ms.length) return;
-    dropRepeatedKeys(ms);
+    checkKeys(ms, warn);
     let at = kid(ms[0], "attributes");
     if (!at) ms[0].insertBefore((at = make(ms[0], "attributes")), kid(ms[0], "print")?.nextSibling ?? ms[0].firstChild);
     at.insertBefore(make(at, "divisions", String(D)), at.firstChild);

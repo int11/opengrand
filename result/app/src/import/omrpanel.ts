@@ -114,12 +114,12 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
     show(
       h("h3", {}, t("Sheet music from a PDF or photo")),
       lead(t("A free reader has to be installed first.")),
-      h("p", { class: "muted" }, t("homr reads scans and photos as well as clean PDFs. It needs about 600 MB. Type these two lines into {app}:", { app: platform === "win32" ? "PowerShell" : t("a terminal") })),
+      h("p", { class: "muted" }, t("homr reads PDFs, scans and photos. It needs about 600 MB. Type these two lines into {app}:", { app: platform === "win32" ? "PowerShell" : t("a terminal") })),
       h("ol", { class: "omr-steps" }, ...steps.map((s) => {
         const said = h("span", { class: "omr-said", role: "status" });
         return h("li", {}, h("code", {}, s), h("button", { type: "button", "aria-label": `${t("Copy")}: ${s}`, onclick: () => void copy(s, said) }, t("Copy")), said);
       })),
-      h("p", { class: "muted" }, t("Audiveris is the other choice: it has an installer and is faster, but it needs a clean PDF.") + " ",
+      h("p", { class: "muted" }, t("Audiveris is the other choice: it has an installer and is faster, but it needs a clean PDF or a sharp, straight scan.") + " ",
         h("a", { href: AUDIVERIS_URL, target: "_blank", rel: "noopener" }, t("Audiveris downloads"))),
       h("button", { type: "button", class: "primary", "data-act": "omr-recheck", onclick: () => void start() }, t("Check again")));
   };
@@ -160,7 +160,7 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
         h("button", { type: "button", "aria-label": t("Remove {name}", { name: f.name }), onclick: () => { files.splice(i, 1); pick(); } }, "×")))) : null,
       found.length > 1 ? h("label", { class: "row" }, h("span", {}, t("Reader")),
         h("select", { id: "omr-tool", onchange: (e: Event) => { tool = (e.target as HTMLSelectElement).value; } },
-          ...found.map((x) => h("option", { value: x.id, selected: x.id === tool }, x.id === "homr" ? t("homr (scans, photos, PDF)") : t("{name} (clean PDF, faster)", { name: x.name }))))) : null,
+          ...found.map((x) => h("option", { value: x.id, selected: x.id === tool }, x.id === "homr" ? t("homr (scans, photos, PDF)") : t("{name} (clean PDF or sharp scan, faster)", { name: x.name }))))) : null,
       said,
       detail ? h("details", { class: "omr-detail" }, h("summary", {}, t("Details")), h("pre", {}, detail)) : null,
       files.length ? h("button", { type: "button", class: "primary big", "data-act": "omr-read", onclick: () => void read() }, t("Read the score")) : null,
@@ -204,15 +204,15 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
     const look = ws.filter((w) => w.bar !== undefined && SUSPECT.includes(w.kind) && !seen.has(w.bar) && !!seen.add(w.bar));
     const notes = noteLines(ws);
     const state = h("p", { class: "omr-status", role: "status" });
-    const why = (w: OmrWarning) => (w.kind === "long" ? t("too long") : w.kind === "short" ? t("too short") : t("impossible note"));
+    const why = (w: OmrWarning) => (w.kind === "long" ? t("too long") : w.kind === "short" ? t("too short") : w.kind === "key" ? t("key signature changes") : t("impossible note"));
     show(
       h("h3", { tabindex: "-1" }, sheetTitle(files)),
-      lead(look.length ? t("{n} bars read. Check {m} of them against the paper.", { n: bars, m: look.length }) : t("{n} bars read. Every bar adds up.", { n: bars })),
+      lead(look.length ? t("{n} bars read. Check {m} of them against the paper.", { n: bars, m: look.length }) : t("{n} bars read. Nothing stood out.", { n: bars })),
       look.length ? h("ul", { class: "omr-bars" }, ...look.slice(0, BARS_MAX).map((w) => h("li", {},
         h("button", { type: "button", "data-bar": w.bar, onclick: () => deps.onOpen(out, w.bar) }, h("b", {}, t("Bar {n}", { n: w.number ?? 0 })), h("span", {}, why(w)))))) : null,
       look.length > BARS_MAX ? h("p", { class: "muted" }, t("and {n} more", { n: look.length - BARS_MAX })) : null,
       notes.length ? h("ul", { class: "omr-notes" }, ...notes.map((s) => h("li", {}, s))) : null,
-      h("p", { class: "muted" }, t("Only bars whose length does not add up are found this way. A wrong pitch is not, so play it through once.")),
+      h("p", { class: "muted" }, t("Only wrong lengths and odd key changes are found this way. A single wrong pitch is not, so play it through once.")),
       h("div", { class: "omr-act" },
         h("button", { type: "button", class: "primary", "data-act": "omr-open", onclick: () => deps.onOpen(out) }, t("Open the score")),
         h("button", { type: "button", "data-act": "omr-save", onclick: async () => {
