@@ -32,7 +32,6 @@ const ICONS = {
   next: '<path d="M15.6 6H18v12h-2.4zM5 6v12l9-6z"/>',
   rew: '<path d="M11.6 6.5v11L3.5 12zM20 6.5v11L11.9 12z"/>',
   ff: '<path d="M12.4 6.5v11l8.1-5.5zM4 6.5v11l8.1-5.5z"/>',
-  rec: '<circle cx="12" cy="12" r="6.2"/>',
   options: '<path class="s" d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle class="s" cx="15" cy="7" r="2"/><circle class="s" cx="9" cy="12" r="2"/><circle class="s" cx="17" cy="17" r="2"/>',
   search: '<circle class="s" cx="11" cy="11" r="6.5"/><path class="s" d="m16 16 4.5 4.5"/>',
   more: '<circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/>',

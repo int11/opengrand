@@ -1,4 +1,4 @@
-// Save bytes made in the app (a recording's MusicXML / SMF, ui/scorerec.ts; the panel screen picture,
+// Save bytes made in the app (a recording's MusicXML / SMF, ui/scoreview, ui/musicrecs.ts; the panel screen picture,
 // ui/panelscreenbox.ts) as a file on this device:
 //   - the Android shell (WebView: no `<a download>`, no Web Share for files): its native save, the system "create
 //     document" picker (transport/android.ts nativeSave, android/…/FileSaver.kt);

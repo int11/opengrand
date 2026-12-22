@@ -7,7 +7,7 @@
 // 0.9 s of work for 125 pieces. A piece without a picture yet shows its title only.
 import { getLang, t } from "../i18n.ts";
 import {
-  collections, composers, FAVORITES_KEY, fetchCatalog, fold, knownIds, type LibraryPiece, licenseLabel, loadIds, pushRecent, RECENT_KEY, saveIds, sortPieces,
+  collections, composers, FAVORITES_KEY, fetchCatalog, fold, knownIds, type LibraryPiece, licenseLabel, loadIds, RECENT_KEY, saveIds, sortPieces,
   toggleId,
 } from "../score/library.ts";
 import type { AppContext } from "./context.ts";
@@ -41,6 +41,8 @@ export interface ScoresPane {
   filter(q: string): number | null;
   /** the whole list with its filters (the 「Sheet music」 class), or the short one of 「Everything」 */
   full(on: boolean): void;
+  /** the favorites and the last pieces may have changed in the score view */
+  refresh(): void;
 }
 
 export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }): ScoresPane {
@@ -63,10 +65,8 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   };
 
   const open = (p: Piece) => {
-    recent = pushRecent(recent, p.id);
-    saveIds(RECENT_KEY, recent);
+    // the score view puts it to the front of the last pieces once it is there (refresh)
     ctx.views!.openScore({ kind: "library", id: p.id });
-    draw();
   };
   const picture = (p: Piece, lazy = true): HTMLElement => {
     const img = h("img", { src: `score-library/incipits/${p.id}.svg`, alt: "", loading: lazy ? "lazy" : undefined, decoding: "async", draggable: "false" });
@@ -98,6 +98,10 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   });
   const fileBtn = h("button", { type: "button", class: "mu-quiet", "data-act": "score-open-file", onclick: () => file.click() }, t("Open file"));
 
+  const star = (b: HTMLElement, on: boolean) => {
+    b.setAttribute("aria-pressed", String(on));
+    b.textContent = on ? "★" : "☆";
+  };
   const row = (p: Piece): HTMLElement => {
     const fav = favs.includes(p.id);
     // a license that asks for credit is named in the row; its full credit line is shown with the score
@@ -111,9 +115,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
         favs = toggleId(favs, p.id);
         saveIds(FAVORITES_KEY, favs);
         const on = favs.includes(p.id);
-        const b = e.currentTarget as HTMLElement;
-        b.setAttribute("aria-pressed", String(on));
-        b.textContent = on ? "★" : "☆";
+        star(e.currentTarget as HTMLElement, on);
         if (favOnly) draw(); // else the row stays where it is under the finger
       } }, fav ? "★" : "☆"));
   };
@@ -212,6 +214,13 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
       if (all === on) return;
       all = on;
       draw();
+    },
+    refresh() {
+      if (!known) return;
+      favs = knownIds(loadIds(FAVORITES_KEY), known);
+      recent = knownIds(loadIds(RECENT_KEY), known);
+      draw();
+      for (const b of Array.from(rows.querySelectorAll<HTMLElement>("[data-fav]"))) star(b, favs.includes(b.dataset.fav!));
     },
   };
 }

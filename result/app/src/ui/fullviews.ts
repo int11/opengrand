@@ -1,5 +1,5 @@
 // The two full-screen views over the tabs, and who opens them. The Music tab (library list) only says what to open;
-// the views own everything inside (ui/screens/score.ts, ui/scorerec.ts). main.ts sets ctx.views; it stays unset where
+// the views own everything inside (ui/scoreview). main.ts sets ctx.views; it stays unset where
 // there is no score view (the panel's bundle, __NO_SCORE__).
 import type { ScoreSource } from "./scorerec.ts";
 

@@ -1,11 +1,11 @@
-// Clicks while recording (score/recclick.ts) and where bar 1 begins without a count-in (ui/scorerec.ts originFor).
+// Clicks while recording (score/recclick.ts) and where bar 1 begins without a count-in (ui/scoreview/written.ts originOf).
 import "./_dom.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const { RecClicker, beatsPerBar, isClick, recClickAt } = await import("../src/score/recclick.ts");
 const { recordingOf } = await import("../src/score/capture.ts");
-const { originFor } = await import("../src/ui/scorerec.ts");
+const { originOf } = await import("../src/ui/scoreview/written.ts");
 
 test("recClickAt: one bar of claves, then the metronome with the accent on each bar; 6/8 counts dotted quarters", () => {
   const m = { bpm: 120, beats: 3, beatType: 4 };
@@ -54,13 +54,13 @@ test("RecClicker: sends each click and its note off on the click channel when du
   assert.ok(!isClick(Uint8Array.of(0x90, 0x21, 100)) && !isClick(Uint8Array.of(0xb9, 64, 127)));
 });
 
-test("originFor: the count-in's end; else the first note, or with the metronome the bar of the clicks it falls in", () => {
+test("originOf: the count-in's end; else the first note, or with the metronome the bar of the clicks it falls in", () => {
   const m = { bpm: 120, beats: 4, beatType: 4 }; // bar = 2000 ms
   const notes = [{ t: 4900, msg: Uint8Array.of(0x90, 60, 80) }, { t: 5200, msg: Uint8Array.of(0x80, 60, 0) }];
-  assert.equal(originFor(recordingOf(notes, { countIn: 2000, meter: m }), m, true), undefined);
-  assert.equal(originFor(recordingOf(notes, { meter: m }), m, false), 4900);
-  assert.equal(originFor(recordingOf(notes, { meter: m }), m, true), 4000);
+  assert.equal(originOf(recordingOf(notes, { countIn: 2000, meter: m }), m, true), undefined);
+  assert.equal(originOf(recordingOf(notes, { meter: m }), m, false), 4900);
+  assert.equal(originOf(recordingOf(notes, { meter: m }), m, true), 4000);
   // a note a little before a barline (played early) belongs to that bar
-  assert.equal(originFor(recordingOf([{ t: 5900, msg: Uint8Array.of(0x90, 60, 80) }], { meter: m }), m, true), 6000);
-  assert.equal(originFor(recordingOf([], { meter: m }), m, true), 0);
+  assert.equal(originOf(recordingOf([{ t: 5900, msg: Uint8Array.of(0x90, 60, 80) }], { meter: m }), m, true), 6000);
+  assert.equal(originOf(recordingOf([], { meter: m }), m, true), 0);
 });

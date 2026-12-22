@@ -39,7 +39,6 @@ import { builtinBooks, type BuiltinBook, type BuiltinMode, type BuiltinSong, reg
 import { callNative, callPromise, kwm, kwmcoreAvailable, onShellCallback } from "../transport/kwmcore.ts";
 import type { AppContext } from "./context.ts";
 import { h, section } from "./dom.ts";
-import { scoreAvailable } from "../score/load.ts";
 import { fold } from "../score/library.ts";
 import { MUSIC_MODE, playerBar, playingMark } from "./screens/songctl.ts";
 
@@ -86,20 +85,6 @@ export function handParts(existTrack: unknown): [number, number] {
 export function trackArray(hands: Hands, [r, l]: [number, number]): number[] {
   const off = hands === "right" ? r : hands === "left" ? l : -1;
   return Array.from({ length: 16 }, (_, i) => (i === off ? 0 : 1));
-}
-
-/** The mode bar's fourth view, 「악보」, where there is no full-screen score view (ctx.views): not a piano MusicMode -
- *  nothing is sent for it. */
-export const SCORE_VIEW = -1;
-
-/** The score view can be shown on this surface (the Music tab offers 「악보」); the caller also tests __NO_SCORE__. */
-export function scoreViewAvailable(ctx: AppContext | undefined): boolean {
-  return scoreAvailable() && !ctx?.panel && !kwmcoreAvailable();
-}
-
-/** The Music tab opens on 「악보」 the next time it is drawn. */
-export function showScoreView(): void {
-  live.view = SCORE_VIEW;
 }
 
 type Status = "idle" | "loading" | "playing" | "paused" | "magic" | "error" | "missing";
@@ -209,8 +194,6 @@ export interface BuiltinDeps {
   recording?(): boolean;
   /** what the bar shows has changed */
   changed?(): void;
-  /** the score section, only where there is no full-screen score view */
-  score?: { el: HTMLElement; shown(): void; hidden(): void } | null;
 }
 
 export interface BuiltinPane {
@@ -514,20 +497,14 @@ export function builtinPane(ctx: AppContext, deps: BuiltinDeps = {}): BuiltinPan
     [MUSIC_MODE.PianoMusic]: section(t("Piano Music"), volRow(), volNote(), ...listFor(MUSIC_MODE.PianoMusic)),
   };
 
-  const score = deps.score ?? null;
-  if (score) sections[SCORE_VIEW] = score.el;
-  if (!score && live.view === SCORE_VIEW) live.view = MUSIC_MODE.Lesson;
-
-  // ---- the mode card: three buttons (four with the score), each with its one line ----
+  // ---- the mode card: three buttons, each with its one line ----
   const modeBar = h("div", { class: "segmented modes" });
   const modeLine = h("p", { class: "muted", id: "music-mode-line" });
   for (const [label, v] of MODES) modeBar.append(h("button", { "data-mode": v, onclick: () => { live.view = v; render(); } }, t(label)));
-  if (score) modeBar.append(h("button", { "data-mode": SCORE_VIEW, onclick: () => { live.view = SCORE_VIEW; render(); } }, t("Sheet music")));
   const where = canPlay ? null : h("p", { class: "muted", id: "builtin-where" }, t("These pieces are inside the piano's panel app, so they play only on the panel's screen."));
 
   function render() {
-    const scoreOn = live.view === SCORE_VIEW;
-    const line = scoreOn ? "Open a MusicXML score: this device plays it on the piano and the score follows." : MODES.find(([, v]) => v === live.view)![3];
+    const line = MODES.find(([, v]) => v === live.view)![3];
     modeBar.querySelectorAll("button").forEach((b) => b.classList.toggle("on", Number(b.getAttribute("data-mode")) === live.view));
     modeLine.textContent = t(line);
     for (const [m, sec] of Object.entries(sections)) sec.hidden = query.length > 0 || Number(m) !== live.view;
@@ -535,12 +512,6 @@ export function builtinPane(ctx: AppContext, deps: BuiltinDeps = {}): BuiltinPan
     found.hidden = !query.length;
     foundMore.hidden = hits.length <= FOUND_MAX;
     if (query.length) fillFound();
-    player.el.hidden = scoreOn;
-    if (where) where.hidden = scoreOn;
-    if (score) {
-      if (scoreOn) score.shown();
-      else score.hidden();
-    }
     handRow.hidden = !(canPlay && lists[MUSIC_MODE.Lesson].book().hands);
     balRow.hidden = handRow.hidden;
     speedRow.hidden = !canPlay;

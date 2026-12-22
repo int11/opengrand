@@ -11,10 +11,10 @@
 //   npm run panelsim -- --btsrc              the 「블루투스」 page with three BT audio sources (op 0x1D 04 layout 2 /
 //                                            1D 09 answered here: TV selected and playing, PC refused, phone without a
 //                                            sound link; AUTOCALL on)
-//   npm run panelsim -- --recorder           the 「레코더」 tab on a piano with the playback control (Identify feat2 0x10,
+//   npm run panelsim -- --recorder           the piano songs and the USB memory of the 「뮤직」 tab on a piano with the playback control (Identify feat2 0x10,
 //                                            op 0x1E answered here: ten songs, three recorded, the core deletes) and a
 //                                            USB memory with a few files: the views 20-… (song chosen, playing, the
-//                                            recording, the options sheet, a USB file playing, the Music tab's bar;
+//                                            recording, the options sheet, a USB file playing, a built-in song's bar;
 //                                            record standby, the sheet after a recording, 「USB로 저장」, the USB list) on top of the tabs
 //   npm run panelsim -- --updatemode         the piano in its USB firmware updater (E+A+B+C at power on): a model of
 //                                            the BootProgram's panel side (src/protocol/updatemode.ts UpdaterModel)
@@ -509,7 +509,7 @@ async function shootTabs(page: Page, out: string, shots: string[], audits: Recor
   }
 }
 
-/** `--recorder`: the 「레코더」 tab's states (recAnswer above) and the Music tab's player bar, each shot as the screen
+/** `--recorder`: the Music tab's piano songs and USB files (recAnswer above) and a built-in song's bar, each shot as the screen
  *  shows it (the viewport, scrolled to the top unless `top` is false: a whole-page shot smears the docked bar and the
  *  fixed tab row) and audited. */
 async function shootRecorder(page: Page, out: string, shots: string[], audits: Record<string, Audit>, log: string[]): Promise<void> {
@@ -542,7 +542,7 @@ async function shootRecorder(page: Page, out: string, shots: string[], audits: R
   await expect("the line is a slider on a piano with the bar seek", "#rec-panel .pl-range:not([hidden])");
   await press('#rec-panel [data-act="stop"]');
   // Rec: into an empty song the app chooses - no question, no target, no format (three songs are recorded here)
-  await press('#rec-panel [data-act="rec"]');
+  await press('[data-group="piano"] [data-act="rec-piano"], .mu-head [data-act="rec"]');
   await shot("23-recorder-standby");
   await expect("nothing is asked while a song is empty", "#rec-overwrite[hidden]");
   await press('#rec-panel [data-act="play"]'); // starts the recording that waits
@@ -565,7 +565,7 @@ async function shootRecorder(page: Page, out: string, shots: string[], audits: R
   await expect("the four formats", '#save-sheet [data-format="WAV"]');
   await press('#save-sheet [data-act="save-close"]');
   await press('#songs-list [data-song="2"] [data-act="song-more"]');
-  await press('#rec-lists [data-list="usb"]');
+  await press('.mu-chips [data-view="usb"]');
   await sleep(1500);
   await shot("27-recorder-usb");
   // a USB file chosen and played: the bar is that file's, with the audio player's time
@@ -581,10 +581,11 @@ async function shootRecorder(page: Page, out: string, shots: string[], audits: R
   await press('#usb-files [data-file*="Nocturne"] [data-act="file-more"]');
   await press('#rec-panel [data-act="stop"]');
   await sleep(3200); // the stop watches the piano stay quiet (ui/usbplay.ts USB_STOP)
-  await press('#rec-lists [data-list="internal"]');
+  await press('.mu-chips [data-view="recs"]');
   await press('#songs-list [data-song="2"] .song-pick');
-  await openTab(page, "music", log);
+  await press('.mu-chips [data-view="builtin"]');
   await sleep(500);
+  await press('[data-group="builtin"] [data-act="builtin-pick"]'); // its bar takes the dock
   await shot("30-music");
   await press('#music-player [data-act="options"]');
   await shot("31-music-options");

@@ -14,18 +14,18 @@
 // The built-in songs play only on the panel, so elsewhere they are in their own class only and not in Everything.
 import { t } from "../../i18n.ts";
 import type { ParamStore } from "../../state/store.ts";
-import { builtinPane, SCORE_VIEW, scoreViewAvailable, showScoreView } from "../builtin.ts";
+import { builtinPane } from "../builtin.ts";
 import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
 import { type RecsPane, recsPane } from "../musicrecs.ts";
 import { type ScoresPane, scoresPane } from "../musicscores.ts";
 import { recorderCore, type RecorderCore } from "../recorder.ts";
+import { onDispose } from "../scope.ts";
 import { ctxFor } from "./common.ts";
-import { scoreSection } from "./score.ts";
 import { icon } from "./songctl.ts";
 
 export {
-  _resetMusicForTests, beatTicks, CM_RESULT, CM_SETUP, handParts, handVolumes, metroVolume, relativeSpeed, SCORE_VIEW, scoreViewAvailable, showScoreView,
+  _resetMusicForTests, beatTicks, CM_RESULT, CM_SETUP, handParts, handVolumes, metroVolume, relativeSpeed,
   songSelectData, trackArray,
 } from "../builtin.ts";
 export { MUSIC_MODE } from "./songctl.ts";
@@ -49,12 +49,9 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
   let core: RecorderCore | null = null;
   const scores: ScoresPane | null = typeof __NO_SCORE__ === "undefined" && ctx.views ? scoresPane(ctx, { more: () => pickView("scores"), changed: () => layout() }) : null;
   const recs: RecsPane | null = typeof __NO_SCORE__ === "undefined" && ctx.views ? recsPane(ctx, { changed: () => layout() }) : null;
-  // Until the full score view is there (ctx.views unset in an app with scores): the old sheet music view as the built-in
-  // group's fourth mode. To be deleted with ui/screens/score.ts scoreSection.
-  const oldScore = typeof __NO_SCORE__ === "undefined" && !ctx.views && scoreViewAvailable(ctx) ? scoreSection(ctx) : null;
   const builtin = builtinPane(ctx, {
     running: () => !!core?.running(), quiet: () => core!.quiet(), recording: () => !!core?.recording(),
-    changed: () => changed(), score: oldScore ?? undefined,
+    changed: () => changed(),
   });
   core = recorderCore(ctx, { root, changed: () => changed(), stopOthers: () => builtin.stopOwn() });
   const rec = core;
@@ -91,8 +88,8 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
     usb: group("usb", "USB memory", rec.usb.el),
     builtin: group("builtin", "Built-in songs", builtin.el),
   };
-  /** Everything shows the built-in songs where they play, or where the old score view is still one of them. */
-  const builtinInAll = ctx.panel || !!oldScore || !ctx.views;
+  /** Everything shows the built-in songs where they play. */
+  const builtinInAll = ctx.panel || !ctx.views;
   const inView = (g: Group): boolean =>
     state.view === "all" ? g !== "builtin" || builtinInAll || !!state.q.trim()
       : state.view === "recs" ? g === "recs" || g === "piano" : g === state.view;
@@ -188,6 +185,20 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
     if (scores) cardBox.hidden = state.view !== "all" && state.view !== "scores";
   }
   const cardBox = h("div", { class: "mu-cardbox" }, scores ? scores.card : null);
+
+  // back from a score or recording view: it may have changed the favorites, the last pieces and a piano song (the app's
+  // recordings say so themselves)
+  if (ctx.views && typeof MutationObserver === "function") {
+    const isView = (x: Node) => (x as Element).classList?.contains("fv");
+    const back = new MutationObserver((ms) => {
+      if (!ms.some((x) => [...x.removedNodes].some(isView)) || [...document.documentElement.children].some(isView)) return;
+      scores?.refresh();
+      rec.refresh();
+      if (state.q) search();
+    });
+    back.observe(document.documentElement, { childList: true });
+    onDispose(() => back.disconnect());
+  }
 
   root.append(head, off, ...(scores ? [cardBox] : []), chips, none, ...(Object.values(groups) as HTMLElement[]), dock, rec.sheet);
   if (state.q) search();

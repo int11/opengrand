@@ -1,4 +1,4 @@
-// Clicks while recording a performance (S4, ui/screens/score.ts): an optional count-in (claves, COUNTIN_KEY) and an
+// Clicks while recording a performance (S4, ui/scoreview/record.ts): an optional count-in (claves, COUNTIN_KEY) and an
 // optional metronome (CLICK_ACCENT on the first beat of a bar, CLICK_BEAT on the others) on the click channel - the
 // same sounds the score player uses. Time 0 = the start of capture, so the count-in ends where the recording's bar 1
 // begins (capture.ts countIn). The metronome goes on until stop.

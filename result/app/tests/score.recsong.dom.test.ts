@@ -1,37 +1,23 @@
-// 「악보로 보기」 on a piano song (ui/recscore.ts): the Recorder tab's song row fetches the song through the file channel
-// (24 0A as SMF into a temporary USB file, 24 04 read, 24 06 delete), and the Music tab opens on 「악보」 with the
-// transcription and its result line (save MusicXML / save MIDI / discard). Also 「파일 열기」 of a .mid in the score view.
-// A fake file channel and a stand-in engine; the song is synthetic (SMF → smfToKso → the piano-style SMF).
-import { tapTwice, tick } from "./_dom.ts";
+// 「악보로 보기」 on a piano song (ui/recscore.ts): the Music tab's song row fetches the song through the file channel
+// (24 0A as SMF into a temporary USB file, 24 04 read, 24 06 delete) and the full score view opens on the transcription.
+// Also 「파일 열기」 of a .mid. A fake file channel and a stand-in engine, the real view; the song is synthetic
+// (SMF → smfToKso → the piano-style SMF).
+import { tick } from "./_dom.ts";
+import { closeAll, type Engine, fakeEngine, type Log, top, views, W } from "./_scoreview.ts";
 import { afterEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { buildSmf, note, sig, tempo } from "./fixtures/kso_cases.ts";
-import { staffSmf } from "./fixtures/smf2.ts";
 
 const { ParamStore } = await import("../src/state/store.ts");
 const { createContext } = await import("../src/ui/context.ts");
+const { createFullViews } = await import("../src/ui/scoreview/index.ts");
 const { musicScreen, _resetMusicForTests } = await import("../src/ui/screens/music.ts");
-const { _resetScoreForTests } = await import("../src/ui/screens/score.ts");
-/** The piano songs and the USB files are part of the Music tab. */
-const recorderScreen = (ctx: Parameters<typeof musicScreen>[1] & object) => musicScreen(ctx.store, ctx);
 const { _setEngineLoaderForTests } = await import("../src/score/load.ts");
 const { _setSaverForTests } = await import("../src/ui/savefile.ts");
 const { smfToKso, ksoToSmf } = await import("../src/protocol/kso.ts");
 const { FILE_TYPE, FileAccessError } = await import("../src/protocol/fileaccess.ts");
 const i18n = await import("../src/i18n.ts");
-type Engine = import("../src/score/load.ts").ScoreEngine;
-const W = window as unknown as { Event: typeof Event };
-
-const SVG = '<svg><g class="system"><g id="m1" class="measure"><g class="staff"/><g class="staff"/></g></g></svg>';
-function fakeEngine(loaded: string[]): Engine {
-  return {
-    load(xml) {
-      loaded.push(xml);
-      return { pages: [SVG], timemap: [{ tstamp: 0, qstamp: 0, measureOn: "m1", tempo: 120 }, { tstamp: 2000, qstamp: 4 }], midi: staffSmf([[72], [48]]) };
-    },
-    layout: () => [SVG],
-  };
-}
+type ScoreOpen = import("../src/ui/fullviews.ts").ScoreOpen;
 
 /** Two bars of 3/4 at ♩=90: C5 quarter, D5 E5 eighths, C5 quarter over a dotted-half C3; the damper down in each bar. */
 function songSmf(): Uint8Array {
@@ -43,12 +29,10 @@ function songSmf(): Uint8Array {
   return buildSmf(0, 96, [ev]);
 }
 
-afterEach(() => {
-  _setEngineLoaderForTests(null);
+afterEach(async () => {
+  await closeAll();
   _setSaverForTests(null);
-  _resetScoreForTests();
   _resetMusicForTests();
-  document.body.replaceChildren();
 });
 
 function setup(o: { saveFails?: number } = {}) {
@@ -83,19 +67,17 @@ function setup(o: { saveFails?: number } = {}) {
   };
   const ctx = createContext(store, { files: () => files as never });
   ctx.usbFiles = ["SCORE_03.MID"]; // a file of that name exists: the temporary one gets another
-  const loaded: string[] = [];
-  _setEngineLoaderForTests(async () => fakeEngine(loaded));
+  const log2: Log = { load: [], layout: [], xml: [] };
+  const engine: Engine = fakeEngine(log2);
+  _setEngineLoaderForTests(async () => engine);
   const saved: { name: string; bytes: Uint8Array }[] = [];
   _setSaverForTests(async (name, bytes) => (saved.push({ name, bytes }), true));
-  let music: HTMLElement | null = null;
-  ctx.showTab = (id) => {
-    assert.equal(id, "music");
-    music = musicScreen(store, ctx);
-    document.body.replaceChildren(music);
-  };
-  const rec = recorderScreen(ctx);
+  const opened: ScoreOpen[] = [];
+  const real = createFullViews(ctx);
+  ctx.views = { openRecord: real.openRecord, openScore: (o) => (opened.push(o), real.openScore(o)) };
+  const rec = musicScreen(store, ctx);
   document.body.append(rec);
-  return { ctx, rec, usb, log, shown, loaded, saved, pianoSmf, music: () => music! };
+  return { ctx, rec, usb, log, shown, loaded: log2.xml, saved, pianoSmf, opened };
 }
 
 test("a piano song row's 「View as score」 fetches the song and opens it in the score view as a transcription", async () => {
@@ -107,65 +89,53 @@ test("a piano song row's 「View as score」 fetches the song and opens it in th
   btn.click();
   assert.equal(btn.disabled, true, "busy while the song is fetched");
   assert.equal(s.rec.querySelector("#songs-status")!.textContent, "View as score…");
-  await tick(40);
+  await tick(60);
   assert.deepEqual(s.log, [`save 2 SCORE_03_2.MID ${FILE_TYPE.MID}`, "read SCORE_03_2.MID", "delete SCORE_03_2.MID"]);
   assert.deepEqual(s.shown, ["View as score… 42%"], "how far the read is");
   assert.equal(s.usb.size, 0, "the temporary file is gone");
-  const el = s.music();
-  assert.ok(el, "the Music tab is shown");
-  await tick(40);
-  const q = <T extends HTMLElement = HTMLElement>(sel: string) => el.querySelector<T>(sel)!;
-  assert.ok(q('.modes button[data-mode="-1"]').classList.contains("on"), "on 「Sheet music」");
-  assert.ok(!q("#score").hidden);
-  assert.ok(!q("#score-rec-result").hidden);
-  assert.equal(q("#score-rec-result b").textContent, "Transcribed score");
-  assert.equal(q("#score-rec-sum").textContent, "10 notes · ♩=90 · 3/4 · C major");
-  assert.equal(q("#score-title").textContent, "Recorder song 3");
-  const xml = s.loaded[s.loaded.length - 1];
+  assert.equal(views(), 1);
+  assert.equal(top().querySelector(".fv-tt")!.textContent, "Recorder song 3");
+  const o = s.opened[0]!;
+  assert.ok(o.kind === "source");
+  assert.equal(o.source.rec.notes.length, 10);
+  assert.deepEqual(o.source.smf, s.pianoSmf, "「Save MIDI」 is the song as fetched");
+  const xml = s.loaded[s.loaded.length - 1]!;
   assert.match(xml, /<beats>3<\/beats><beat-type>4<\/beat-type>/);
   assert.equal((xml.match(/<measure /g) ?? []).length, 2, "two bars: the piano's empty lead bar is not in the score");
   assert.match(xml, /<pedal type="start"/);
-  // save MIDI = the song's SMF as fetched; MusicXML = what is shown
-  q<HTMLButtonElement>('[data-act="score-rec-save-mid"]').click();
-  q<HTMLButtonElement>('[data-act="score-rec-save-xml"]').click();
-  await tick(5);
-  assert.deepEqual(s.saved.map((f) => f.name), ["Recorder song 3.mid", "Recorder song 3.musicxml"]);
-  assert.deepEqual(s.saved[0].bytes, s.pianoSmf);
-  // discard: back to nothing open
-  tapTwice(q('[data-act="score-rec-discard"]'));
-  await tick(20);
-  assert.ok(q("#score-rec-result").hidden);
-  assert.ok(!q("#score-empty").hidden);
+  // closed: the tab is as it was, and the button works again
+  await closeViews();
+  assert.equal(btn.disabled, false);
+  assert.ok(s.rec.isConnected);
 });
 
-test("a failed fetch says why on the song list's status line and stays on the Recorder tab", async () => {
+/** Close the view, the tab stays (closeAll of the helper clears the page too). */
+async function closeViews() {
+  document.dispatchEvent(new W.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await tick(15);
+  assert.equal(views(), 0);
+}
+
+test("a failed fetch says why on the song list's status line and opens nothing", async () => {
   const s = setup({ saveFails: 0xe1 });
   const btn = s.rec.querySelector<HTMLButtonElement>('.song-row[data-song="1"] [data-act="rec-song-score"]')!;
   btn.click();
   await tick(20);
   assert.match(s.rec.querySelector("#songs-status")!.textContent!, /^View as score failed: /);
   assert.equal(btn.disabled, false);
-  assert.equal(s.music(), null);
+  assert.equal(views(), 0);
 });
 
 test("「Open file」 takes a .mid and shows it as a transcription", async () => {
   const s = setup();
-  s.ctx.showTab!("music");
-  const el = s.music();
-  el.querySelector<HTMLButtonElement>('.modes button[data-mode="-1"]')!.click();
-  await tick(10);
-  const input = el.querySelector<HTMLInputElement>("#score-file")!;
+  const input = s.rec.querySelector<HTMLInputElement>("#score-file")!;
   assert.match(input.accept, /\.mid/);
-  const file = (name: string, b: Uint8Array) => ({ name, arrayBuffer: async () => b.slice().buffer });
-  Object.defineProperty(input, "files", { value: [file("waltz.mid", songSmf())], configurable: true });
+  Object.defineProperty(input, "files", { value: [{ name: "waltz.mid", arrayBuffer: async () => songSmf().slice().buffer }], configurable: true });
   input.dispatchEvent(new W.Event("change"));
   await tick(60);
-  assert.ok(!el.querySelector<HTMLElement>("#score-rec-result")!.hidden);
-  assert.equal(el.querySelector("#score-title")!.textContent, "waltz");
-  assert.equal(el.querySelector("#score-rec-sum")!.textContent, "10 notes · ♩=90 · 3/4 · C major");
-  // not a MIDI file: said, nothing shown
-  Object.defineProperty(input, "files", { value: [file("x.mid", Uint8Array.of(1, 2, 3))], configurable: true });
-  input.dispatchEvent(new W.Event("change"));
-  await tick(20);
-  assert.equal(el.querySelector("#score-status")!.textContent, "This MIDI file could not be read.");
+  assert.equal(s.opened[0]!.kind, "file");
+  assert.equal(top().querySelector(".fv-tt")!.textContent, "waltz");
+  const xml = s.loaded[s.loaded.length - 1]!;
+  assert.match(xml, /<beats>3<\/beats><beat-type>4<\/beat-type>/);
+  assert.equal((xml.match(/<measure /g) ?? []).length, 2);
 });

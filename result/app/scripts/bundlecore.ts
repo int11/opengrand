@@ -82,7 +82,7 @@ export async function buildApp(version: string, ui: UiConfig | null = null): Pro
     write: false,
     outdir: "out",
     entryNames: "app-[hash]",
-    // no sheet music on the panel (src/ui/screens/score.ts): its code stays out of this bundle
+    // no sheet music on the panel (src/ui/scoreview): its code stays out of this bundle
     define: { __APP_VERSION__: JSON.stringify(version), __NO_SCORE__: "true" },
     logLevel: "warning",
   });

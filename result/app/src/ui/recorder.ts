@@ -74,8 +74,8 @@ import { h } from "./dom.ts";
 import { type FileLock, songCache, songInfoOf, type UsbPane, usbPane } from "./files.ts";
 import { identifyShared } from "./identify.ts";
 import { whileShown } from "./screens/common.ts";
-import { scoreViewAvailable, showScoreView, songSelectData } from "./builtin.ts";
-import { queueScoreSource, type ScoreSource } from "./scorerec.ts";
+import { songSelectData } from "./builtin.ts";
+import type { ScoreSource } from "./scorerec.ts";
 import { isRecState, MUSIC_CMD, MUSIC_MODE, playerBar, type PlayerView, STATE_TEXT } from "./screens/songctl.ts";
 import { KsoError } from "../protocol/kso.ts";
 import { KSO_TEXT, midToKsoFile } from "./midikso.ts";
@@ -143,6 +143,8 @@ export interface RecorderCore {
   running(): boolean;
   /** a recording runs or waits for its first key */
   recording(): boolean;
+  /** read the piano's songs again: something else may have written one (「Put into the piano」 of a score) */
+  refresh(): void;
   /** the bar has something to say: it plays, records, loads, asks, or gives a reason */
   lively(): boolean;
 }
@@ -175,11 +177,9 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   // pane: a burst of taps ends with the last one carried out, never two sequences interleaved (field 2026-11-27). A
   // job calls the steps (playNow, usb.stopNow, pick ...) directly, never a request.
   const tp = transport(ctx);
-  // where a song written down as a score is shown: the full-screen view, or - without one - the old score section of
-  // the Music tab. Not in the panel's bundle: __NO_SCORE__ is tested at each use, so esbuild drops ui/recscore.ts.
+  // where a song written down as a score is shown: the full-screen view. Not in the panel's bundle: __NO_SCORE__ is tested at each use, so esbuild drops ui/recscore.ts.
   const openScore: ((src: ScoreSource) => void) | undefined = typeof __NO_SCORE__ !== "undefined" ? undefined
-    : ctx.views ? (source) => ctx.views!.openScore({ kind: "source", source })
-      : scoreViewAvailable(ctx) ? (source) => { queueScoreSource(source); showScoreView(); ctx.showTab?.("music"); } : undefined;
+    : ctx.views ? (source) => ctx.views!.openScore({ kind: "source", source }) : undefined;
   const usb = usbPane(ctx, lock, {
     intoPiano: (name, andPlay) => void intoPiano(name, andPlay),
     // a USB file never plays over a piano song: the song is stopped first (field 2026-11-27 on the panel: a piano song
@@ -782,6 +782,10 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   return {
     bar: panel, sheet: saved.el, songs: list, usb, rec: recTap, quiet, running,
     recording: () => isRecState(m.state),
+    refresh: () => {
+      renderSongs(); // what was written is noted in the shared list
+      if (m.rec && !lock.busy) void readNg();
+    },
     lively: () => running() || isRecState(m.state) || !over.hidden || !!note.textContent || loadingText() !== null,
   };
 }

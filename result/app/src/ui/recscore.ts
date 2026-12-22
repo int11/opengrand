@@ -1,11 +1,11 @@
 // A piano song (the recorder's ten songs) or a MIDI file shown as a score: 「악보로 보기」 on a piano song's or a USB
 // file's row (ui/recsongs.ts, ui/files.ts → ui/recorder.ts) and 「파일 열기」 of a .mid / .midi / .kso in the score view
-// (ui/screens/score.ts).
+// (ui/scoreview).
 //  - a USB MIDI or KSO file is read as it is (24 04);
 //  - a piano song is fetched as the piano's own "save as SMF" (24 0A <song> 02) into a temporary file on the USB memory,
 //    read (24 04) and deleted (24 06) - the app has no other way to the song's events, so a USB memory must be in;
 //  - the song becomes the transcriber's record on its own grid (score/songrec.ts) and is written down
-//    (ui/scorerec.ts present: the result line with save MusicXML / save MIDI / discard). 「MIDI 저장」 saves the song's SMF.
+//    (ui/scoreview: export as MusicXML / MIDI). 「MIDI 저장」 saves the song's SMF.
 import { t, tl } from "../i18n.ts";
 import { findParam } from "../protocol/codecs.ts";
 import { FILE_TYPE, FileAccessError, resultText } from "../protocol/fileaccess.ts";

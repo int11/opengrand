@@ -13,7 +13,9 @@ const { encodeBlePackets, BleMidiDecoder } = await import("../src/protocol/blemi
 const { BleLink } = await import("../src/transport/ble.ts");
 const { PianoSession } = await import("../src/protocol/session.ts");
 const { toHex } = await import("../src/protocol/sysex.ts");
-const S = await import("../src/ui/screens/score.ts");
+const S = await import("../src/ui/scoreview/prefs.ts");
+
+const { paperScale } = await import("../src/ui/scoreview/sheet.ts");
 
 const hex = (m: Uint8Array) => [...m].map((b) => b.toString(16).padStart(2, "0")).join(" ");
 const ev = (t: number, ...b: number[]) => ({ t, msg: Uint8Array.from(b) });
@@ -309,11 +311,11 @@ test("per-score settings: kept under the score's hash, repaired when out of rang
   assert.deepEqual(S.loadViewPrefs(), { pageTurn: "sostenuto", layout: "scroll", metronome: false, countIn: false, zoom: 1 });
 });
 
-test("default scale fills a wide view: phone 34, 800 px 40, a landscape tablet up to 72", () => {
-  assert.equal(S.scaleFor(390), 34);
-  assert.equal(S.scaleFor(800), 40);
-  assert.equal(S.scaleFor(1100), 55);
-  assert.equal(S.scaleFor(1650), 72);
+test("default scale: a phone 46, wider views 50 to 56 (printed size)", () => {
+  assert.equal(paperScale(390), 46);
+  assert.equal(paperScale(800), 50);
+  assert.equal(paperScale(1500), 54);
+  assert.equal(paperScale(1973), 56);
 });
 
 test("count-in clicks use one sound apart from the metronome clicks", () => {
