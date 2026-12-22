@@ -85,6 +85,10 @@ export interface ConnState {
   reopening: boolean;
   /** reopen attempts since the link was lost (picks the backoff delay); 0 after a sync */
   reconnects: number;
+  /** how often a link that closed before the piano answered is opened again on its own (manager option; constant) */
+  openRetries: number;
+  /** how often it was since the user, the app start or the return to the front asked for the piano */
+  retried: number;
   /** the session already re-bound once on its own (apply / Identify change / "not bound"): another "not bound" is left alone */
   rebound: boolean;
   /** retaking because this app re-binds (automatic re-bind, "Reconnect" while connected), not after a displacement */
@@ -94,7 +98,7 @@ export interface ConnState {
   quiet: boolean;
 }
 
-export const INITIAL: ConnState = { phase: "idle", seq: 0, gen: 0, key: null, link: "", model: "", version: "", error: "", suspended: false, bootNotice: false, grace: false, bootTook: false, autoReconnect: false, reopening: false, reconnects: 0, rebound: false, rejoin: false, quiet: false };
+export const INITIAL: ConnState = { phase: "idle", seq: 0, gen: 0, key: null, link: "", model: "", version: "", error: "", suspended: false, bootNotice: false, grace: false, bootTook: false, autoReconnect: false, reopening: false, reconnects: 0, openRetries: 0, retried: 0, rebound: false, rejoin: false, quiet: false };
 
 export type ConnEvent =
   | { type: "connectButton" } // header button
@@ -160,7 +164,7 @@ function step(s: ConnState, ev: ConnEvent): { state: ConnState; effects: Effect[
     const gen = s.gen + 1;
     const effects: Effect[] = [{ type: "start", gen, source }];
     if (s.bootNotice) effects.push({ type: "grace", gen });
-    return { state: go(s, "connecting", { gen, error: "", suspended: false, grace: s.bootNotice, reopening: false, reconnects: 0, rebound: false, ...patch }), effects };
+    return { state: go(s, "connecting", { gen, error: "", suspended: false, grace: s.bootNotice, reopening: false, reconnects: 0, retried: 0, rebound: false, ...patch }), effects };
   };
   // reopen the link just lost (banner / header button / auto-reconnect): with auto-reconnect a failure comes back to lost
   const reopen = (auto: boolean) => start("reopen", { reopening: s.autoReconnect, reconnects: s.reconnects + (auto ? 1 : 0) });
@@ -189,7 +193,8 @@ function step(s: ConnState, ev: ConnEvent): { state: ConnState; effects: Effect[
       if (s.phase === "idle" && !s.suspended) return same;
       return { state: go(s, "idle", { gen: s.gen + 1, key: null, link: "", model: "", version: "", error: "", suspended: false, grace: false }), effects: [{ type: "disconnect" }] };
     case "suspend":
-      if (!has(LIVE, s.phase) && s.phase !== "failed") return same;
+      // (lost with another try on its way: not from the background, but again when the app comes back)
+      if (!has(LIVE, s.phase) && s.phase !== "failed" && !retrying(s)) return same;
       return { state: go(s, "idle", { gen: s.gen + 1, error: "", suspended: true, grace: false }), effects: [{ type: "disconnect" }] };
     case "resume":
       return s.phase === "idle" && s.suspended && s.key ? start("reopen") : same;
@@ -217,7 +222,7 @@ function step(s: ConnState, ev: ConnEvent): { state: ConnState; effects: Effect[
       if (s.phase === "retaking") return { state: go(s, "retaking", { rejoin: s.rejoin, quiet: s.quiet }), effects: [] }; // re-arm with the dump budget
       return same;
     case "synced":
-      if (s.phase === "connecting" || s.phase === "syncing" || s.phase === "retaking") return { state: go(s, "ready", { model: ev.model, version: ev.version, error: "", reopening: false, reconnects: 0 }), effects: [] };
+      if (s.phase === "connecting" || s.phase === "syncing" || s.phase === "retaking") return { state: go(s, "ready", { model: ev.model, version: ev.version, error: "", reopening: false, reconnects: 0, retried: 0 }), effects: [] };
       return same;
     case "displaced":
       if (!has(LIVE, s.phase) || s.phase === "displaced") return same;
@@ -234,8 +239,16 @@ function step(s: ConnState, ev: ConnEvent): { state: ConnState; effects: Effect[
     case "graceEnd":
       return s.grace ? { state: { ...s, grace: false }, effects: [] } : same;
     case "reconnectTick":
-      return s.phase === "lost" && ev.seq === s.seq ? reopen(true) : same;
+      if (s.phase !== "lost" || ev.seq !== s.seq) return same;
+      return s.autoReconnect ? reopen(true) : start("reopen", { retried: s.retried });
     case "closed":
+      // the link went before the piano said anything (field 2026-12-23, Android: status 133 / HCI 0x3e twice, the third
+      // try connected): once more, a few times
+      if (s.phase === "connecting" && !s.autoReconnect && s.key && s.retried < s.openRetries) {
+        const state = go(s, "lost", { reopening: false, retried: s.retried + 1 });
+        return { state, effects: [{ type: "reconnectArm", seq: state.seq, attempt: s.retried }] };
+      }
+      if (s.retried) s = { ...s, retried: 0 };
       return has(LIVE, s.phase) || s.phase === "failed" ? lose({}) : same;
     case "failed":
       if (!has(BUSY, s.phase)) return same;
@@ -260,6 +273,9 @@ export const NO_LINK = "nolink";
 // ---------------- view ----------------
 
 type Text = [key: string, vars?: Record<string, string | number>];
+/** lost, and the next try comes on its own (openRetry) */
+const retrying = (s: ConnState) => s.phase === "lost" && s.retried > 0;
+
 export interface ConnView {
   status: Text;
   /** header button: "pick" opens the device list, "menu" the connected menu, "none" disabled */
@@ -295,7 +311,7 @@ export function connView(s: ConnState): ConnView {
       if (s.rejoin) return { status: ["Reconnecting to {name}…", { name: s.link }], button: { label: "Connecting…", action: "none" }, banner: null };
       return { status: ["Taking control…"], button: { label: "Connecting…", action: "none" }, banner: { msg: ["Taking control…"], button: { label: "Take control again", action: "retake", disabled: true } } };
     case "lost":
-      return { status: ["Disconnected"], button: { label: "Connect", action: "pick" }, banner: { msg: [s.autoReconnect && s.key ? LOST_RETRYING : "The connection to {name} was lost.", { name: s.link }], button: { label: "Reconnect", action: "retry", disabled: false } } };
+      return { status: ["Disconnected"], button: { label: "Connect", action: "pick" }, banner: { msg: [(s.autoReconnect || retrying(s)) && s.key ? LOST_RETRYING : "The connection to {name} was lost.", { name: s.link }], button: { label: "Reconnect", action: "retry", disabled: false } } };
     case "failed":
       return { status: ["Connection failed: {e}", { e: err }], button: { label: "Connect", action: "pick" }, banner: { msg: ["Connection failed: {e}", { e: err }], button: { label: "Try again", action: "retry", disabled: false } } };
   }
@@ -325,6 +341,11 @@ export interface ManagerOptions {
    * the user disconnects. Absent / null: off — a lost link waits for the banner / header button.
    */
   autoReconnect?: { delaysMs: readonly number[] } | null;
+  /**
+   * A link that closes before the piano has answered is opened again after `delaysMs[try]`, this many times; not while
+   * the app is in the background. For links that `autoReconnect` does not look after. Absent / null: off.
+   */
+  openRetry?: { delaysMs: readonly number[] } | null;
   /**
    * Re-acquire a lost endpoint afresh instead of reopening the link object held from before (desktop app, field
    * 2026-11-03: after Windows dropped and re-made the CA79 BLE connection, `gatt.connect()` on the held
@@ -365,6 +386,9 @@ export const BOOT_NOTICE = { windowMs: 120000 };
  */
 export const AUTO_RECONNECT = { delaysMs: [3000, 5000, 10000, 15000, 30000] } as const;
 
+/** Android shell default for `openRetry`. */
+export const OPEN_RETRY = { delaysMs: [1000, 2000, 3000] } as const;
+
 const SETTLED: readonly Phase[] = ["idle", "ready", "waking", "displaced", "lost", "failed"];
 
 export class ConnectionManager {
@@ -394,7 +418,7 @@ export class ConnectionManager {
     this.limits = { ...LIMITS, ...opt.limits };
     this.setTimer = opt.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
     this.clearTimer = opt.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
-    this.state = { ...INITIAL, bootNotice: !!opt.bootNotice, autoReconnect: !!opt.autoReconnect?.delaysMs.length };
+    this.state = { ...INITIAL, bootNotice: !!opt.bootNotice, autoReconnect: !!opt.autoReconnect?.delaysMs.length, openRetries: opt.openRetry?.delaysMs.length ?? 0 };
   }
 
   get phase(): Phase {
@@ -560,7 +584,7 @@ export class ConnectionManager {
         this.trace("displaced right after the session started (panel start-up?): not taking control back");
         break;
       case "reconnectArm": {
-        const d = this.opt.autoReconnect?.delaysMs ?? [];
+        const d = this.opt.autoReconnect?.delaysMs ?? this.opt.openRetry?.delaysMs ?? [];
         if (!d.length) break;
         const seq = e.seq;
         const ms = d[Math.min(e.attempt, d.length - 1)]!;

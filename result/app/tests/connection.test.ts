@@ -644,6 +644,49 @@ test("auto-reconnect (desktop, field 2026-11-03): piano power-cycled → reopen 
   assert.ok(traced.some((l) => l.includes("reconnect attempt 3")));
 });
 
+test("a link that closes before the piano answers is opened again, a few times (Android, field 2026-12-23)", () => {
+  const s0 = at("connecting", { openRetries: 2 });
+  const a = reduce(s0, { type: "closed", gen: G });
+  assert.equal(a.state.phase, "lost");
+  assert.deepEqual(a.effects.filter((e) => e.type === "reconnectArm"), [{ type: "reconnectArm", seq: a.state.seq, attempt: 0 }]);
+  assert.match(String(connView(a.state).banner!.msg[0]), /reconnecting automatically/);
+  const b = reduce(a.state, { type: "reconnectTick", seq: a.state.seq }).state;
+  assert.equal(b.phase, "connecting");
+  const c = reduce(b, { type: "closed", gen: b.gen }).state;
+  const d = reduce(c, { type: "reconnectTick", seq: c.seq }).state;
+  const e = reduce(d, { type: "closed", gen: d.gen });
+  assert.equal(e.state.phase, "lost");
+  assert.ok(!e.effects.some((x) => x.type === "reconnectArm"), "then it waits for the user");
+  assert.doesNotMatch(String(connView(e.state).banner!.msg[0]), /automatically/);
+  // the user's own try begins anew; one that was connected and is lost is not looked for (another device may have it)
+  assert.equal(reduce(e.state, { type: "connectButton" }).state.retried, 0);
+  assert.ok(!reduce(at("ready", { openRetries: 2 }), { type: "closed", gen: G }).effects.some((x) => x.type === "reconnectArm"));
+  // in the background nothing is opened; back in front it is
+  const bg = reduce(a.state, { type: "suspend" }).state;
+  assert.equal(bg.phase, "idle");
+  assert.equal(reduce(bg, { type: "reconnectTick", seq: a.state.seq }).state.phase, "idle");
+  assert.equal(reduce(bg, { type: "resume" }).state.phase, "connecting");
+});
+
+test("open again: the manager does it by itself", async () => {
+  const good = LoopbackLink.pair();
+  stockWithPanel(good[1]);
+  let opened = 0;
+  const reopen = async (): Promise<MidiLink> => {
+    if (++opened < 2) { const p = LoopbackLink.pair(); Object.assign(p[0], { reopen }); setTimeout(() => p[0].close(), 2); return p[0]; }
+    return good[0];
+  };
+  const first = LoopbackLink.pair();
+  Object.assign(first[0], { reopen });
+  const { m } = mgrFor({ openRetry: { delaysMs: [5, 5, 5] } });
+  setTimeout(() => first[0].close(), 2);
+  void m.attach(first[0]);
+  for (let i = 0; i < 60 && m.phase !== "ready"; i++) await tick(10);
+  assert.equal(m.phase, "ready");
+  assert.equal(opened, 2);
+  assert.equal(m.state.retried, 0);
+});
+
 test("auto-reconnect stops: user Disconnect while waiting cancels the pending attempt", async () => {
   const pair = LoopbackLink.pair();
   stockWithPanel(pair[1]);

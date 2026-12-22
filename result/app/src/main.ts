@@ -6,7 +6,7 @@ import { registerServiceWorker } from "./pwa.ts";
 import { attachPanelCache } from "./state/panelcache.ts";
 import { TAB_IDS, type TabId, tabOf } from "./state/settings.ts";
 import { ParamStore } from "./state/store.ts";
-import { AUTO_RECONNECT, BOOT_NOTICE, ConnectionManager, connView, watchConnects, type ConnState, type LinkChoice } from "./state/connection.ts";
+import { AUTO_RECONNECT, BOOT_NOTICE, OPEN_RETRY, ConnectionManager, connView, watchConnects, type ConnState, type LinkChoice } from "./state/connection.ts";
 import { androidAvailable, androidCandidate, listAndroid, onShellLifecycle, panelInfo, scanBle, setBacklight } from "./transport/android.ts";
 import { bleReopenAvailable, connectBleDevice, reopenBleMidi, requestBleDevice, requestBleMidi } from "./transport/ble.ts";
 import { desktopBleScan, desktopBleScanAvailable, desktopReopenBle, desktopShell } from "./transport/desktop.ts";
@@ -158,6 +158,8 @@ const conn = new ConnectionManager({
   // desktop app: a lost piano (power-cycled, out of range) is reopened on its own, minimized or not (field 2026-11-03).
   // Not in a browser tab / the phone shell: they let the piano go while in the background (state/handoff.ts).
   autoReconnect: desktopShell() ? AUTO_RECONNECT : null,
+  // phone / tablet: Android's first BLE connection now and then ends before it is one
+  openRetry: androidAvailable() ? OPEN_RETRY : null,
   // desktop app: a lost BLE piano whose held BluetoothDevice did not reconnect is looked up afresh, the way the app
   // start does (field 2026-11-03: after Windows dropped and re-made the BLE connection only a restart connected).
   // getDevices() where it exists, else the shell's reconnect (requestDevice, the remembered device auto-picked).
