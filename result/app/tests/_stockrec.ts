@@ -17,18 +17,32 @@ export const SELECT = (n: number) => `10 08 02 52 00 7F 00 00 ${h2(n - 1)}`;
 /** Bars of [part 1, part 2] of the ten songs: songs 1 and 2 recorded, the others empty. */
 export const LAYOUT = (used = 2): [number, number][] => Array.from({ length: 10 }, (_, n) => (n === 1 ? [2, 5] : n < used ? [3 + n, 0] : [0, 0]) as [number, number]);
 
-export async function stockPiano(layout: [number, number][] = LAYOUT()) {
+/** disk: the USB memory's files; given, the file channel is this fake instead of frames (24 09 still replaces a song) */
+export async function stockPiano(layout: [number, number][] = LAYOUT(), disk?: Map<string, Uint8Array>) {
   const p = await pianoPair();
   const store = new ParamStore();
   bindStore(store);
   store.attach(p.session);
-  const ctx = createContext(store, { session: () => p.session });
+  const into = (n: number, name: string) => {
+    const s = st.layout[n]!;
+    if (Math.max(...s)) st.lost.push(`song ${n + 1}: a file over ${Math.max(...s)} bars`);
+    st.layout[n] = [4, 0];
+    st.files.push(`${name}${n + 1}`);
+  };
+  const files = disk && {
+    list: async () => [...disk.keys()], read: async (n: string) => disk.get(n)!, delete: async (n: string) => (disk.delete(n), 0),
+    write: async (n: string, d: Uint8Array) => (disk.set(n, d), st.onWrite?.(), 0), load: async (n: string, song: number) => (into(song, `${n} > `), 0),
+  };
+  const ctx = createContext(store, { session: () => p.session, ...(files ? { files: () => files as never } : {}) });
+  if (disk) ctx.usbFiles = [...disk.keys()];
   const st = {
     sel: 0, part: 0x7f, recPart: 0, music: 2, layout: layout.map((x) => [...x] as [number, number]), lost: [] as string[], files: [] as string[],
     /** what the piano leaves out of its answer to a song choice */
     mute: null as null | "all" | "nodata" | "maxtime",
     /** runs once, right after the answer to a song choice */
     after: null as null | (() => void),
+    /** runs after a file was written to the USB memory (disk) */
+    onWrite: null as null | (() => void),
   };
   const tx: string[] = [];
   const out = (...f: string[]) => f.forEach((x) => p.piano.send(fromHex(`F0 40 7F ${x} F7`)));
@@ -63,10 +77,7 @@ export async function stockPiano(layout: [number, number][] = LAYOUT()) {
       out("24 04 1E 7F");
       if (v1 === 0x11) out("24 04 1E 1F");
       if (v1 === 0x09) {
-        const s = st.layout[m[7]!]!;
-        if (Math.max(...s)) st.lost.push(`song ${m[7]! + 1}: a file over ${Math.max(...s)} bars`);
-        st.layout[m[7]!] = [4, 0];
-        st.files.push(`${m[7]! + 1}`);
+        into(m[7]!, "");
         out("32 04 1E 51 7E 7F 00 00");
       }
     }

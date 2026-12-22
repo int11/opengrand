@@ -825,6 +825,7 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "{name} was not opened: you had moved on. Tap “View as score” again.": "{name} は開きませんでした: 別の画面に移っていたためです。もう一度「楽譜で見る」をタップしてください。",
     "Song {n} is no longer empty. Choose again.": "ソング {n} は空ではなくなりました。もう一度選んでください。",
     "Another window of the app holds the storage. Close it and try again.": "アプリの別のウィンドウが保存領域を使っています。それを閉じてからやり直してください。",
+    "The piano did not say whether song {n} is empty. Choose it again to replace it.": "ソング {n} が空かどうか、ピアノから返事がありません。上書きするには、もう一度選んでください。",
   },
   ko: {
     "Sheet music": "악보",
@@ -1685,5 +1686,6 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "{name} was not opened: you had moved on. Tap “View as score” again.": "{name}을(를) 열지 않았습니다: 그사이 다른 화면으로 옮겼습니다. 「악보로 보기」를 다시 누르세요.",
     "Song {n} is no longer empty. Choose again.": "곡 {n}번은 이제 비어 있지 않습니다. 다시 고르세요.",
     "Another window of the app holds the storage. Close it and try again.": "앱의 다른 창이 저장 공간을 쓰고 있습니다. 그 창을 닫고 다시 하세요.",
+    "The piano did not say whether song {n} is empty. Choose it again to replace it.": "곡 {n}번이 비었는지 피아노가 답하지 않았습니다. 덮어쓰려면 다시 고르세요.",
   },
 };

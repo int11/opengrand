@@ -81,7 +81,7 @@ import { KsoError } from "../protocol/kso.ts";
 import { KSO_TEXT, midToKsoFile } from "./midikso.ts";
 import { type ListId, pianoModel, type PlayerSource, TABLE_TEXT } from "./recmodel.ts";
 import { PIANO_RC, type RecPart, recSender } from "./recsend.ts";
-import { roomNow } from "./recguard.ts";
+import { roomNow, songEmptyNow } from "./recguard.ts";
 import { viewSongAsScore, viewUsbAsScore } from "./recscore.ts";
 import { type SongList, songList } from "./recsongs.ts";
 import { usbSource } from "./recusb.ts";
@@ -639,7 +639,9 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       if (!c || c.session !== ctx.session()) putInto.set(ctx, (c = { session: ctx.session(), at: new Map() }));
       return c.at;
     };
-    const goNow = async (n: number) => {
+    // agreed: the user said that song n is replaced. Else only a song the piano itself says is empty, right before the
+    // import, takes the file: 24 09 replaces a song without a word, and the list may be old
+    const goNow = async (n: number, agreed: boolean) => {
       if (refuseTable()) return; // asked again: the table may have failed while the question was shown
       if (usbAnyRunning(pb)) await usb.stopNow();
       if (m.state === 0 || m.state === 1) {
@@ -665,7 +667,25 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       const lossy = left.length ? ` ${t("{n} details a piano song cannot hold were left out or rounded.", { n: left.length })}` : "";
       note.title = left.join("; ");
       if (refuseTable()) return;
-      if (!(await usb.run(t("Import"), () => ctx.files()!.load(file, n), false))) return;
+      if (!agreed && !m.rec) await ensureMode();
+      let room: boolean | null = true;
+      const went = await usb.run(t("Import"), async () => {
+        while (!agreed && !(room = await songEmptyNow(ctx.session(), store, m.rec, n))) {
+          if (room === false) songs[n] = { n, hasData: true, bars: null, parts: null };
+          const next = room === false ? m.emptySong() : -1;
+          if (next < 0) break;
+          n = next; // that song holds something after all: the next one listed as empty
+        }
+        if (isRecState(m.state)) throw new Error(t("Stop the recording first.")); // begun at the piano meanwhile
+        if (room) await ctx.files()!.load(file, n);
+      }, false);
+      if (!went || !room) {
+        if (file !== name) await ctx.files()?.delete(file).catch(() => {}); // the KSO made for this
+        if (!went) return;
+        usb.result.textContent = "";
+        renderSongs();
+        return askInto(room === null ? n : m.sel >= 0 ? m.sel : SONGS - 1, room === null ? "" : t("No piano song is empty."));
+      }
       put().set(name, n);
       // the song now holds the file: the song table says so on OpenGrand; on the stock it is noted here (its length
       // comes with the select)
@@ -691,13 +711,14 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       note.textContent = t("Playing {name} from piano song {n}.", { name: leaf, n: was + 1 });
       return;
     }
+    const askInto = (n: number, why: string) => {
+      const q = andPlay ? "Playing {name} puts it into song {n} and replaces what is there." : "{name} goes into song {n} and replaces what is there.";
+      askOver(`${why} ${t(q, { name: leaf, n: n + 1 })}`.trim(), t("Replace song {n}", { n: n + 1 }), "into-confirm", () => void tp.request(() => goNow(n, true), { kind: "usb", name }));
+    };
     const to = m.emptySong();
-    if (to >= 0) return goNow(to);
-    const n = m.sel >= 0 ? m.sel : SONGS - 1;
+    if (to >= 0) return goNow(to, false);
     // the stock before a scan: the songs are not known - say that, not that none is empty
-    const why = songs.some((i) => i) ? t("No piano song is empty.") : t("The piano's songs have not been read yet (Scan reads them).");
-    const q = andPlay ? "Playing {name} puts it into song {n} and replaces what is there." : "{name} goes into song {n} and replaces what is there.";
-    askOver(`${why} ${t(q, { name: leaf, n: n + 1 })}`, t("Replace song {n}", { n: n + 1 }), "into-confirm", () => void tp.request(() => goNow(n), { kind: "usb", name }));
+    askInto(m.sel >= 0 ? m.sel : SONGS - 1, songs.some((i) => i) ? t("No piano song is empty.") : t("The piano's songs have not been read yet (Scan reads them)."));
   };
   const intoPiano = (name: string, andPlay: boolean) => tp.request(() => intoPianoNow(name, andPlay), { kind: "usb", name });
   // a tap on a song row: choose it and - when it holds a recording - play it, as a media player does (owner 2026-11-23:

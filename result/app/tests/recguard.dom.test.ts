@@ -248,6 +248,16 @@ test("into the piano: a song recorded into meanwhile is not replaced unasked, ne
   assert.deepEqual(log, ["write", "load 3"]);
 });
 
+test("「Into the piano」 on OpenGrand: a song that filled up since the list was read is passed over", async () => {
+  const log: string[] = [];
+  const { p, q } = await world({ load: async (f: string, n: number) => { log.push(`${f} > ${n + 1}`); } });
+  p.filled.add(2); // recorded there, its notice lost
+  q('[data-file="B.KSO"] [data-act="file-more"]').click();
+  q('[data-file="B.KSO"] [data-act="import"]').click();
+  await tick(150);
+  assert.deepEqual(log, ["B.KSO > 4"]);
+});
+
 test("a USB file renamed to a name with a dot in it keeps its ending", async () => {
   const log: string[][] = [];
   const { q } = await world({ rename: async (...a: string[]) => { log.push(a.slice(0, 2)); } });
