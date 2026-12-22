@@ -64,7 +64,7 @@ export function dropOldEntries(): void {
     listening = true;
     window.addEventListener("popstate", onPop);
   }
-  depth = depthOf(history.state);
+  depth = depthOf(window.history.state);
   if (depth) later();
 }
 
