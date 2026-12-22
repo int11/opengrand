@@ -5,10 +5,11 @@ import createVerovioModule from "verovio/wasm";
 import { VerovioToolkit } from "verovio/esm";
 import { type Job, type Step, engrave } from "./engrave.ts";
 import type { Head, LayoutOptions, Rendered, ScoreEngine } from "./load.ts";
-import type { ExpansionMap, TimemapEntry } from "./timeline.ts";
+import { type ExpansionMap, type TimemapEntry, drawnId } from "./timeline.ts";
 import { dropStrokes, shortGraces } from "./graces.ts";
+import { inOrder, playOrder, sameOrder } from "./order.ts";
 import { startRepeats } from "./repeats.ts";
-import { withTempo } from "./tempo.ts";
+import { backInTempo, withTempo } from "./tempo.ts";
 import { markTuplets } from "./tuplets.ts";
 
 /** Verovio's page width in its units for `o` (CSS px = units x scale / 100). */
@@ -47,21 +48,47 @@ function base64Bytes(s: string): Uint8Array {
 export async function createEngine(): Promise<ScoreEngine> {
   const tk = new VerovioToolkit(await createVerovioModule());
   let plain: ReadonlySet<string> = new Set(); // grace notes drawn without the stroke they are loaded with
+  /** What the document read last plays; null when there is no measure in it (not a score Verovio understood). Repeats
+   *  are played expanded: the timemap and the MIDI have every pass, the SVG the measures once. */
+  const sound = (): Omit<Head, "midi"> | null => {
+    const timemap = tk.renderToTimemap({ includeMeasures: true, includeRests: false }) as TimemapEntry[];
+    if (!timemap.some((e) => e.measureOn)) return null;
+    let expansion: ExpansionMap = {};
+    try {
+      const e = tk.renderToExpansionMap() as unknown;
+      if (e && typeof e === "object" && !Array.isArray(e)) expansion = e as ExpansionMap;
+    } catch { /* no expansion: the rend suffix is cut off instead (drawnId) */ }
+    return { timemap, expansion };
+  };
   const steps = {
     load(xml: string, o: LayoutOptions): Head | null {
-      tk.setOptions(options(o));
+      const opts = { ...options(o), xmlIdSeed: 1 + Math.floor(Math.random() * 0x7ffffffe) };
+      tk.setOptions(opts);
       const graces = shortGraces(xml);
       plain = graces.plain;
-      if (!tk.loadData(withTempo(startRepeats(markTuplets(graces.xml)), o.bpm)) || tk.getPageCount() < 1) return null;
-      const timemap = tk.renderToTimemap({ includeMeasures: true, includeRests: false }) as TimemapEntry[];
-      if (!timemap.some((e) => e.measureOn)) return null; // read, but no measure in it (not a score Verovio understood)
-      // repeats are played expanded: the timemap and the MIDI have every pass, the SVG the measures once
-      let expansion: ExpansionMap = {};
-      try {
-        const e = tk.renderToExpansionMap() as unknown;
-        if (e && typeof e === "object" && !Array.isArray(e)) expansion = e as ExpansionMap;
-      } catch { /* no expansion: the rend suffix is cut off instead (drawnId) */ }
-      return { timemap, expansion, midi: base64Bytes(tk.renderToMIDI()) };
+      let score = startRepeats(markTuplets(graces.xml));
+      const order = playOrder(score);
+      score = backInTempo(withTempo(score, o.bpm), order);
+      if (!tk.loadData(score) || tk.getPageCount() < 1) return null;
+      let head = sound();
+      if (!head) return null;
+      let midi: string | null = null;
+      if (!sameOrder(order, head.timemap.flatMap((e) => (e.measureOn ? [drawnId(e.measureOn, head!.expansion)] : [])), score)) {
+        // Verovio would play the bars in another order (order.ts): its own copy of the score is read with the right
+        // one, for the sound, then the score again, for the picture; the same seed gives the same ids
+        const mei = inOrder(tk.getMEI({ removeIds: false }), order);
+        if (mei) {
+          tk.setOptions({ ...opts, inputFrom: "mei", transpose: "", breaks: "none" });
+          const right = tk.loadData(mei) ? sound() : null;
+          if (right) {
+            head = right;
+            midi = tk.renderToMIDI();
+          }
+          tk.setOptions(opts);
+          if (!tk.loadData(score)) return null;
+        }
+      }
+      return { ...head, midi: base64Bytes(midi ?? tk.renderToMIDI()) };
     },
     layout(o: LayoutOptions): void {
       tk.setOptions(options(o));
