@@ -353,6 +353,7 @@ test("the metronome and the count-in follow the time signature of the bar", asyn
 });
 
 test("the texts of a kept recording are in every language", async () => {
+  (await import("../src/ui/ux.strings.ts")).addUxStrings(); // as main.ts does
   await setup();
   for (const lang of ["ja", "ko"] as const) {
     i18n.setLang(lang);
