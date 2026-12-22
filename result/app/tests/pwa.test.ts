@@ -2,7 +2,7 @@
 // caching strategy (run in a vm sandbox with fake caches and fetch).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
@@ -86,10 +86,9 @@ class FakeCache {
  * `serve`), "offline" (fetch rejects, as with the dev server stopped), "hang" (never answers),
  * "error" (the server answers 404).
  */
-function loadSw(src: string, serve: (url: string) => Res = (u) => res(`net:${u}`)) {
-  const stores = new Map<string, FakeCache>();
+function loadSw(src: string, serve: (url: string) => Res = (u) => res(`net:${u}`), stores = new Map<string, FakeCache>()) {
   const handlers: Record<string, (e: unknown) => void> = {};
-  const net = { online: true, mode: "online" as "online" | "offline" | "hang" | "error", calls: [] as string[] };
+  const net = { online: true, mode: "online" as "online" | "offline" | "hang" | "error", calls: [] as string[], windows: 0 };
   const fakeFetch = (req: { url: string } | string): Promise<Res> => {
     const url = typeof req === "string" ? req : req.url;
     net.calls.push(url);
@@ -103,7 +102,7 @@ function loadSw(src: string, serve: (url: string) => Res = (u) => res(`net:${u}`
     registration: { scope: SCOPE },
     location: { origin: new URL(SCOPE).origin },
     skipWaiting: async () => undefined,
-    clients: { claim: async () => undefined },
+    clients: { claim: async () => undefined, matchAll: async () => Array.from({ length: net.windows }, () => ({})) },
     addEventListener: (t: string, h: (e: unknown) => void) => (handlers[t] = h),
   };
   const caches = {
@@ -113,12 +112,12 @@ function loadSw(src: string, serve: (url: string) => Res = (u) => res(`net:${u}`
   };
   // timers run fast: the page timeout (4 s) is exercised without waiting for it
   const fastTimer = (f: () => void, ms: number) => setTimeout(f, Math.min(ms, 20));
-  runInNewContext(src, { self, caches, fetch: fakeFetch, URL, setTimeout: fastTimer, clearTimeout, Response: { error: () => ({ ok: false, body: "error" }) } });
+  runInNewContext(src, { self, caches, fetch: fakeFetch, URL, console: { warn: () => {} }, setTimeout: fastTimer, clearTimeout, Response: { error: () => ({ ok: false, body: "error" }) } });
   const run = async (type: string, extra: object = {}) => {
-    let p: Promise<unknown> | undefined;
+    const p: Promise<unknown>[] = [];
     let responded: Promise<{ body: string }> | undefined;
-    handlers[type]({ ...extra, waitUntil: (x: Promise<unknown>) => (p = x), respondWith: (x: Promise<{ body: string }>) => (responded = x) });
-    await p;
+    handlers[type]({ ...extra, waitUntil: (x: Promise<unknown>) => p.push(x), respondWith: (x: Promise<{ body: string }>) => (responded = x) });
+    await Promise.all(p);
     return responded ? await responded : undefined;
   };
   const get = (path: string, mode = "no-cors") => run("fetch", { request: { method: "GET", url: new URL(path, SCOPE).href, mode } });
@@ -177,6 +176,62 @@ test("service worker: with nothing cached yet, a server error is passed through 
   assert.equal(r.status, 404);
 });
 
+test("service worker: a page left open over an update still gets its own files; the old cache goes when the app is next opened alone", async () => {
+  const engine = "score-engine-AAAAAAAA.js";
+  const old = loadSw(serviceWorker("1.0.0-a", ["index.html"], [engine]));
+  await old.run("install");
+  await old.run("activate");
+  // the next version is installed while the page is open, and its server no longer has the old files
+  const now = loadSw(serviceWorker("1.0.0-b", ["index.html"], ["score-engine-BBBBBBBB.js"]), (u) => (u.includes("AAAAAAAA") ? res("gone", 404) : res(`net:${u}`)), old.stores);
+  now.net.windows = 1;
+  await now.run("install");
+  await now.run("activate");
+  assert.equal((await now.get(engine))?.body, `net:${SCOPE}${engine}`);
+  await now.get("./", "navigate"); // reloaded: the page it replaces is still there
+  assert.equal(now.stores.size, 2);
+  now.net.windows = 0;
+  await now.get("./", "navigate");
+  assert.deepEqual([...now.stores.keys()], ["ca79ng-1.0.0-b"]);
+});
+
+test("service worker: a missing extra file does not stop the install", async () => {
+  const sw = loadSw(serviceWorker("1.0.0-a", ["index.html"], ["score-engine-AAAAAAAA.js"]), (u) => (u.includes("engine") ? res("gone", 404) : res("page")));
+  await sw.run("install");
+  assert.deepEqual([...sw.stores.get("ca79ng-1.0.0-a")!.m.keys()], [SCOPE + "index.html"]);
+});
+
+test("service worker: an answer that cannot be kept (full disk) is still an answer", async () => {
+  const sw = loadSw(serviceWorker("1.0.0-a", ["index.html"]));
+  await sw.run("install");
+  sw.stores.get("ca79ng-1.0.0-a")!.put = async () => { throw new Error("QuotaExceededError"); };
+  assert.equal((await sw.get("audio-models/m.onnx"))?.body, `net:${SCOPE}audio-models/m.onnx`);
+  assert.equal((await sw.get("./", "navigate"))?.body, `net:${SCOPE}`);
+});
+
+test("a changed file whose name stays the same makes a new version, and that version fetches it again", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pwa-"));
+  try {
+    const build = (list: string) => {
+      writeFileSync(join(dir, "models.json"), list);
+      emitPwa(dir, { version: "1.0.0", assets: ["index.html"] });
+      return readFileSync(join(dir, "sw.js"), "utf8");
+    };
+    const a = build("[1]");
+    assert.equal(build("[1]"), a);
+    const b = build("[1,2]");
+    const old = loadSw(a, () => res("[1]"));
+    await old.run("install");
+    await old.get("models.json");
+    const now = loadSw(b, () => res("[1,2]"), old.stores);
+    now.net.windows = 1;
+    await now.run("install");
+    await now.run("activate");
+    assert.equal((await now.get("models.json"))?.body, "[1,2]");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("the real build opens offline: every file index.html and the manifest load comes from the precache", () => {
   // npm run build into a temporary folder, then: first visit online (install), dev server stopped, start again
   const dir = mkdtempSync(join(tmpdir(), "pwa-build-"));
@@ -206,4 +261,13 @@ test("the real build opens offline: every file index.html and the manifest load 
     assert.deepEqual(sw.net.calls, [SCOPE], "only the page tried the network (and fell back)");
   };
   return run().finally(() => rmSync(dir, { recursive: true, force: true }));
+});
+
+test("the page runs no script but its own files", () => {
+  const html = readFileSync(join(import.meta.dirname, "..", "index.html"), "utf8");
+  const rules = new Map(/http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)![1]!.split(";").map((r) => { const [k, ...v] = r.trim().split(" "); return [k!, v] as const; }));
+  assert.deepEqual(rules.get("script-src")!.filter((v) => !v.includes("eval")), ["'self'"]);
+  assert.deepEqual(rules.get("default-src"), ["'self'"]);
+  assert.doesNotMatch(html, /<script(?![^>]*src=)|\son\w+=/);
+  assert.ok(html.indexOf("Content-Security-Policy") < html.indexOf("<link"), "before anything is loaded");
 });

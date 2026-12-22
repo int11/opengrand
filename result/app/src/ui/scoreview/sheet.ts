@@ -2,6 +2,7 @@
 // layout), the box over the playing bar, the shade over the repeated bars, and the sounding notes. Nothing here is
 // searched or measured while the score plays: a bar change moves one box, a note change sets a class.
 import type { LayoutOptions } from "../../score/load.ts";
+import { cleanSvg } from "../../score/svgclean.ts";
 import { lastAt, type Marks } from "../../score/timeline.ts";
 import { h } from "../dom.ts";
 
@@ -87,10 +88,10 @@ export function sheet(): Sheet {
       at = -Infinity;
       s.pages = svgs.map((svg) => {
         const p = h("div", { class: "fv-page" });
-        p.innerHTML = svg;
-        const root = p.querySelector("svg");
-        root?.setAttribute("aria-hidden", "true");
-        root?.setAttribute("focusable", "false");
+        const root = cleanSvg(svg);
+        root.setAttribute("aria-hidden", "true");
+        root.setAttribute("focusable", "false");
+        p.append(root);
         return p;
       });
       el.replaceChildren(...s.pages);

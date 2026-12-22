@@ -24,6 +24,15 @@ object ShellPolicy {
         if (types.isEmpty() || types.any { !it.contains('/') }) return arrayOf("*/*")
         return types.distinct().toTypedArray()
     }
+
+    /**
+     * What the user picked: [several] (the result's clip) when there is one, else the [single] file; null = nothing.
+     * Some pickers put the first of several into [single] as well.
+     */
+    fun <T : Any> chosenFiles(ok: Boolean, single: T?, several: List<T?>): List<T>? {
+        if (!ok) return null
+        return several.filterNotNull().distinct().ifEmpty { listOfNotNull(single) }.ifEmpty { null }
+    }
 }
 
 /**

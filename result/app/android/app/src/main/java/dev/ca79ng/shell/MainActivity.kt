@@ -122,7 +122,10 @@ class MainActivity : Activity() {
     @Deprecated("Activity result API needs androidx.activity; the shell stays on plain Activity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == PICK_FILE) {
-            fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+            // not FileChooserParams.parseResult: it reads the single file only, several come in the clip
+            val clip = data?.clipData
+            val several = (0 until (clip?.itemCount ?: 0)).map { clip!!.getItemAt(it).uri }
+            fileCallback?.onReceiveValue(ShellPolicy.chosenFiles(resultCode == RESULT_OK, data?.data, several)?.toTypedArray())
             fileCallback = null
             return
         }

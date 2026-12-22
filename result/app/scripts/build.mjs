@@ -20,8 +20,8 @@ for (const f of readdirSync(DIST)) {
 
 // The score engine is its own file, loaded by the app only when a score is opened (src/score/load.ts); the app names
 // it through __SCORE_ENGINE__. Verovio's module (LGPL-3.0, the WebAssembly embedded as a string) is copied as it ships
-// and imported by the engine file (re-encoding it through esbuild adds 0.9 MB of escapes). Neither is precached: the
-// service worker keeps them once fetched. Verovio's license text and package.json go next to them.
+// and imported by the engine file (re-encoding it through esbuild adds 0.9 MB of escapes). The
+// service worker keeps both (sw.js LATER). Verovio's license text and package.json go next to them.
 const VEROVIO = "node_modules/verovio/dist/verovio-module.mjs";
 const vrvBytes = readFileSync(VEROVIO);
 const vrvJs = `score-verovio-${createHash("sha256").update(vrvBytes).digest("hex").slice(0, 8).toUpperCase()}.js`; // .js: module scripts need a JavaScript MIME type and the Android asset loader does not know .mjs
@@ -71,7 +71,7 @@ const models = Object.values(AUDIO_MODELS).filter((m) => m.files.every((f) => ex
 for (const f of [...readdirSync("audio-models").filter((f) => f.endsWith(".txt")), ...models.flatMap((m) => m.files)]) copyFileSync(join("audio-models", f), join(DIST, "audio-models", f));
 writeFileSync(join(DIST, "audio-models", "models.json"), JSON.stringify(models.map((m) => m.id)));
 
-// writing a long recording down as a score, beside the page (src/ui/scoreview/written.ts); fetched on use, not precached
+// writing a long recording down as a score, beside the page (src/ui/scoreview/written.ts); fetched on use
 const wrt = await build({
   entryPoints: ["src/score/writeworker.ts"],
   bundle: true,
@@ -111,5 +111,5 @@ for (const [from, to] of [['href="styles.css"', `href="${cssName}"`], ['src="app
 }
 writeFileSync(join(DIST, "index.html"), html);
 
-const pwa = emitPwa(DIST, { version: pkg.version, assets: ["index.html", appJs, cssName] });
+const pwa = emitPwa(DIST, { version: pkg.version, assets: ["index.html", appJs, cssName], later: [engineJs, vrvJs, writeJs] });
 console.log(`dist: index.html ${appJs} ${cssName} ${engineJs} ${pwa.join(" ")}`);
