@@ -17,6 +17,13 @@ export const UX_ROWS: readonly (readonly [string, string, string])[] = [
   ["{n} bars to check against the paper", "紙の楽譜と見くらべる小節: {n}", "종이 악보와 견줘 볼 마디 {n}개"],
   ["Previous bar to check", "前の確認する小節", "이전 확인할 마디"],
   ["Next bar to check", "次の確認する小節", "다음 확인할 마디"],
+  // importjobs.ts, musicimport.ts, musicimported.ts
+  ["You can close this. It goes on, and the score is put in Sheet music.", "閉じても処理は続き、できた楽譜は「楽譜」に入ります。", "창을 닫아도 계속되고, 다 되면 「악보」에 들어갑니다."],
+  ["The score is now in Sheet music.", "楽譜を「楽譜」に入れました。", "악보를 「악보」에 넣었습니다."],
+  ["「{name}」 is now in Sheet music.", "「{name}」を「楽譜」に入れました。", "「{name}」을(를) 「악보」에 넣었습니다."],
+  ["One at a time. Not taken: {name}", "一度に 1 つだけです。受け付けなかったファイル: {name}", "한 번에 하나만 바꿀 수 있습니다. 받지 않은 파일: {name}"],
+  ["Converting…", "変換中…", "변환 중…"],
+  ["This file could not be opened.", "このファイルを開けませんでした。", "이 파일을 열지 못했습니다."],
   ["Hide the bars to check", "確認する小節を隠す", "확인할 마디 숨기기"],
 ];
 

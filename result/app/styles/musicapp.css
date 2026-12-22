@@ -66,6 +66,12 @@
 .mu-kind { display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: var(--fs-sub); }
 .mu-imported { margin-bottom: 20px; }
 .mu-imported h3 { margin: 4px 0; font-size: var(--fs-sub); font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--dim); }
+.mu-job { display: flex; align-items: center; margin-bottom: 8px; padding-right: 8px; border-radius: 10px; background: var(--s1); }
+.mu-job-open { flex: 1 1 0; min-width: 0; min-height: 64px; padding: 10px 14px; background: none; text-align: left; }
+.mu-job > [data-act="job-stop"] { flex: none; min-height: 44px; }
+.mu-job progress { display: block; width: 100%; height: 4px; margin-top: 8px; accent-color: var(--teal); }
+.mu-job progress[hidden] { display: none; }
+.mu-job .mu-sub.bad { color: var(--warn); }
 .screen.music[data-drop], dialog.mu-import.over { outline: 3px solid var(--teal); outline-offset: 4px; }
 dialog.mu-import.over { outline-offset: -3px; }
 dialog.mu-import { max-width: 560px; max-height: 88vh; overflow-y: auto; }

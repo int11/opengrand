@@ -6,11 +6,14 @@
 // Styles: styles/audio.css.
 import { t } from "../i18n.ts";
 import { clear, h } from "../ui/dom.ts";
+import type { Work } from "../ui/importjobs.ts";
 import type { ScoreSource } from "../ui/scorerec.ts";
 import { MAX_MINUTES, audioAvailable, audioModel, transcribeAudio, type AudioProgress } from "./audio.ts";
 
 export interface AudioImportDeps {
   onOpen(source: ScoreSource): void;
+  /** what it is doing, for a line outside of this screen; with it the screen says that it may be closed */
+  onWork?(w: Work<ScoreSource>): void;
 }
 export interface AudioImport {
   el: HTMLElement;
@@ -75,21 +78,27 @@ export function audioImport(deps: AudioImportDeps): AudioImport {
     const bar = h("progress", { max: 1, id: "audio-bar" });
     const text = h("label", { for: "audio-bar", class: "audioimp-lead" }, progressText({ stage: "decode", done: 0 }));
     const cancel = h("button", { type: "button", "data-act": "audio-cancel", onclick: () => ctl.abort() }, t("Cancel"));
-    el.replaceChildren(title(file.name), text, bar, cancel);
+    el.replaceChildren(title(file.name), text, bar, ...(deps.onWork ? [h("p", { class: "muted" }, t("You can close this. It goes on, and the score is put in Sheet music."))] : []), cancel);
     cancel.focus();
+    const work = (frac?: number) => deps.onWork?.({ state: "run", title: file.name, text: text.textContent!, frac });
+    work();
     try {
       const source = await transcribeAudio(file, {
         signal: ctl.signal,
         onProgress: (p) => {
           text.textContent = progressText(p);
           if (p.stage === "listen" || p.stage === "write") bar.value = p.done;
+          work(p.stage === "listen" || p.stage === "write" ? p.done : undefined);
         },
       });
       stop = null;
       if (!gone) done(source);
     } catch (e) {
       stop = null;
-      if (!gone) pick(ctl.signal.aborted ? "" : e instanceof Error ? e.message : String(e), true);
+      if (gone) return;
+      const why = ctl.signal.aborted ? "" : e instanceof Error ? e.message : String(e);
+      pick(why, true);
+      deps.onWork?.(why ? { state: "failed", title: file.name, text: why } : { state: "idle" });
     }
   };
 
@@ -103,6 +112,7 @@ export function audioImport(deps: AudioImportDeps): AudioImport {
     );
     lead.textContent = t("{n} notes heard.", { n: source.rec.notes.length }); // after it is in the page, so it is announced
     open.focus();
+    deps.onWork?.({ state: "done", title: source.title, result: source });
   };
 
   pick();

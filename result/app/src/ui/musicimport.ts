@@ -3,6 +3,8 @@
 //   - score files (MusicXML, MXL, MIDI, KSO) are read here, kept and opened;
 //   - the other kinds are converters with a screen of their own (IMPORTERS), shown inside this sheet: piano audio
 //     (import/audiopanel.ts), PDF and photos of sheet music (import/omrpanel.ts). One more kind is one more entry there.
+// A conversion belongs to the app, not to the sheet: closed meanwhile it goes on, 「Sheet music」 has a line for it
+// (ui/importjobs.ts), and its score is kept as soon as it is there. Only Cancel ends it.
 // What was opened from here stays in 「Sheet music」 (state/importstore.ts, ui/musicimported.ts). When it cannot be kept
 // the sheet says why and offers to open it once.
 // Not in the panel's bundle: callers sit behind `typeof __NO_SCORE__ === "undefined"`.
@@ -14,8 +16,11 @@ import { type ImportData, importStore } from "../state/importstore.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
 import type { ScoreOpen } from "./fullviews.ts";
+import { dropJob, putJob, type Work } from "./importjobs.ts";
 import { keptOpen } from "./musicimported.ts";
 import { songFileScore } from "./recscore.ts";
+import { openLayer } from "./scoreview/layers.ts";
+import { toast } from "./scoreview/parts.ts";
 
 type Kept = ImportData["open"];
 /** A finished score: keep it and open it. `from`: what its row says it was. */
@@ -28,29 +33,45 @@ export interface Importer {
   /** the extensions (lower case) and, for a file without one, the MIME types it takes */
   ext: RegExp;
   mime: RegExp;
-  mount(done: Done): { el: HTMLElement; add(files: File[]): void; dispose(): void };
+  /** takes one file only */
+  single?: boolean;
+  /** `done`: open the score. `work`: what it is doing; the finished score comes through it too, to be kept at once */
+  mount(done: Done, work: (w: Work<{ open: Kept; from: string }>) => void): { el: HTMLElement; add(files: File[]): void | Promise<void>; dispose(): void };
 }
 
-export const bytesOf = async (f: File): Promise<Uint8Array> => new Uint8Array(await f.arrayBuffer());
+/** Throws an Error with the reason to show: the file was moved, or is in a cloud folder that is offline. */
+export const bytesOf = async (f: File): Promise<Uint8Array> => {
+  try {
+    return new Uint8Array(await f.arrayBuffer());
+  } catch {
+    throw new Error(t("This file could not be opened."));
+  }
+};
 
 export const IMPORTERS: Importer[] = [
   {
-    id: "audio", title: () => t("Piano audio"), hint: "MP3, M4A, WAV, FLAC, OGG", ext: /^(mp3|m4a|aac|wav|flac|ogg|opus)$/, mime: /^audio\/(?!x?-?midi?)/,
-    mount(done) {
-      const p = audioImport({ onOpen: (source) => done({ kind: "source", source }, "audio") });
+    id: "audio", title: () => t("Piano audio"), hint: "MP3, M4A, WAV, FLAC, OGG", ext: /^(mp3|m4a|aac|wav|flac|ogg|opus)$/, mime: /^audio\/(?!x?-?midi?)/, single: true,
+    mount(done, work) {
+      const p = audioImport({
+        onOpen: (source) => done({ kind: "source", source }, "audio"),
+        onWork: (w) => work(w.state === "done" ? { ...w, result: { open: { kind: "source", source: w.result }, from: "audio" } } : w),
+      });
       return { el: p.el, dispose: p.dispose, add: (files) => p.add(files[0]!) };
     },
   },
   {
     id: "sheet", title: () => t("PDF or photo of sheet music"), hint: "PDF, PNG, JPG", ext: /^(pdf|png|jpe?g|webp|bmp)$/, mime: /^(application\/pdf|image\/)/,
-    mount(done) {
-      const p = sheetImport({ onOpen: (f, bar) => done({ kind: "file", name: f.name, data: f.data, bar }, "PDF") });
+    mount(done, work) {
+      const p = sheetImport({
+        onOpen: (f, bar) => done({ kind: "file", ...f, bar }, "PDF"),
+        onWork: (w) => work(w.state === "done" ? { ...w, result: { open: { kind: "file", ...w.result }, from: "PDF" } } : w),
+      });
       return {
         el: p.el, dispose: p.dispose,
         // several pages dropped at once come in any order: by name, numbers as numbers, as the screen's own field does
-        add: (files) => {
+        add: async (files) => {
           const pages = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-          void Promise.all(pages.map(async (f) => ({ name: f.name, data: await bytesOf(f) }))).then(p.add);
+          p.add(await Promise.all(pages.map(async (f) => ({ name: f.name, data: await bytesOf(f) }))));
         },
       };
     },
@@ -97,50 +118,129 @@ async function keep(given: Kept, title: string, from: string): Promise<string> {
   return (await store.add({ title, created: Date.now(), from }, { open })).id;
 }
 
-let sheet: { add(files: File[]): void } | null = null;
+// ---- the converters at work, whether the sheet is open or not ----
+interface Live {
+  by: Importer;
+  panel: ReturnType<Importer["mount"]>;
+  running: boolean;
+  /** the finished score, being kept: Open does not keep it again */
+  kept: Promise<string> | null;
+}
+const live = new Map<string, Live>();
+const plain = (o: Kept) => (o.kind === "source" ? o.source.title : o.name.replace(/\.[^.]+$/, ""));
+const cannotKeep = (e: unknown) => `${t("The score cannot be kept here.")} ${(e as Error)?.message || e} `;
 
-/** Open the sheet, or hand `files` to the one that is open. */
-export function openImport(ctx: AppContext, files: File[] = []): void {
+function end(l: Live): void {
+  if (live.get(l.by.id) !== l) return;
+  live.delete(l.by.id);
+  l.panel.dispose();
+  dropJob(l.by.id);
+}
+
+/** The converter `by`: the one at work, or a new one. */
+function converter(ctx: AppContext, by: Importer): Live {
+  const old = live.get(by.id);
+  if (old) return old;
+  const { id } = by;
+  const shown = () => !!sheet?.shows(l);
+  const line = (title: string, text: string, failed: boolean, frac?: number) =>
+    putJob({ id, title, text, failed, frac, show: () => openImport(ctx, [], by), stop: () => end(l) });
+  const l: Live = {
+    by, running: false, kept: null,
+    panel: by.mount((open, from) => void sheet?.finish(l, open, from), (w) => {
+      l.running = w.state === "run";
+      if (w.state === "run") {
+        l.kept = null;
+        return line(w.title, w.text, false, w.frac);
+      }
+      if (w.state === "failed" && !shown()) return line(w.title, w.text, true);
+      dropJob(id); // its own screen says it
+      if (w.state !== "done") return;
+      const { open, from } = w.result;
+      const kept = (l.kept = keep(open, plain(open), from));
+      kept.then((key) => {
+        if (shown()) return sheet!.say(t("The score is now in Sheet music."), true);
+        end(l);
+        // nothing on the screen is closed for it: a recording may run there
+        const free = !document.querySelector("html > .fv");
+        toast(t("「{name}」 is now in Sheet music.", { name: plain(open) }), 8000,
+          free ? { label: t("Open"), run: () => void keptOpen(key).then((o) => ctx.views!.openScore(o ?? open), () => ctx.views!.openScore(open)) } : undefined);
+      }, (e) => {
+        if (l.kept === kept) l.kept = null; // Open tries again
+        if (!shown()) line(w.title, cannotKeep(e), true);
+      });
+    }),
+  };
+  live.set(id, l);
+  return l;
+}
+
+interface Sheet {
+  add(files: File[]): void;
+  show(by: Importer): void;
+  shows(l: Live): boolean;
+  say(text: string, ok: boolean): void;
+  finish(l: Live | null, open: Kept, from: string): Promise<void>;
+}
+let sheet: Sheet | null = null;
+
+/** Open the sheet, or hand `files` to the one that is open; `by`: at that converter. */
+export function openImport(ctx: AppContext, files: File[] = [], by?: Importer): void {
   if (!sheet) sheet = build(ctx);
+  if (by) sheet.show(by);
   if (files.length) sheet.add(files);
 }
 
-function build(ctx: AppContext): { add(files: File[]): void } {
+function build(ctx: AppContext): Sheet {
   const dlg = h("dialog", { class: "sheet mu-import", id: "import-sheet", "aria-labelledby": "import-title" }) as HTMLDialogElement;
   const status = h("p", { class: "mu-import-status", id: "import-status", role: "status" });
+  const title = h("h3", { id: "import-title", tabindex: "-1" }, t("Import"));
   const body = h("div", {});
-  let on: { by: Importer; panel: ReturnType<Importer["mount"]> } | null = null;
+  let on: Live | null = null;
+  const say = (text: string, ok = false) => {
+    status.textContent = text;
+    status.classList.toggle("ok", ok);
+  };
 
-  const close = () => {
-    if (typeof dlg.close === "function" && dlg.open) dlg.close();
-    else gone();
-  };
-  const gone = () => {
-    on?.panel.dispose();
+  /** The converter's screen goes; what it has at work goes on. */
+  const leave = () => {
+    const l = on;
     on = null;
-    dlg.remove();
-    sheet = null;
+    if (l && !l.running) end(l);
   };
+  // at once, not at the dialog's own `close` event: that comes later, when the score's layer is already over this one
+  let over = false;
+  const gone = () => {
+    if (over) return;
+    over = true;
+    layer.close();
+    if (typeof dlg.close === "function" && dlg.open) dlg.close();
+    sheet = null;
+    leave();
+    dlg.remove();
+  };
+  // back closes the sheet, as Escape does
+  const layer = openLayer(gone);
   /** Keep, then open: the list behind the score is right when the user comes back. */
-  const finish = async (open: Kept, title: string, from: string) => {
+  const finish = async (l: Live | null, open: Kept, from: string, title = plain(open)) => {
     const go = (o: ScoreOpen) => {
-      close();
+      gone();
       ctx.views!.openScore(o);
     };
     let id: string;
     try {
-      id = await keep(open, title, from);
+      id = await (l?.kept ?? keep(open, title, from));
     } catch (e) {
-      status.replaceChildren(`${t("The score cannot be kept here.")} ${(e as Error)?.message || e} `,
-        h("button", { type: "button", "data-act": "import-open-anyway", onclick: () => go(open) }, t("Open it once")));
+      status.classList.remove("ok");
+      status.replaceChildren(cannotKeep(e), h("button", { type: "button", "data-act": "import-open-anyway", onclick: () => go(open) }, t("Open it once")));
       return;
     }
     // as the list opens it: the same file may be there already under a name the user gave it
     go((await keptOpen(id, open.bar).catch(() => null)) ?? open);
   };
-  const done: Done = (open, from) => void finish(open, open.kind === "source" ? open.source.title : open.name.replace(/\.[^.]+$/, ""), from);
 
-  const scoreFiles = async (files: File[]) => {
+  /** `more`: what is to be said about the other files; then nothing is opened over it */
+  const scoreFiles = async (files: File[], more: string[], alone: boolean) => {
     const bad: string[] = [];
     const good: { open: Kept; title: string; from: string }[] = [];
     for (const f of files) {
@@ -151,7 +251,7 @@ function build(ctx: AppContext): { add(files: File[]): void } {
         bad.push(`${f.name}: ${(e as Error)?.message || e}`);
       }
     }
-    if (good.length === 1 && !bad.length) return finish(good[0]!.open, good[0]!.title, good[0]!.from);
+    if (alone && good.length === 1 && !bad.length) return finish(null, good[0]!.open, good[0]!.from, good[0]!.title);
     let kept = 0;
     for (const g of good) {
       try {
@@ -161,29 +261,44 @@ function build(ctx: AppContext): { add(files: File[]): void } {
         bad.push(`${g.title}: ${(e as Error)?.message || e}`);
       }
     }
-    status.classList.toggle("ok", !bad.length);
-    status.textContent = [kept ? t("{n} scores are now in Sheet music.", { n: kept }) : "", ...bad].filter(Boolean).join("\n");
+    say([kept === 1 ? t("The score is now in Sheet music.") : kept ? t("{n} scores are now in Sheet music.", { n: kept }) : "", ...bad, ...more].filter(Boolean).join("\n"), !bad.length && !more.length);
   };
 
   const mount = (by: Importer) => {
     if (on?.by === by) return;
-    on?.panel.dispose();
-    on = { by, panel: by.mount(done) };
+    leave();
+    say("");
+    on = converter(ctx, by);
+    if (!on.running) dropJob(by.id); // a failed one: its screen says why
     body.replaceChildren(h("button", { type: "button", class: "mu-quiet", "data-act": "import-back", onclick: () => kinds() }, `‹ ${t("Back")}`), on.panel.el);
+    title.focus();
   };
   const add = (files: File[]) => {
-    status.textContent = "";
-    status.classList.remove("ok");
+    say("");
     const by = files.map((f) => ({ f, to: takerOf(f) }));
+    const names = (l: File[]) => l.map((f) => f.name).join(", ");
     const scores = by.filter((x) => x.to === "score").map((x) => x.f);
-    const none = by.filter((x) => !x.to).map((x) => x.f.name);
-    const first = by.find((x) => x.to && x.to !== "score")?.to as Importer | undefined;
-    if (first) {
-      mount(first);
-      on!.panel.add(by.filter((x) => x.to === first).map((x) => x.f));
+    const none = by.filter((x) => !x.to).map((x) => x.f);
+    const more = none.length ? [t("This kind of file cannot be imported: {name}", { name: names(none) })] : [];
+    const tell = () => say(more.join("\n"));
+    // PDF and photos last: their screen stays, it asks for the order of the pages
+    for (const i of IMPORTERS) {
+      let mine = by.filter((x) => x.to === i).map((x) => x.f);
+      if (!mine.length) continue;
+      mount(i);
+      const l = on!;
+      const left = l.running ? mine : i.single ? mine.slice(1) : [];
+      if (left.length) {
+        mine = l.running ? [] : mine.slice(0, 1);
+        more.push(t("One at a time. Not taken: {name}", { name: names(left) }));
+      }
+      if (mine.length) void Promise.resolve(l.panel.add(mine)).catch((e) => {
+        more.push(`${names(mine)}: ${(e as Error)?.message || e}`);
+        if (!over) tell();
+      });
     }
-    if (none.length) status.textContent = t("This kind of file cannot be imported: {name}", { name: none.join(", ") });
-    else if (scores.length) void scoreFiles(scores);
+    tell();
+    if (scores.length) void scoreFiles(scores, more, scores.length === files.length);
   };
 
   const input = h("input", { type: "file", id: "score-file", multiple: true, hidden: true, accept: Object.keys(SCORE_EXT).map((x) => `.${x}`).join(","), onchange: () => {
@@ -192,15 +307,16 @@ function build(ctx: AppContext): { add(files: File[]): void } {
     if (files.length) add(files);
   } }) as HTMLInputElement;
   const kind = (id: string, title: string, hint: string, go: () => void) =>
-    h("button", { type: "button", class: "item mu-import-kind", "data-kind": id, onclick: go }, h("b", {}, title), h("span", {}, hint));
+    h("button", { type: "button", class: "item mu-import-kind", "data-kind": id, onclick: go }, h("b", {}, title), h("span", {}, live.get(id)?.running ? t("Converting…") : hint));
   function kinds() {
-    on?.panel.dispose();
-    on = null;
-    status.textContent = "";
+    const from = on?.by.id;
+    leave();
+    say("");
     body.replaceChildren(
       h("div", { class: "list" }, kind("score", t("Score file"), "MusicXML, MXL, MIDI, KSO", () => input.click()),
         ...IMPORTERS.map((i) => kind(i.id, i.title(), i.hint, () => mount(i)))),
       h("p", { class: "muted mu-import-drop" }, t("Or drop files here.")));
+    if (from) body.querySelector<HTMLElement>(`[data-kind="${from}"]`)?.focus();
   }
   kinds();
 
@@ -218,18 +334,14 @@ function build(ctx: AppContext): { add(files: File[]): void } {
     const files = Array.from((e as DragEvent).dataTransfer?.files ?? []);
     if (files.length) add(files);
   }, true);
-  // Escape does not throw away a conversion that has been running for minutes; Cancel and Close do
-  dlg.addEventListener("cancel", (e) => {
-    if (body.querySelector("progress")) e.preventDefault();
-  });
   dlg.addEventListener("close", gone);
   const show = () => {
     if (typeof dlg.showModal === "function") dlg.showModal();
     else dlg.setAttribute("open", "");
   };
-  dlg.append(h("h3", { id: "import-title" }, t("Import")), body, status, input,
-    h("button", { type: "button", "data-act": "import-close", onclick: close }, t("Close")));
+  dlg.append(title, body, status, input,
+    h("button", { type: "button", "data-act": "import-close", onclick: gone }, t("Close")));
   document.body.append(dlg);
   show();
-  return { add };
+  return { add, show: mount, shows: (l) => on === l, say, finish };
 }

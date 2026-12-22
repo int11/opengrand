@@ -6,13 +6,20 @@
 import { addOmrStrings } from "./omr.strings.ts";
 import { t } from "../i18n.ts";
 import { clear, h } from "../ui/dom.ts";
+import type { BarCheck } from "../ui/fullviews.ts";
+import type { Work } from "../ui/importjobs.ts";
+import { whyText } from "../ui/scoreview/checkbar.ts";
 import { saveBytes } from "../ui/savefile.ts";
 import { convertSheet, omrPlace, omrTools, OmrError, SUSPECT, sheetTitle, type OmrErrorCode, type OmrProgress, type OmrTool, type OmrWarning, type SheetFile } from "./omr.ts";
 
 export interface SheetImportDeps {
   /** open the finished score; `bar` (0-based) when one of the bars to check was tapped */
-  onOpen(file: SheetFile, bar?: number): void;
+  onOpen(file: ReadSheet, bar?: number): void;
+  /** what it is doing, for a line outside of this screen; with it the screen says that it may be closed */
+  onWork?(w: Work<ReadSheet>): void;
 }
+/** The score, with the bars to check against the paper. */
+export interface ReadSheet extends SheetFile { check?: BarCheck[] }
 
 export interface SheetImport {
   el: HTMLElement;
@@ -174,8 +181,11 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
     const bar = h("progress", { max: 1, id: "omr-bar" });
     const text = h("label", { for: "omr-bar", class: "omr-lead" }, progressText({ stage: "start" }));
     const cancel = h("button", { type: "button", "data-act": "omr-cancel", onclick: () => { cancel.disabled = true; text.textContent = t("Stopping…"); ctl.abort(); } }, t("Cancel"));
-    show(h("h3", {}, sheetTitle(files)), text, bar, cancel);
+    const name = sheetTitle(files);
+    show(h("h3", {}, name), text, bar, deps.onWork ? h("p", { class: "muted" }, t("You can close this. It goes on, and the score is put in Sheet music.")) : null, cancel);
     cancel.focus();
+    const work = (frac?: number) => deps.onWork?.({ state: "run", title: name, text: text.textContent!, frac });
+    work();
     try {
       const r = await convertSheet(files, {
         tool, signal: ctl.signal,
@@ -184,6 +194,7 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
           text.textContent = progressText(p);
           if (p.frac === undefined) bar.removeAttribute("value");
           else bar.value = p.frac;
+          work(p.frac);
         },
       });
       stop = null;
@@ -192,25 +203,26 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
       stop = null;
       if (gone) return;
       const err = e instanceof OmrError ? e : new OmrError("failed", String(e));
-      if (err.code === "notfound") return void start();
-      pick(errorText(err.code), err.code === "cancelled" ? "" : err.detail);
+      if (err.code === "notfound") void start();
+      else pick(errorText(err.code), err.code === "cancelled" ? "" : err.detail);
+      deps.onWork?.(err.code === "cancelled" ? { state: "idle" } : { state: "failed", title: name, text: errorText(err.code) });
     }
   };
 
   // ---- the result ----
   const done = (xml: string, ws: OmrWarning[], bars: number) => {
     const name = `${sheetTitle(files) || "score"}.musicxml`;
-    const out: SheetFile = { name, data: new TextEncoder().encode(xml) };
     const seen = new Set<number>();
     const look = ws.filter((w) => w.bar !== undefined && SUSPECT.includes(w.kind) && !seen.has(w.bar) && !!seen.add(w.bar));
+    const check = look.map((w): BarCheck => ({ bar: w.bar!, number: w.number ?? w.bar! + 1, why: w.kind as BarCheck["why"] }));
+    const out: ReadSheet = { name, data: new TextEncoder().encode(xml), ...(check.length ? { check } : {}) };
     const notes = noteLines(ws);
     const state = h("p", { class: "omr-status", role: "status" });
-    const why = (w: OmrWarning) => (w.kind === "long" ? t("too long") : w.kind === "short" ? t("too short") : w.kind === "key" ? t("key signature changes") : t("impossible note"));
     show(
       h("h3", { tabindex: "-1" }, sheetTitle(files)),
       lead(look.length ? t("{n} bars read. Check {m} of them against the paper.", { n: bars, m: look.length }) : t("{n} bars read. Nothing stood out.", { n: bars })),
-      look.length ? h("ul", { class: "omr-bars" }, ...look.slice(0, BARS_MAX).map((w) => h("li", {},
-        h("button", { type: "button", "data-bar": w.bar, onclick: () => deps.onOpen(out, w.bar) }, h("b", {}, t("Bar {n}", { n: w.number ?? 0 })), h("span", {}, why(w)))))) : null,
+      look.length ? h("ul", { class: "omr-bars" }, ...check.slice(0, BARS_MAX).map((w) => h("li", {},
+        h("button", { type: "button", "data-bar": w.bar, onclick: () => deps.onOpen(out, w.bar) }, h("b", {}, t("Bar {n}", { n: w.number })), h("span", {}, whyText(w.why)))))) : null,
       look.length > BARS_MAX ? h("p", { class: "muted" }, t("and {n} more", { n: look.length - BARS_MAX })) : null,
       notes.length ? h("ul", { class: "omr-notes" }, ...notes.map((s) => h("li", {}, s))) : null,
       h("p", { class: "muted" }, t("Only wrong lengths and odd key changes are found this way. A single wrong pitch is not, so play it through once.")),
@@ -223,6 +235,7 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
         h("button", { type: "button", "data-act": "omr-again", onclick: () => { files = []; pick(); } }, t("Another one"))),
       state);
     el.querySelector<HTMLElement>("h3")?.focus();
+    deps.onWork?.({ state: "done", title: sheetTitle(files) || "score", result: out });
   };
 
   async function start(): Promise<void> {

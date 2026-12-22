@@ -7,6 +7,7 @@ import { type ImportInfo, importStore } from "../state/importstore.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
 import type { ScoreOpen } from "./fullviews.ts";
+import { type ImportJob, importJobs, onJobs } from "./importjobs.ts";
 import { keptRows } from "./keptrow.ts";
 import { onDispose } from "./scope.ts";
 
@@ -38,7 +39,46 @@ export function importedPane(ctx: AppContext, d: { more(): void; changed(): void
   const rows = h("div", { class: "list mu-list", id: "imports-list" });
   const moreBtn = h("button", { type: "button", class: "mu-more", "data-act": "imports-all", hidden: true, onclick: () => d.more() });
   const title = h("h3", {}, t("Imported scores"));
-  const el = h("div", { class: "mu-imported", hidden: true }, title, status, rows, moreBtn);
+  const work = h("div", { id: "imports-work" });
+  const el = h("div", { class: "mu-imported", hidden: true }, title, work, status, rows, moreBtn);
+  // a line for each conversion at work; only what changed is written, a finger may be on its button
+  const lines = new Map<string, { el: HTMLElement; set(j: ImportJob): void }>();
+  const line = (first: ImportJob) => {
+    let j = first;
+    const name = h("span", { class: "mu-name" }), text = h("span", { class: "mu-sub" });
+    const bar = h("progress", { max: 1, "aria-hidden": "true" });
+    const open = h("button", { type: "button", class: "mu-job-open", "data-act": "job-show", onclick: () => j.show() }, name, text, bar);
+    const stop = h("button", { type: "button", "data-act": "job-stop", onclick: () => j.stop() });
+    return {
+      el: h("div", { class: "mu-job", "data-job": j.id }, open, stop),
+      set(to: ImportJob) {
+        j = to;
+        if (name.textContent !== j.title) name.textContent = j.title;
+        const s = j.failed ? j.text : `${t("Converting…")} ${j.text}`;
+        if (text.textContent !== s) text.textContent = s;
+        text.classList.toggle("bad", j.failed);
+        bar.hidden = j.failed;
+        if (j.frac === undefined) bar.removeAttribute("value");
+        else bar.value = j.frac;
+        const act = t(j.failed ? "Close" : "Cancel");
+        if (stop.textContent !== act) {
+          stop.textContent = act;
+          stop.setAttribute("aria-label", `${act}: ${j.title}`);
+        }
+      },
+    };
+  };
+  const drawJobs = () => {
+    const jobs = importJobs();
+    for (const [id, l] of lines) if (!jobs.some((j) => j.id === id)) { l.el.remove(); lines.delete(id); }
+    for (const j of jobs) {
+      let l = lines.get(j.id);
+      if (!l) { lines.set(j.id, (l = line(j))); work.append(l.el); }
+      l.set(j);
+    }
+    el.hidden = none();
+  };
+  const none = () => !match().length && status.hidden && !lines.size;
   const say = (s: string) => {
     status.textContent = s;
     status.hidden = !s;
@@ -72,7 +112,7 @@ export function importedPane(ctx: AppContext, d: { more(): void; changed(): void
     })));
     moreBtn.hidden = shown.length === hit.length;
     moreBtn.textContent = t("All {n} imported scores", { n: hit.length });
-    el.hidden = !hit.length && status.hidden;
+    el.hidden = none();
   };
   const read = async () => {
     try {
@@ -87,6 +127,8 @@ export function importedPane(ctx: AppContext, d: { more(): void; changed(): void
     d.changed();
   };
   onDispose(store.onChange(() => void read()));
+  onDispose(onJobs(drawJobs));
+  drawJobs();
   void read();
   return {
     el,

@@ -296,6 +296,121 @@ test("the players of this tab are ended through ctx.hush while the tab is there"
   assert.ok(!s.ctx.hush && !document.body.classList.contains("mu-wide"));
 });
 
+/** A converter whose work the test tells about. */
+function worker() {
+  type Say = Parameters<Importer["mount"]>[1];
+  const c = { say: undefined as unknown as Say, gone: 0, by: { ...converter(), single: true, mount(done, work) {
+    c.say = work;
+    const el = document.createElement("div");
+    el.id = "conv";
+    el.onclick = () => done(etude(), "Roll");
+    return { el, add: (f) => work({ state: "run", title: f[0]!.name, text: "Reading", frac: 0.25 }), dispose: () => void c.gone++ };
+  } } as Importer };
+  IMPORTERS.push(c.by);
+  return c;
+}
+const etude = () => ({ kind: "file" as const, name: "Etude.musicxml", data: new TextEncoder().encode(xmlOf("Read title")), check: [{ bar: 1, number: 2, why: "long" as const }] });
+
+test("a conversion goes on when the sheet is closed: a line in the list, then the score is kept and offered", async () => {
+  const c = worker();
+  const m = await music();
+  await m.drop(m.el, file("etude.roll", "x"));
+  m.press('[data-act="import-close"]');
+  assert.equal(m.q("#import-sheet"), null);
+  assert.equal(c.gone, 0, "not stopped");
+  assert.ok(!m.q(".mu-imported").hidden);
+  assert.match(m.q(".mu-job").textContent!, /etude\.roll.*Converting… Reading/);
+  assert.equal(m.q<HTMLProgressElement>(".mu-job progress").value, 0.25);
+  const button = m.q('[data-act="job-stop"]');
+  c.say({ state: "run", title: "etude.roll", text: "Page 2", frac: 0.5 });
+  assert.match(m.q(".mu-job").textContent!, /Page 2/);
+  assert.equal(m.q('[data-act="job-stop"]'), button, "written into the same line");
+  // its own screen comes back; another file has to wait
+  m.press('[data-act="job-show"]');
+  assert.ok(m.q("#import-sheet #conv"));
+  await m.drop(m.q("#import-sheet"), file("next.roll", "x"));
+  assert.equal(m.q("#import-status").textContent, "One at a time. Not taken: next.roll");
+  m.press('[data-act="import-close"]');
+  c.say({ state: "done", title: "Etude", result: { open: etude(), from: "Roll" } });
+  await tick(40);
+  assert.equal(m.q(".mu-job"), null);
+  assert.equal(c.gone, 1);
+  assert.deepEqual(m.names(), ["Etude"]);
+  assert.match(m.q(".fv-toast").textContent!, /「Etude」 is now in Sheet music/);
+  m.press('[data-act="toast-act"]');
+  await tick(40);
+  assert.equal(top().querySelector(".fv-tt")!.textContent, "Etude");
+  assert.ok(!m.q(".fv-check").hidden, "the bars to check come with it");
+  // and from the list later on
+  await m.back();
+  m.press('[data-act="import-open"]');
+  await tick(40);
+  assert.ok(!m.q(".fv-check").hidden);
+});
+
+test("a conversion that fails out of sight says why in the list; Cancel in the list ends it", async () => {
+  const c = worker();
+  const m = await music();
+  await m.drop(m.el, file("etude.roll", "x"));
+  m.press('[data-act="import-close"]');
+  c.say({ state: "failed", title: "etude.roll", text: "No notes." });
+  assert.match(m.q(".mu-job .bad").textContent!, /No notes\./);
+  assert.ok(m.q(".mu-job progress").hidden);
+  assert.equal(m.q('[data-act="job-stop"]').textContent, "Close");
+  m.press('[data-act="job-stop"]');
+  assert.equal(m.q(".mu-job"), null);
+  assert.equal(c.gone, 1);
+  await m.drop(m.el, file("etude.roll", "x"));
+  m.press('[data-act="import-close"]');
+  m.press('[data-act="job-stop"]');
+  assert.equal(c.gone, 2);
+  assert.ok(m.q(".mu-imported").hidden);
+});
+
+test("the finished score is kept before Open is pressed, once", async () => {
+  const c = worker();
+  const m = await music();
+  await m.drop(m.el, file("etude.roll", "x"));
+  c.say({ state: "done", title: "Etude", result: { open: etude(), from: "Roll" } });
+  await tick(20);
+  assert.equal(m.q("#import-status").textContent, "The score is now in Sheet music.");
+  m.q("#conv").click();
+  await tick(40);
+  assert.equal(views(), 1);
+  await m.back();
+  assert.deepEqual(m.names(), ["Etude"]);
+});
+
+test("files of several kinds at once: each goes its way, what is not taken is named", async () => {
+  const c = worker();
+  const m = await music();
+  await m.drop(m.el, file("a.musicxml", xmlOf("A")), file("b.roll", "x"), file("c.roll", "x"), file("d.txt", "x"));
+  assert.deepEqual(m.q("#import-status").textContent!.split("\n"),
+    ["The score is now in Sheet music.", "This kind of file cannot be imported: d.txt", "One at a time. Not taken: c.roll"]);
+  assert.deepEqual(m.names(), ["A"]);
+  assert.equal(m.opened.length, 0, "not opened over the conversion");
+  assert.match(m.q(".mu-job").textContent!, /b\.roll/);
+  m.press('[data-act="import-back"]');
+  assert.equal(m.q("#import-status").textContent, "", "another screen: the old words go");
+  assert.equal((document.activeElement as HTMLElement).dataset.kind, "scroll");
+  assert.match(m.q('[data-kind="scroll"]').textContent!, /Converting…/);
+  assert.equal(c.gone, 0);
+  m.press('[data-kind="scroll"]');
+  assert.ok(m.q("#conv"));
+  assert.equal(document.activeElement?.id, "import-title");
+  m.press('[data-act="import-close"]');
+  m.press('[data-act="job-stop"]');
+});
+
+test("back closes the sheet and stays in the app", async () => {
+  const m = await music();
+  m.press('[data-act="import"]');
+  assert.equal(history.state?.ogLayer, 1, "the sheet is an entry of the history");
+  history.back();
+  await tick(60);
+  assert.equal(m.q("#import-sheet"), null);
+});
+
 // ---- PDF and photos (import/omrpanel.ts) ----
 
 const G = globalThis as unknown as { ca79Desktop?: object };
@@ -335,4 +450,7 @@ test("photos dropped together are read by their page numbers; a bar to check ope
   await m.back();
   assert.equal(m.names().length, 1);
   assert.equal(m.q("#imports-list .mu-kind").textContent, "PDF");
+  m.press('[data-act="import-open"]');
+  await tick(40);
+  assert.match(m.q(".fv-checktext").textContent!, /1 bars to check/);
 });
