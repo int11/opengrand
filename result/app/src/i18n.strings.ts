@@ -832,6 +832,7 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "What you are playing is not being saved. {e} It stays here as long as this page is open.": "今の演奏は保存できていません。{e} この画面を開いている間はここに残ります。",
     "Not saved yet": "まだ保存されていません",
     "Not saved. {e} Save it again, or save it as a file.": "保存されていません。{e} もう一度保存するか、ファイルに書き出してください。",
+    "The piano cannot stop during the count-in. Stop when the recording has begun.": "カウントイン中はピアノを止められません。録音が始まってから止めてください。",
   },
   ko: {
     "Sheet music": "악보",
@@ -1699,5 +1700,6 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "What you are playing is not being saved. {e} It stays here as long as this page is open.": "지금 치는 연주가 저장되지 않고 있습니다. {e} 이 화면을 열어 둔 동안은 여기에 남아 있습니다.",
     "Not saved yet": "아직 저장 안 됨",
     "Not saved. {e} Save it again, or save it as a file.": "저장되지 않았습니다. {e} 다시 저장하거나 파일로 저장하세요.",
+    "The piano cannot stop during the count-in. Stop when the recording has begun.": "카운트인 중에는 피아노를 멈출 수 없습니다. 녹음이 시작된 뒤에 멈추세요.",
   },
 };

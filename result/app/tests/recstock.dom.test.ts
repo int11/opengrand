@@ -6,6 +6,8 @@ import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { LAYOUT, MUSIC, SELECT, stockPiano } from "./_stockrec.ts";
 
+const { musicScreen } = await import("../src/ui/screens.ts");
+const { findParam } = await import("../src/protocol/codecs.ts");
 const i18n = await import("../src/i18n.ts");
 beforeEach(() => i18n.setLang("en"));
 
@@ -159,8 +161,9 @@ test("states on the stock: list read or not, songs free or not, part 2, recordin
     { name: "playing", music: 1, sent: 1, asked: [] },
     { name: "waiting for a key: ● stops", music: 3, sent: 0, asked: [] },
     { name: "recording: ● stops", music: 4, sent: 0, asked: [] },
-    { name: "count-in: ● stops", music: 5, sent: 0, asked: [] },
-    { name: "count-in 2: ● stops", music: 6, sent: 0, asked: [] },
+    // the stock ignores Stop there: over the other standby (Music 3, which records nothing by itself)
+    { name: "waiting without the metronome: ● stops", music: 5, sent: 1, asked: [] },
+    { name: "count-in: no command of the stock ends it", music: 6, sent: 0, asked: [] },
   ];
   for (const r of rows) await t.test(r.name, async () => {
     const w = await stockPiano(LAYOUT(r.used ?? 2));
@@ -175,9 +178,192 @@ test("states on the stock: list read or not, songs free or not, part 2, recordin
     await w.rec();
     assert.equal(w.records(), r.sent);
     assert.deepEqual(w.asked(), r.asked);
-    if (r.music !== undefined && r.music >= 3) assert.deepEqual(w.tx, [MUSIC(2)]);
+    if (r.music !== undefined && r.music >= 3) {
+      assert.deepEqual(w.tx, r.music === 5 ? [MUSIC(3), MUSIC(2)] : [MUSIC(2)]);
+      assert.equal(w.st.music, r.music === 6 ? 6 : 2);
+      assert.equal(/count-in/.test(w.q("#rec-note")!.textContent!), r.music === 6, "said when it cannot be done");
+    }
     await w.perform(1);
     assert.deepEqual(w.st.lost, []);
     w.el.remove();
   });
+});
+
+// ---- two hands ----
+type World = Awaited<ReturnType<typeof stockPiano>>;
+/** the play part chosen in the options (IntSongPart) */
+const part = async (w: World, v: number) => {
+  await w.store.set(findParam("IntSongPart")!, 0x7f, [v]);
+  await tick(30);
+};
+const take = async (w: World, bars: number) => {
+  await w.rec();
+  assert.deepEqual(w.asked(), []);
+  assert.ok(await w.perform(bars), "it waits for the first key");
+  if (w.q("#save-sheet [data-act=\"close\"]")) w.q("#save-sheet [data-act=\"close\"]")!.click();
+};
+
+test("both hands one after the other go into one song, whatever is free elsewhere", async (t) => {
+  for (const used of [2, 9]) for (const first of [0x7f, 0, 1]) for (const tapped of [false, true]) {
+    await t.test(`${used} songs used, ${first === 0x7f ? "no part chosen" : `part ${first + 1}`} first${tapped ? ", the row tapped in between" : ""}`, async () => {
+      const w = await stockPiano(LAYOUT(used));
+      await w.scan();
+      const song = used + 1;
+      await part(w, first);
+      if (first === 1) {
+        w.chooseThere(song); // else the take is the second hand of song 1
+        await tick(20);
+        await w.rec();
+        assert.deepEqual(w.asked(), ["rec-part1", "rec-part2"]);
+        await w.click('[data-act="rec-part2"]', 200);
+        assert.ok(await w.perform(4));
+      } else await take(w, 4);
+      if (tapped) {
+        await w.click(`[data-song="1"] [data-act="song-pick"]`, 80);
+        await w.click(`[data-song="${song}"] [data-act="song-pick"]`, 80);
+      }
+      await part(w, first === 1 ? 0 : 1);
+      await take(w, 6);
+      assert.deepEqual(w.st.layout[song - 1], first === 1 ? [6, 4] : [4, 6]);
+      assert.deepEqual(w.st.lost, []);
+      if (used === 2) { // both hands are there: the next take goes on to the next song
+        await part(w, 0);
+        await take(w, 1);
+        assert.deepEqual(w.st.layout[song], [1, 0]);
+      } else {
+        await w.rec();
+        assert.equal(w.asked().includes("rec-confirm"), true, "nothing is free");
+      }
+      assert.deepEqual(w.st.lost, []);
+      w.el.remove();
+    });
+  }
+});
+
+test("part 1 chosen, take after take: each goes into the next empty song", async () => {
+  const w = await stockPiano();
+  await w.scan();
+  await part(w, 0);
+  for (const bars of [4, 5, 6]) await take(w, bars);
+  assert.deepEqual(w.st.layout.slice(2, 5), [[4, 0], [5, 0], [6, 0]]);
+  assert.deepEqual(w.st.lost, []);
+  w.el.remove();
+});
+
+test("the second hand of a song whose parts are not known: the piano is asked, never guessed", async () => {
+  // recorded at the piano in both parts: part 2 is not free, the take goes on to an empty song
+  for (const both of [true, false]) {
+    const w = await stockPiano();
+    await w.scan();
+    await take(w, 4); // no part was ever chosen: which one it went into is not known
+    if (both) w.st.layout[2] = [4, 4];
+    await part(w, 1);
+    await w.rec();
+    if (both) assert.deepEqual(w.asked(), ["rec-part1", "rec-part2"], "the empty song 4, part 2");
+    else assert.ok(await w.perform(2));
+    assert.deepEqual(w.st.layout[2], both ? [4, 4] : [4, 2]);
+    assert.deepEqual(w.st.lost, []);
+    w.el.remove();
+  }
+  // no answer about it: nothing is recorded unasked
+  const v = await stockPiano();
+  await v.scan();
+  await take(v, 4);
+  await part(v, 1);
+  v.tx.length = 0;
+  v.st.mute = "all";
+  await v.rec();
+  await tick(3500);
+  assert.equal(v.records(), 0);
+  assert.notDeepEqual(v.asked(), []);
+  v.el.remove();
+});
+
+// ---- while the piano's answer is awaited ----
+test("■, or another tab, before the piano has answered: no question comes late, nothing starts", async () => {
+  for (const how of ["stop", "leave"] as const) for (const [name, used, mute] of [["free", 2, null], ["all used", 9, null], ["no answer", 2, "maxtime"]] as const) {
+    const w = await stockPiano(LAYOUT(used));
+    await w.scan();
+    if (name === "all used") w.st.layout[9] = [9, 0];
+    w.st.mute = mute;
+    const act = () => (how === "stop" ? w.q('#rec-panel [data-act="stop"]')!.click() : w.el.remove());
+    if (mute) {
+      w.q('.mu-head [data-act="rec"]')!.click();
+      await tick(100);
+      act();
+    } else {
+      w.st.after = () => (w.st.after = act);
+      w.q('.mu-head [data-act="rec"]')!.click();
+    }
+    await tick(1900);
+    assert.equal(w.records(), 0, `${how}, ${name}`);
+    assert.deepEqual(w.asked(), [], `${how}, ${name}`);
+    assert.notEqual(w.st.music, 3);
+    w.el.remove();
+  }
+});
+
+test("■, or another tab, while the songs are read for ●: nothing starts after it", async () => {
+  for (const how of ["stop", "leave"] as const) {
+    const w = await stockPiano();
+    w.st.lag = 4;
+    w.q('.mu-head [data-act="rec"]')!.click();
+    await tick(40);
+    assert.ok(w.tx.length > 2 && w.tx.length < 20, "in the middle of it");
+    how === "stop" ? w.q('#rec-panel [data-act="stop"]')!.click() : w.el.remove();
+    await tick(700);
+    assert.equal(w.records(), 0, how);
+    assert.deepEqual(w.asked(), []);
+    // and the next ● works
+    if (how === "stop") {
+      await w.rec();
+      assert.equal(w.records(), 1);
+    }
+    w.el.remove();
+  }
+});
+
+test("the tab left and opened again while the piano records: ● stops it", async () => {
+  for (const state of [3, 4, 5]) {
+    const w = await stockPiano();
+    await w.scan();
+    await w.rec();
+    if (state === 4) await w.perform(4, false);
+    if (state === 5) w.say(5);
+    await tick(20);
+    const away = w.el;
+    away.remove();
+    await tick(300);
+    const el = musicScreen(w.store, w.ctx) as HTMLElement;
+    document.body.append(el);
+    await tick(50);
+    w.tx.length = 0;
+    (el.querySelector('.mu-head [data-act="rec"]') as HTMLElement).click();
+    await tick(300);
+    assert.deepEqual(w.tx, state === 5 ? [MUSIC(3), MUSIC(2)] : [MUSIC(2)], `state ${state}`);
+    assert.equal(w.st.music, 2);
+    el.remove();
+  }
+});
+
+test("the piano's songs are being read again: ● and an answered question start nothing, whatever song the scan is at", async () => {
+  for (const asked of [false, true]) for (let ms = 0; ms <= 48; ms += 8) {
+    const w = await stockPiano(LAYOUT(asked ? 10 : 2));
+    await w.scan();
+    if (asked) {
+      await w.rec();
+      assert.deepEqual(w.asked(), ["rec-confirm"]);
+    }
+    w.st.lag = 4;
+    w.q('[data-act="songs-scan"]')!.click();
+    await tick(ms);
+    w.q(asked ? '[data-act="rec-confirm"]' : '.mu-head [data-act="rec"]')!.click();
+    await tick(12);
+    assert.match(w.q("#rec-note")!.textContent!, /busy/, `${asked} ${ms}`);
+    await tick(400);
+    assert.equal(w.records(), 0, `${asked} ${ms}`);
+    assert.deepEqual(w.asked(), []);
+    assert.equal(w.tx.filter((f) => f.startsWith(SELECT(1).slice(0, -2))).length, 11, "the scan's own choices only");
+    w.el.remove();
+  }
 });

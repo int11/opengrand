@@ -9,6 +9,7 @@ const { pack7 } = await import("../src/protocol/ngext.ts");
 const { ParamStore } = await import("../src/state/store.ts");
 const { bindStore } = await import("../src/ui/controls.ts");
 const { createContext } = await import("../src/ui/context.ts");
+const { findParam } = await import("../src/protocol/codecs.ts");
 const { musicScreen } = await import("../src/ui/screens.ts");
 (await import("../src/i18n.ts")).setLang("en");
 globalThis.fetch = (async () => new Response(JSON.stringify({ version: 1, pieces: [] }))) as typeof fetch;
@@ -28,7 +29,8 @@ async function world(o: Setup) {
   };
   const list = () => [1, 0, ...pack7(p.parts.flatMap((f) => (p.store ? [0, 0, 0, 0, 0, 0, 0] : [f ? 0x80 : 0x74, f ? 1 : 0, 0, 0, f ? 4 : 0, 0, f])))];
   const standby = (how: string, agreed: boolean) => {
-    if (p.parts[p.sel]! & (1 << p.part) && !agreed) p.lost.push(`${how} over song ${p.sel + 1}`);
+    // from the other standby it changes nothing: that one waits over the same song already
+    if (p.state < 3 && p.parts[p.sel]! & (1 << p.part) && !agreed) p.lost.push(`${how} over song ${p.sel + 1}`);
     p.state = 3;
   };
   const session = {
@@ -37,7 +39,10 @@ async function world(o: Setup) {
     onFrame: () => () => {}, onState: () => () => {}, onParam: () => () => {}, requestData: async () => null, requestDump: async () => {},
     sendParam: async (m: { v2: number; data: number[] }) => {
       p.sent.push(`${m.v2.toString(16)}:${m.data}`);
-      if (m.v2 === 0x08) m.data[0] === 3 ? standby("Music 3", false) : m.data[0] === 2 && (p.state = 2);
+      if (m.v2 === 0x01 && m.data[0]! < 2) p.part = m.data[0]!;
+      // the stock's Stop does nothing in 5 and 6
+      if (m.v2 === 0x08) m.data[0] === 3 ? standby("Music 3", false) : m.data[0] === 2 && p.state < 5 && (p.state = 2);
+      if (m.v2 === 0x08 || m.v2 === 0x01) say(0x5e, status());
       return true;
     },
     sendRawMany: (ms: Uint8Array[]) => ms.forEach((m) => session.sendRaw(m)),
@@ -71,7 +76,19 @@ async function world(o: Setup) {
   const q = (s: string) => el.querySelector(s) as HTMLElement;
   p.sent.length = 0;
   return {
-    p, el, q,
+    p, el, q, store,
+    /** a take is played into the standing-by piano and ended */
+    perform: async () => {
+      assert.equal(p.state, 3, "it waits for the first key");
+      p.state = 4;
+      say(0x5e, status());
+      await tick(10);
+      p.parts[p.sel]! |= 1 << p.part;
+      p.state = 2;
+      say(0x5e, list());
+      say(0x5e, status());
+      await tick(20);
+    },
     notice: async () => (say(0x5e, list()), say(0x5e, status()), tick(20)),
     rec: async () => (q('.mu-head [data-act="rec"]').click(), tick(350)),
     asked: () => (q("#rec-overwrite").hidden ? [] : [...q("#rec-overwrite").querySelectorAll("[data-act]")].map((b) => b.getAttribute("data-act")).filter((a) => a !== "rec-cancel")),
@@ -92,7 +109,7 @@ const ROWS: Row[] = [
   { name: "song table breaks later", before: async (w) => { w.p.store = 2; await w.notice(); }, ctl: [], old: [] },
   { name: "song table breaks, the notice lost", before: (w) => { w.p.store = 2; }, ctl: ["op 4"], old: ["op 4"] },
   { name: "playing", o: { state: 1 }, ctl: ["op 4", "op 8"], old: ["op 4", "8:3"], song: 3 },
-  ...[3, 4, 5, 6].map((state): Row => ({ name: `state ${state}: ● stops`, o: { state }, ctl: ["op 2"], old: ["8:2"] })),
+  ...[3, 4, 5, 6].map((state): Row => ({ name: `state ${state}: ● stops`, o: { state }, ctl: ["op 2"], old: state === 5 ? ["8:3", "8:2"] : ["8:2"] })),
 ];
 for (const ctl of [true, false]) {
   for (const r of ROWS) {
@@ -121,5 +138,38 @@ test("all ten used: the red button records over the song that was named, on both
     assert.equal(w.p.sent.at(-1), ctl ? "op 8" : "8:3");
     assert.equal(w.p.sel, 0);
     w.el.remove();
+  }
+});
+
+test("both hands go into one song, on both: part 1 then 2, part 2 then 1, the row tapped in between, one song free", async () => {
+  for (const ctl of [true, false]) for (const first of [0, 1]) for (const tapped of [false, true]) for (const used of [2, 9]) {
+    const w = await world({ ctl, parts: Array.from({ length: 10 }, (_, n) => (n < used ? 3 : 0)) });
+    const say = `${ctl} part ${first + 1} first, tapped ${tapped}, ${used} used`;
+    const part = async (v: number) => (await w.store.set(findParam("IntSongPart")!, 0x7f, [v]), tick(20));
+    await part(first);
+    await w.rec();
+    if (first) {
+      assert.deepEqual(w.asked(), ["rec-part1", "rec-part2"], say);
+      w.q('[data-act="rec-part2"]').click();
+      await tick(350);
+    }
+    await w.perform();
+    assert.equal(w.p.parts[used], 1 << first, say);
+    if (tapped) for (const n of [1, used + 1]) {
+      w.q(`[data-song="${n}"] [data-act="song-pick"]`).click();
+      await tick(60);
+    }
+    await part(1 - first);
+    await w.rec();
+    assert.deepEqual(w.asked(), [], say);
+    await w.perform();
+    assert.equal(w.p.parts[used], 3, say);
+    assert.deepEqual(w.p.lost, []);
+    await part(0);
+    await w.rec();
+    if (used === 2) assert.equal(w.p.sel, 3, say);
+    else assert.deepEqual(w.asked(), ["rec-confirm"], say);
+    w.el.remove();
+    await tick(10);
   }
 });

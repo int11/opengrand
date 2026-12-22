@@ -39,6 +39,8 @@ export async function stockPiano(layout: [number, number][] = LAYOUT(), disk?: M
     sel: 0, part: 0x7f, recPart: 0, music: 2, layout: layout.map((x) => [...x] as [number, number]), lost: [] as string[], files: [] as string[],
     /** what the piano leaves out of its answer to a song choice */
     mute: null as null | "all" | "nodata" | "maxtime",
+    /** ms the piano takes over each message */
+    lag: 0,
     /** runs once, right after the answer to a song choice */
     after: null as null | (() => void),
     /** runs after a file was written to the USB memory (disk) */
@@ -56,7 +58,8 @@ export async function stockPiano(layout: [number, number][] = LAYOUT(), disk?: M
     if (!b && st.mute !== "nodata") out(NODATA);
     if (st.mute !== "maxtime") out(maxTime(b));
   };
-  p.piano.onMessage((m) => {
+  p.piano.onMessage((m) => void (st.lag ? setTimeout(() => take(m), st.lag) : take(m)));
+  const take = (m: Uint8Array) => {
     if (m[0] !== 0xf0 || m[1] !== 0x40) return;
     const [fn, v1, v2] = [m[3], m[6], m[7]];
     if (fn === 0x10) out(`07 04 1E ${h2(v1!)} ${h2(v2!)} ${h2(m[8]!)}`);
@@ -72,7 +75,11 @@ export async function stockPiano(layout: [number, number][] = LAYOUT(), disk?: M
       st.part = m[9]!;
       if (st.part !== 0x7f) st.recPart = st.part;
       answer(st.part === 0x7f ? Math.max(...st.layout[st.sel]!) : st.layout[st.sel]![st.part]!);
-    } else if (fn === 0x32 && v2 === 0x08) say(m[9]!);
+    } else if (fn === 0x32 && v2 === 0x08) {
+      // the stock's Music by its state (FUN_4016A050): Stop is ignored in 5 and 6, the standby refused in 4 and 6
+      const v = m[9]!;
+      if (!((v === 2 && (st.music === 5 || st.music === 6)) || (v === 3 && (st.music === 4 || st.music === 6)))) say(v);
+    }
     else if (fn === 0x24 && v1 !== 0x7f) {
       out("24 04 1E 7F");
       if (v1 === 0x11) out("24 04 1E 1F");
@@ -81,7 +88,7 @@ export async function stockPiano(layout: [number, number][] = LAYOUT(), disk?: M
         out("32 04 1E 51 7E 7F 00 00");
       }
     }
-  });
+  };
   /** the player plays `bars` bars into the standing-by piano; false: it was not waiting for a recording */
   const perform = async (bars: number, end = true): Promise<boolean> => {
     if (st.music !== 3) return false;
