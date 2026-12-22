@@ -113,4 +113,4 @@ async function extractZip(buf, dest) {
   return files;
 }
 
-module.exports = { listZip, extractZip };
+module.exports = { listZip, entryData, extractZip };

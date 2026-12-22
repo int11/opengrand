@@ -183,6 +183,27 @@ node scripts/release_build.mjs            # builds the APK + Windows zip, runs t
                                           # into dist-release/<tag>/ and prints the gh release command
 ```
 
+**Test releases.** `--beta` makes a test release instead: a GitHub pre-release.
+
+```bash
+node scripts/release_build.mjs --beta     # tag r<date>-beta; the printed command has --prerelease --latest=false
+```
+
+- Who gets it: only apps with "Also get test versions" on (Information › Automatic updates, off by default). They take the
+  highest version among all releases, test or full, so they move on to a newer full release by themselves. All other
+  apps, and every version from before this switch, ask GitHub for the latest release, which never is a pre-release.
+- Version numbers: plain numbers as always, with no "-beta" in them. Raise `versionName`, `versionCode`
+  (`result/app/android/app/build.gradle.kts`) and `version` (`result/desktop/package.json`) for **every** release, test
+  or full, and never use a number twice: test 0.3.4, test 0.3.5, full 0.4.0. The apps never go back to a lower version,
+  so a faulty test release is replaced by a higher one.
+- Do not turn a pre-release into a full release on GitHub. Build the full release again with the next numbers: the
+  builds and `update.json` (`"channel": "beta"`) say that they are a test version, and apps that take full releases only
+  refuse such a manifest.
+
+The script stops when the tag, the builds and `--beta` do not agree, or when a version is not above the published
+releases (it reads them from GitHub; `--skip-published` leaves this check out). Its rules are in
+`scripts/release_channel.mjs`, with tests in `scripts/test_release_channel.mjs`.
+
 The script runs `scripts/release_scan.py` on the APK and the zip and stops on any finding. To run it alone (one to two
 minutes per archive):
 
