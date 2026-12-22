@@ -157,6 +157,19 @@ for (const state of [3, 4, 5, 6]) {
   });
 }
 
+test("the message that the piano is recording goes when the recording ends", async () => {
+  const { ctx, el, to } = await world();
+  await to(4);
+  ctx.views!.openRecord();
+  act("rec-shutter");
+  await tick(300);
+  assert.match(toastEl()!.textContent!, /the piano is recording/);
+  await to(2);
+  await tick(300);
+  assert.equal(toastEl(), null);
+  el.remove();
+});
+
 test("the stock: 「Stop recording」 is Music 2, never another Music 3", async () => {
   const pp = await pianoPair();
   const store = new ParamStore();

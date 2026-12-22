@@ -14,7 +14,7 @@ const { musicScreen } = await import("../src/ui/screens.ts");
 (await import("../src/i18n.ts")).setLang("en");
 globalThis.fetch = (async () => new Response(JSON.stringify({ version: 1, pieces: [] }))) as typeof fetch;
 
-type Setup = { ctl: boolean; store?: number; part?: number; parts?: number[]; state?: number; unbound?: number };
+type Setup = { ctl: boolean; store?: number; part?: number; parts?: number[]; state?: number; unbound?: number; busy?: number };
 const HEAD = [0xf0, 0x7d, 0x43, 0x41, 0x37, 0x39];
 
 /** The core: parts = bit 0 part 1, bit 1 part 2 of each song; `lost` = what a standby would record over unasked. */
@@ -56,6 +56,7 @@ async function world(o: Setup) {
       const no = (rc: number) => say(0x5e, [2, rc, cmd]);
       p.sent.push(`op ${cmd}`);
       if (cmd === 8 && (o.unbound ?? 0) > 0) return o.unbound!--, no(9);
+      if (cmd === 8 && (o.busy ?? 0) > 0) return o.busy!--, no(3);
       if (cmd === 8 && (p.state >= 3 || p.store)) return no(4);
       if (cmd === 8 && p.parts[p.sel]! & (1 << p.part) && !(arg & 0x100)) return no(11);
       no(0);
@@ -71,13 +72,30 @@ async function world(o: Setup) {
   bindStore(store);
   store.attach(session as never);
   const ctx = createContext(store, { session: () => session as never });
-  const el = musicScreen(store, ctx) as HTMLElement;
+  let el = musicScreen(store, ctx) as HTMLElement;
   document.body.append(el);
   await tick(120);
   const q = (s: string) => el.querySelector(s) as HTMLElement;
   p.sent.length = 0;
   return {
-    p, el, q, store,
+    p, q, store,
+    get el() { return el; },
+    /** main.ts show(): the tab is built again, then takes the old one's place */
+    redraw: () => {
+      const next = musicScreen(store, ctx) as HTMLElement;
+      el.replaceWith(next);
+      el = next;
+    },
+    /** another tab for `ms`, then this one again */
+    leave: async (ms: number) => {
+      el.remove();
+      await tick(ms);
+      el = musicScreen(store, ctx) as HTMLElement;
+      document.body.append(el);
+      await tick(120);
+    },
+    /** the piano reports this state */
+    to: async (state: number) => (p.state = state, say(0x5e, status()), tick(20)),
     /** a take is played into the standing-by piano and ended */
     perform: async () => {
       assert.equal(p.state, 3, "it waits for the first key");
@@ -189,4 +207,90 @@ test("the piano let go of this app without a word: ● is asked again once it is
   assert.equal(x.p.sent.filter((s) => s === "op 8").length, 4);
   assert.equal(x.q("#rec-note").textContent, "The piano is controlled by another device.");
   x.el.remove();
+});
+
+// ---- the tab is drawn again while ● is under way (main.ts: a re-sync ended, field 2026-12-23) ----
+test("● with the tab drawn again meanwhile: it stands by or asks, whenever that comes; nothing is recorded over", { timeout: 60_000 }, async () => {
+  for (const used of [3, 10]) for (const busy of [0, 2]) for (const ms of [0, 1, 5, 30, 400, 900]) {
+    const w = await world({ ctl: true, busy, parts: Array.from({ length: 10 }, (_, n) => (n < used - 1 ? 1 : 0)) });
+    w.p.parts[used - 1] = 1; // a take the list does not show: cmd 8 is refused with Exists
+    const say = `${used} used, busy ${busy}, drawn again after ${ms} ms`;
+    w.q('.mu-head [data-act="rec"]').click();
+    await tick(ms);
+    w.redraw();
+    await tick(busy ? 2200 : 900);
+    assert.deepEqual(w.p.lost, [], say);
+    if (used === 10) assert.deepEqual([w.asked(), w.p.state], [["rec-confirm"], 2], say);
+    else assert.ok(w.p.state === 3 ? w.p.sel === 3 : w.asked().includes("rec-confirm"), say);
+    w.el.remove();
+    await tick(10);
+  }
+});
+
+test("a take the list does not show, the tab left alone: the question about that song, not only a refusal", async () => {
+  const w = await world({ ctl: true, parts: [1, 1, 1, 1, 1, 1, 1, 1, 1, 0] });
+  await w.store.set(findParam("IntSongPart")!, 0x7f, [0x7f]);
+  w.p.parts[9] = 1;
+  await w.rec();
+  assert.deepEqual(w.asked(), ["rec-confirm"]);
+  assert.match(w.q("#rec-overwrite").textContent!, /Song 10 already has a recording/);
+  assert.deepEqual(w.p.lost, []);
+  w.el.remove();
+});
+
+test("a refusal that comes after the tab was drawn again is said on the new one", async () => {
+  const w = await world({ ctl: true, unbound: 99 });
+  w.q('.mu-head [data-act="rec"]').click();
+  await tick(300);
+  w.redraw();
+  await tick(1400);
+  assert.equal(w.q("#rec-note").textContent, "The piano is controlled by another device.");
+  w.el.remove();
+});
+
+test("■ on the new tab, or another tab opened, ends a ● under way: nothing is asked or started later", async () => {
+  for (const how of ["stop", "leave"] as const) {
+    const w = await world({ ctl: true, busy: 2, parts: Array(9).fill(1).concat(0) });
+    w.p.parts[9] = 1;
+    w.q('.mu-head [data-act="rec"]').click();
+    await tick(300);
+    if (how === "stop") {
+      w.redraw();
+      w.q('#rec-panel [data-act="stop"]').click();
+    } else await w.leave(50);
+    await tick(2200);
+    assert.deepEqual([w.asked(), w.p.state, w.p.lost], [[], 2, []], how);
+    w.el.remove();
+  }
+});
+
+test("the question about a recorded song stays when the tab is drawn again", async () => {
+  const w = await world({ ctl: true, parts: full });
+  await w.rec();
+  w.redraw();
+  await tick(200);
+  assert.deepEqual(w.asked(), ["rec-confirm"]);
+  assert.deepEqual(w.p.sent.filter((s) => s === "op 8"), []);
+  w.el.remove();
+});
+
+test("the tab left and opened again during a recording: 「Saved」 opens at its end only where Rec was pressed", async () => {
+  for (const mine of [true, false]) for (const at of [3, 4]) {
+    const w = await world({ ctl: true });
+    const open = () => w.q("#save-sheet").hasAttribute("open");
+    if (mine) await w.rec();
+    else await w.to(3);
+    if (at === 4) await w.to(4);
+    await w.leave(300);
+    await w.to(4);
+    assert.equal(open(), false);
+    await w.to(2);
+    assert.equal(open(), mine, `mine ${mine}, left in state ${at}`);
+    // the next one is another device's
+    if (mine) w.q('#save-sheet [data-act="save-close"]').click();
+    await w.to(4);
+    await w.to(2);
+    assert.equal(open(), false);
+    w.el.remove();
+  }
 });
