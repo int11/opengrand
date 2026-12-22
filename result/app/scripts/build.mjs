@@ -2,11 +2,12 @@
 // pointing at them, and the PWA pieces (manifest, icons, service worker).
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
-import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
 import { APP_SHEETS, sheets } from "./css.ts";
 import { THEME, emitPwa } from "./pwa.ts";
+import { AUDIO_MODELS } from "../src/import/audiomodels.ts";
 
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const DIST = process.env.CA79_DIST || "dist"; // tests build into a temporary folder (tests/pwa.test.ts)
@@ -14,7 +15,7 @@ const DIST = process.env.CA79_DIST || "dist"; // tests build into a temporary fo
 mkdirSync(DIST, { recursive: true });
 // drop the previous build's hashed files (and the old unhashed names)
 for (const f of readdirSync(DIST)) {
-  if (/^(app|styles|score-engine|score-verovio)(-[\w]+)?\.(js|mjs|css)(\.map)?$/.test(f)) rmSync(join(DIST, f));
+  if (/^(app|styles|score-engine|score-verovio|audio-worker|audio-ort)(-[\w]+)?\.(js|mjs|css|wasm)(\.map)?$/.test(f)) rmSync(join(DIST, f));
 }
 
 // The score engine is its own file, loaded by the app only when a score is opened (src/score/load.ts); the app names
@@ -46,6 +47,30 @@ for (const f of readdirSync("score-samples")) copyFileSync(join("score-samples",
 rmSync(join(DIST, "score-library"), { recursive: true, force: true });
 cpSync("score-library", join(DIST, "score-library"), { recursive: true });
 
+// Audio -> notes (src/import/audio.ts): a module worker of its own with ONNX Runtime Web (MIT), whose WebAssembly
+// (15 MB) is copied as it ships, and the models (audio-models/). All fetched on use, none precached. The accurate model
+// is not in git: a build takes it along when both its files are there, and models.json says which models it has.
+const ortBytes = readFileSync("node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm");
+const ortWasm = `audio-ort-${createHash("sha256").update(ortBytes).digest("hex").slice(0, 8).toUpperCase()}.wasm`;
+writeFileSync(join(DIST, ortWasm), ortBytes);
+const wrk = await build({
+  entryPoints: ["src/import/audioworker.ts"],
+  bundle: true,
+  format: "esm",
+  target: ["es2022", "chrome91"], // WebAssembly SIMD
+  minify: true,
+  outdir: DIST,
+  entryNames: "audio-worker-[hash]",
+  metafile: true,
+  logLevel: "warning",
+});
+const workerJs = basename(Object.keys(wrk.metafile.outputs).find((f) => f.endsWith(".js")));
+rmSync(join(DIST, "audio-models"), { recursive: true, force: true });
+mkdirSync(join(DIST, "audio-models"));
+const models = Object.values(AUDIO_MODELS).filter((m) => m.files.every((f) => existsSync(join("audio-models", f))));
+for (const f of [...readdirSync("audio-models").filter((f) => f.endsWith(".txt")), ...models.flatMap((m) => m.files)]) copyFileSync(join("audio-models", f), join(DIST, "audio-models", f));
+writeFileSync(join(DIST, "audio-models", "models.json"), JSON.stringify(models.map((m) => m.id)));
+
 const res = await build({
   entryPoints: ["src/main.ts"],
   bundle: true,
@@ -57,7 +82,7 @@ const res = await build({
   entryNames: "app-[hash]",
   metafile: true,
   logLevel: "info",
-  define: { __APP_VERSION__: JSON.stringify(pkg.version), __SCORE_ENGINE__: JSON.stringify(`./${engineJs}`) },
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), __SCORE_ENGINE__: JSON.stringify(`./${engineJs}`), __AUDIO_WORKER__: JSON.stringify(`./${workerJs}`), __AUDIO_WASM__: JSON.stringify(`./${ortWasm}`) },
 });
 const appJs = basename(Object.keys(res.metafile.outputs).find((f) => f.endsWith(".js")));
 
