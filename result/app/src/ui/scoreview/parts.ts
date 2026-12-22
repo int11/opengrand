@@ -1,5 +1,6 @@
 // Small parts of the full views: icons, buttons, switches, steppers, the message line, the screen wake lock.
 import { t } from "../../i18n.ts";
+import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
 
 const PATHS = {
@@ -79,13 +80,23 @@ export function row(label: string, ...kids: (Node | false | null)[]): HTMLElemen
   return h("div", { class: "fv-row" }, h("span", { class: "fv-rl" }, label), ...kids);
 }
 
-/** A short message over the page; it outlives the view that said it. */
-export function toast(text: string, ms = 3500): void {
+/** A short message over the page; it outlives the view that said it. `act`: a button in it that does something about it. */
+export function toast(text: string, ms = 3500, act?: { label: string; run(): void }): void {
   document.querySelectorAll("html > .fv-toast").forEach((x) => x.remove());
   if (!text) return;
-  const el = h("div", { class: "fv-toast", role: "status" }, text);
+  const el = h("div", { class: "fv-toast", role: "status" }, text,
+    act && h("button", { type: "button", "data-act": "toast-act", onclick: () => { el.remove(); act.run(); } }, act.label));
   document.documentElement.append(el);
   setTimeout(() => el.remove(), ms);
+}
+
+/** While the piano's own recorder records (or waits to), nothing starts here: what this app plays would go into that
+ *  recording. Says so, with a button that ends it. true = refused. */
+export function pianoRecords(ctx: AppContext): boolean {
+  const r = ctx.pianoRec?.();
+  if (!r) return false;
+  toast(t("Not now: the piano is recording. Stop the recording first."), 8000, { label: t("Stop recording"), run: () => r.stop() });
+  return true;
 }
 
 export const reducedMotion = (): boolean => {

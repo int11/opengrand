@@ -34,8 +34,8 @@ export interface SaveSheetDeps {
   /** one file operation at a time (shared with the lists) */
   lock: { busy: boolean };
   formats: readonly SaveFormat[];
-  /** stop what plays before the piano plays the song into a file */
-  quiet(): Promise<void>;
+  /** stop what plays before the piano plays the song into a file; false: replaced by a newer request, nothing is made */
+  quiet(): Promise<boolean | void>;
   /** the USB list is read again after a save */
   refresh(): Promise<void>;
   /** a line outside the sheet that also gets the result (it stays after the sheet closes) */
@@ -100,8 +100,12 @@ export function saveSheet(ctx: AppContext, id: string, deps: SaveSheetDeps): Sav
       // before the lock: stopping a USB playback is a file operation of its own
       job = { done: Promise.resolve("cancelled"), cancel() {} };
       sync();
-      await deps.quiet();
+      const quiet = await deps.quiet();
       job = null;
+      if (quiet === false) {
+        sync();
+        return say(t("Cancelled. Nothing was saved."));
+      }
     }
     deps.lock.busy = true;
     try {
