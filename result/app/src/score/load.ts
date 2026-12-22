@@ -21,6 +21,8 @@ export interface LayoutOptions {
   chunkHeight?: number;
   /** no title and composer above the music (the view shows its own) */
   noHeader?: boolean;
+  /** everything on one line without a header, the page as large as what is on it (score/incipit.ts); `width` says nothing */
+  strip?: boolean;
   /** semitones up (down < 0), -12..12: applied when the score is loaded (the sound and the picture) */
   transpose?: number;
   /** quarters a minute for a score that names no tempo (read by load(); without it such a score plays at 120) */

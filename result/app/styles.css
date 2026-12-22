@@ -20,7 +20,7 @@
   --ink: #f5f5f5; --dim: #a6a6a6; --paper: #ffffff; --paper-ink: #111111;
   --teal: #35b5c1; --on-teal: #00181b; --deep: #0d5a62;
   --ok: #37c477; --warn: #f3d58a; --warn-bg: #33290f; --danger: #ff7376; --danger-bg: #3a1415; --rec: #d93538;
-  --fs-hero: 56px; --fs-h1: 32px; --fs-h2: 20px; --fs-lg: 18px; --fs-body: 16px; --fs-sub: 14px; --fs-cap: 13px;
+  --fs-hero: 56px; --fs-h1: 26px; --fs-h2: 20px; --fs-lg: 18px; --fs-body: 16px; --fs-sub: 14px; --fs-cap: 13px;
   --serif: "Noto Serif KR", "Noto Serif CJK KR", "Noto Serif", Georgia, serif;
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
   --r-sm: 8px; --r: 10px; --r-lg: 16px; --r-full: 999px;
@@ -32,6 +32,8 @@
   --radius: var(--r);
   color-scheme: dark;
 }
+/* type: these seven sizes and no others (tests/type.css.test.ts); a screen's title is larger where there is room */
+@media (min-width: 900px) { :root { --fs-h1: 32px; } }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 Roboto, "Noto Sans KR", "Noto Sans CJK KR", "Noto Sans JP", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
 /* a control reached with the keyboard is never left behind the fixed bottom tab row */
@@ -54,7 +56,7 @@ header .brand { position: absolute; width: 1px; height: 1px; margin: 0; overflow
 header .hinfo { flex: 1; min-width: 0; line-height: 1.3; }
 header .status, header .cobound { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 header .status { color: var(--dim); font-size: var(--fs-cap); }
-header .cobound { font-size: 12px; color: var(--teal); }
+header .cobound { font-size: var(--fs-cap); color: var(--teal); }
 /* connection state as a dot before the status (header[data-phase] is set with the status text) */
 header .status::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #6b6b6b; vertical-align: 1px; }
 header[data-phase="ready"] .status::before { background: var(--ok); }
@@ -109,7 +111,7 @@ nav button.on { color: var(--ink); background: var(--s2); font-weight: 600; }
 
 main { padding: 8px 16px 48px; margin: 0 auto; }
 /* the tab's name, set by main.ts above the screen */
-.screen-title { margin: 8px 0 20px; font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
+.screen-title { margin: 8px 0 20px; font-size: var(--fs-h1); line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
 .screen { display: grid; grid-gap: 36px; gap: 36px; }
 
 /* narrow: every tab in one bottom row that the finger swipes sideways; the screen edge cuts the next tab and a fade
@@ -119,7 +121,7 @@ main { padding: 8px 16px 48px; margin: 0 auto; }
   nav .tabs { display: flex; overflow-x: auto; overflow-y: hidden; padding: 4px 0; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: none; }
   nav .tabs::-webkit-scrollbar { display: none; }
   nav button { flex: 1 0 auto; min-width: 44px; min-height: 56px; padding: 5px 0 4px; } /* the 8 tabs fit one row at 390 px in Korean / Japanese */
-  nav button .lbl { padding: 0 4px; }
+  nav button .lbl { padding: 0 2px; }
   nav::before, nav::after { content: ""; position: absolute; top: 0; bottom: 0; z-index: 1; width: 28px; pointer-events: none; opacity: 0; transition: opacity var(--t); }
   nav::before { left: 0; background: linear-gradient(to right, #000, rgba(0, 0, 0, 0)); }
   nav::after { right: 0; background: linear-gradient(to left, #000, rgba(0, 0, 0, 0)); }
@@ -131,6 +133,12 @@ main { padding: 8px 16px 48px; margin: 0 auto; }
   #midi-log { bottom: 65px !important; }
   #midi-log-toggle { bottom: calc(35vh + 73px) !important; }
 }
+/* a phone: names that do not fit eight to a row have a short form there (ui/tabshort.ts) */
+nav button .lbl.short { display: none; }
+@media (max-width: 599px) {
+  nav button.has-short .lbl { display: none; }
+  nav button.has-short .lbl.short { display: block; }
+}
 /* wide: the rail */
 @media (min-width: 900px) {
   #app { padding-left: 88px; }
@@ -141,7 +149,9 @@ main { padding: 8px 16px 48px; margin: 0 auto; }
   header::before { content: ""; position: absolute; left: 16px; right: 16px; top: 0; border-top: 1px solid var(--line); }
   header > * + * { margin-left: 0; }
   header .hinfo { flex: 0 0 100%; padding: 6px 4px 4px; text-align: center; }
-  header .status, header .cobound { font-size: 12px; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+  header .status[data-brief] { font-size: 0; }
+  header .status[data-brief]::after { content: attr(data-brief); font-size: var(--fs-cap); }
+  header .status, header .cobound { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
   header .status::before { margin-right: 5px; }
   header .btchip, header .powerbtn { width: 44px; min-width: 44px; padding: 0; justify-content: center; }
   header .btchip .lbl, header .powerbtn .lbl { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -171,9 +181,11 @@ main { padding: 8px 16px 48px; margin: 0 auto; }
 .card h3 + .row, .card h3 + * .row:first-child { border-top: 0; }
 .row span { flex: 1; min-width: 0; }
 .row.slider input { flex: 1.4; min-width: 0; }
-.row output { min-width: 3.5em; text-align: right; font-size: .94em; font-variant-numeric: tabular-nums; color: var(--dim); }
+.row output { min-width: 3.5em; text-align: right; font-size: var(--fs-body); font-variant-numeric: tabular-nums; color: var(--dim); }
 /* value not read from the piano (yet) / set on the panel only: no default posing as the real value */
 .row.unknown input[type="range"] { opacity: .45; }
+/* no piano: a thumb in the middle would look like a value */
+.row.unknown input[type="range"]:disabled { visibility: hidden; }
 .row.panel-only { color: var(--dim); }
 
 /* ---- controls ---- */
@@ -183,7 +195,7 @@ button:disabled { opacity: .5; cursor: default; }
 button.primary { background: var(--teal); color: var(--on-teal); font-weight: 600; }
 button.primary:active { background: var(--accent-dark); }
 button.danger { color: var(--danger); }
-button.big { width: 100%; min-height: 60px; margin: 12px 0; font-size: 20px; border-radius: 14px; }
+button.big { width: 100%; min-height: 60px; margin: 12px 0; font-size: var(--fs-h2); border-radius: 14px; }
 select { font: inherit; color: var(--ink); background-color: var(--s2); border: 1px solid transparent; border-radius: var(--r); padding: 6px 34px 6px 14px; min-height: 44px; -webkit-appearance: none; -moz-appearance: none; appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23a6a6a6' stroke-width='2'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; text-overflow: ellipsis; }
 .row select { min-width: 104px; max-width: 60%; }
@@ -222,12 +234,12 @@ a { color: var(--teal); }
 
 .chips { display: flex; flex-wrap: wrap; margin: 0 -4px; padding: 4px 0; }
 .chips > * { margin: 4px; }
-.chip { border-radius: var(--r-full); padding: 6px 16px; font-size: 15px; color: var(--ink); background: var(--s1); }
-.chips .chip.on { background: var(--teal); color: var(--on-teal); font-weight: 600; }
+.chip { border-radius: var(--r-full); padding: 6px 16px; font-size: var(--fs-sub); color: var(--ink); background: var(--s1); }
+.chips .chip.on, .pick-chips > .chip.on { background: var(--teal); color: var(--on-teal); font-weight: 600; }
 .list { display: grid; padding-top: 8px; }
 .item { min-height: 52px; text-align: left; }
 .segmented { display: flex; flex-wrap: wrap; padding: 3px; background: var(--s2); border-radius: var(--r); }
-.segmented button { flex: 1 1 auto; min-height: 44px; padding: 4px 14px; font-size: 15px; background: transparent; border: 0; border-radius: var(--r-sm); color: var(--dim); white-space: nowrap; }
+.segmented button { flex: 1 1 auto; min-height: 44px; padding: 4px 14px; font-size: var(--fs-sub); background: transparent; border: 0; border-radius: var(--r-sm); color: var(--dim); white-space: nowrap; }
 .segmented button:active { background: var(--s3); }
 .segmented button.on, .transport button.on { background: var(--teal); color: var(--on-teal); font-weight: 600; }
 .transport { display: flex; flex-wrap: wrap; margin: 4px -4px; }
@@ -258,9 +270,9 @@ dialog.sheet > button:last-child { margin-top: 12px; width: 100%; }
 .bt-confirm, .confirm-ask { margin: 8px 0; padding: 12px 14px; border-radius: var(--r); background: var(--warn-bg); }
 .confirm-ask { background: var(--danger-bg); }
 button.armed { box-shadow: 0 0 0 2px var(--danger); }
-pre.bt-log { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 6px 0 0; color: var(--ink); }
+pre.bt-log { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-all; font-size: var(--fs-cap); margin: 6px 0 0; color: var(--ink); }
 /* the Bluetooth page's first line: which device plays now */
-.bt-now { margin: 0 0 12px; font-size: 22px; line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
+.bt-now { margin: 0 0 12px; font-size: var(--fs-h2); line-height: 1.3; font-weight: 600; overflow-wrap: anywhere; }
 .bt-now[data-playing="1"] { color: var(--teal); }
 /* a small heading inside a section (when another device plays / device to call on power-on) */
 p.sub { margin: 16px 0 6px; font-weight: 600; }
@@ -314,9 +326,9 @@ details.card-fold > summary .fold-title { font-size: var(--fs-h2); font-weight: 
 .keyline { display: flex; align-items: center; margin: 4px 0 8px; }
 .keyline > input { flex: 1 1 auto; min-width: 0; width: 100%; }
 .keyline > button { flex: none; margin-left: 8px; }
-#ng-probe-out, #bt-diag-out { white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 6px 0 0; }
+#ng-probe-out, #bt-diag-out { white-space: pre-wrap; word-break: break-all; font-size: var(--fs-cap); margin: 6px 0 0; }
 input[type=file] { max-width: 100%; min-height: 44px; font-size: var(--fs-sub); color: var(--dim); }
-input[type=file]::-webkit-file-upload-button { font: inherit; font-size: 15px; color: var(--ink); background: var(--s2); border: 0; border-radius: var(--r); min-height: 44px; padding: 0 14px; margin-right: 10px; }
+input[type=file]::-webkit-file-upload-button { font: inherit; font-size: var(--fs-sub); color: var(--ink); background: var(--s2); border: 0; border-radius: var(--r); min-height: 44px; padding: 0 14px; margin-right: 10px; }
 
 /* ---- touch widths (the built-in panel, phones) ---- */
 @media (max-width: 899px) {
@@ -345,7 +357,7 @@ input[type=file]::-webkit-file-upload-button { font: inherit; font-size: 15px; c
 /* ---- built-in panel (480x800 CSS px, Chrome 71, no hover): type a bit larger ---- */
 body.panel { font-size: 17px; }
 body.panel main { padding-top: 0; }
-body.panel .screen-title { margin: 4px 0 14px; font-size: 26px; }
+body.panel .screen-title { margin: 4px 0 14px; font-size: var(--fs-h1); }
 body.panel button { min-height: 48px; }
 body.panel header button { min-height: 44px; }
 body.panel nav button { min-height: 60px; }
@@ -362,26 +374,26 @@ html.display-off body { filter: brightness(0.05); }
 .current-sound { flex: 1 1 260px; min-width: 0; margin: 0 16px 0 0; }
 .cs-row > .transport { flex: none; margin: 8px -4px 0; }
 .current-sound .cs-lbl { display: block; color: var(--dim); font-size: var(--fs-sub); }
-.current-sound .cs-name { display: block; font-size: 30px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.current-sound .cs-name { display: block; font-size: var(--fs-h1); line-height: 1.2; font-weight: 700; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .sound-item { display: flex; align-items: center; min-width: 0; border-top: 1px solid var(--line); }
 .sound-item .item { flex: 1; min-width: 0; min-height: 56px; padding: 8px 12px; background: transparent; border-radius: 0; }
 .sound-item .item:active { background: var(--s2); }
 /* the chosen part's sound: lit, with a mark so it does not rest on colour alone */
 .sound-item .item.on { color: var(--teal); font-weight: 700; }
 .sound-item .item.on::before { content: ""; display: inline-block; width: 6px; height: 12px; margin: 0 12px 1px 2px; border: solid currentColor; border-width: 0 2.5px 2.5px 0; -webkit-transform: rotate(45deg); transform: rotate(45deg); vertical-align: middle; }
-.star { flex: none; min-width: 48px; padding: 0 8px; font-size: 20px; color: var(--dim); background: transparent; }
+.star { flex: none; min-width: 48px; padding: 0 8px; font-size: var(--fs-h2); color: var(--dim); background: transparent; }
 .star[aria-pressed="true"] { color: #f2c14e; }
 @media (min-width: 900px) {
   .sound-pick .list { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); grid-column-gap: 32px; }
   .sound-pick .segmented { display: inline-flex; }
-  .current-sound .cs-name { font-size: 44px; }
+  .current-sound .cs-name { font-size: var(--fs-hero); }
 }
 
 /* ---- Metronome tab: the number and Start are the screen ---- */
-.screen.metronome { max-width: 560px; -webkit-column-width: auto; column-width: auto; }
+.screen.metronome { max-width: 860px; -webkit-column-width: auto; column-width: auto; }
 .tempo-row { display: flex; align-items: center; justify-content: space-between; }
 .tempo-row > * + * { margin-left: 8px; }
-.tempo-row button { width: 56px; min-width: 56px; min-height: 56px; padding: 0; border-radius: 50%; font-size: 24px; }
+.tempo-row button { width: 56px; min-width: 56px; min-height: 56px; padding: 0; border-radius: 50%; font-size: var(--fs-h2); }
 .tempo-row .tempo-10 { font-size: var(--fs-body); }
 .tempo { flex: 1; min-width: 0; font-size: 88px; line-height: 1.1; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; text-align: center; }
 /* a phone is too narrow for the number between four buttons: the number gets its own line above them */
@@ -392,26 +404,58 @@ html.display-off body { filter: brightness(0.05); }
 }
 .tempo-term { display: flex; align-items: center; justify-content: center; margin-top: 4px; color: var(--dim); }
 .tempo-term-name { min-width: 9em; text-align: center; font-size: var(--fs-lg); }
-.tempo-term-step { min-width: 44px; font-size: 20px; background: transparent; }
+.tempo-term-step { min-width: 44px; font-size: var(--fs-h2); background: transparent; }
 .beats { display: flex; justify-content: center; align-items: center; min-height: 40px; margin: 12px 0 4px; }
 .beats > * + * { margin-left: 12px; }
 .dot { width: 16px; height: 16px; border-radius: 50%; background: #5a5a5a; }
 .dot.on { background: var(--teal); box-shadow: 0 0 0 5px var(--deep); }
 
-/* ---- Chords tab ---- */
-.screen.chords { max-width: 860px; -webkit-column-width: auto; column-width: auto; }
+/* a wide window shows choices as buttons (ui/pickchips.ts) where a narrow one has a list */
+@media (max-width: 899px) { .wide-only { display: none !important; } }
 @media (min-width: 900px) {
-  .chord-picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 24px; }
-  .chord-picks > .row { display: block; border-top: 0; color: var(--dim); font-size: var(--fs-sub); }
-  .chord-picks > .row > select { display: block; width: 100%; max-width: none; margin: 6px 0 0; font-size: var(--fs-body); }
+  .narrow-only { display: none !important; }
+  .pick-group > h4 { margin: 0 0 8px; color: var(--dim); font-size: var(--fs-sub); font-weight: 400; }
+  .pick-group + .pick-group { margin-top: 24px; }
+  .pick-chips { display: flex; flex-wrap: wrap; margin: -4px; }
+  .pick-chips > .chip { min-width: 56px; min-height: 44px; margin: 4px; }
+  .terms { display: grid; grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); grid-column-gap: 24px; }
+  .terms > .term { display: flex; align-items: center; justify-content: space-between; min-height: 52px; padding: 4px 8px; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; text-align: left; }
+  .terms small { color: var(--dim); font-size: var(--fs-cap); font-variant-numeric: tabular-nums; }
+  .terms > .term.on { background: var(--deep); }
+  .terms > .term.on small { color: inherit; }
 }
+/* on its side there is room for both: the number and Start at the left, the choices at the right */
+@media (min-width: 1100px) and (orientation: landscape) {
+  .screen.metronome { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); grid-gap: 72px; align-items: start; max-width: 1360px; }
+}
+/* half of a small window is too narrow for the number between its buttons: they go below it, as on a phone */
+@media (min-width: 1100px) and (max-width: 1399px) and (orientation: landscape) {
+  .tempo-row { flex-wrap: wrap; justify-content: center; }
+  .tempo-row > .tempo { flex: 0 0 100%; order: -1; margin: 0 0 12px; }
+  .tempo-row > button { margin: 0 8px; }
+}
+
+/* ---- Chords tab ---- */
+.screen.chords { max-width: 1360px; -webkit-column-width: auto; column-width: auto; }
 .kb { --kw: calc(100% / var(--whites, 21)); --kb: calc(var(--kw) * .62); position: relative; display: flex; height: 120px; margin: 16px 0; -webkit-user-select: none; user-select: none; }
 .kb .white { flex: 1; border: 1px solid #474747; border-radius: 0 0 6px 6px; background: #f0f0f0; }
 .kb .black { position: absolute; top: 0; width: var(--kb); height: 60%; background: #000; border: 1px solid #474747; border-top: 0; border-radius: 0 0 4px 4px; z-index: 1; }
 .kb .key.on { background: var(--teal); }
 .kb .key.held { background: #3a8fd6; }
 .chord-name { padding-top: 16px; font-size: var(--fs-hero); line-height: 1.1; font-weight: 700; letter-spacing: -.02em; }
-.chord-played { font-size: 32px; font-weight: 600; min-height: 1.4em; }
+.chord-played { font-size: var(--fs-h1); font-weight: 600; min-height: 1.4em; }
+
+/* wide: the choices at the left, what they make at the right, and a keyboard with fingers' room under both */
+@media (min-width: 900px) {
+  .chords > .card:first-child { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); grid-template-areas: "h h" "c n" "c o" "c p" "k k"; grid-template-rows: auto auto auto 1fr auto; grid-column-gap: 56px; }
+  .chords > .card:first-child > h3 { grid-area: h; }
+  .chord-chips { grid-area: c; }
+  .chord-name { grid-area: n; padding-top: 0; }
+  .chord-notes { grid-area: o; margin-top: 8px; font-size: var(--fs-lg); }
+  .chords > .card:first-child > .transport { grid-area: p; align-self: start; margin-top: 16px; }
+  .chords > .card:first-child > .kb { grid-area: k; margin-top: 24px; }
+  .chords .kb { height: 150px; }
+}
 
 /* ---- user touch curve / per-note editors (9.1, 9.2) ---- */
 .editor { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
@@ -433,8 +477,8 @@ svg.curve { width: 100%; max-width: 320px; height: auto; display: block; margin:
 /* ---- USB firmware update mode on the panel (ui/updatemode.ts): covers the app until the Kawai update page takes over ---- */
 .update-mode { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 97; overflow: auto; padding: 24px 16px; background: var(--bg); }
 .update-mode[hidden] { display: none; }
-.update-mode h2 { margin: 0 0 12px; font-size: 22px; }
-.upd-warn { margin: 0 0 16px; padding: 12px; border-radius: var(--r); background: #5c1c1c; color: #fff; font-size: 20px; font-weight: 600; }
+.update-mode h2 { margin: 0 0 12px; font-size: var(--fs-h2); }
+.upd-warn { margin: 0 0 16px; padding: 12px; border-radius: var(--r); background: #5c1c1c; color: #fff; font-size: var(--fs-h2); font-weight: 600; }
 .upd-warn.ok { background: var(--deep); }
 .upd-warn.bad { background: #6b3a0c; }
 .songs-warn { margin: 8px 0; padding: 12px 14px; border-radius: var(--r); background: #6b3a0c; color: #fff; font-weight: 600; }
@@ -479,7 +523,7 @@ button.item.dev.on .dev-go { background: none; color: var(--teal); padding: 6px 
 /* narrow: [what is loaded ........ position] / progress / [play ⏮⏭ stop ........ rec part options] */
 .card.player { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head head" "seek seek" "left right" "foot foot"; align-items: center; padding: 10px 8px 6px; border-color: #353434; border-radius: 18px; background: rgba(17, 17, 17, .98); box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }
 .pl-head { grid-area: head; display: flex; align-items: center; min-width: 0; padding: 0 4px; }
-.pl-pill { display: flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 15px; background: rgba(255, 255, 255, .08); font-size: 13px; line-height: 30px; white-space: nowrap; }
+.pl-pill { display: flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 15px; background: rgba(255, 255, 255, .08); font-size: var(--fs-cap); line-height: 30px; white-space: nowrap; }
 .pl-info { -webkit-box-ordinal-group: 2; order: 1; flex: 0 1 auto; min-width: 0; margin-right: 8px; }
 /* the name gives way last: what it holds (the muted part) is cut first */
 .pl-title { flex: 0 1 auto; min-width: 0; overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
@@ -521,8 +565,8 @@ button.item.dev.on .dev-go { background: none; color: var(--teal); padding: 6px 
 /* the part as a small two-line pill: the word over 1 / 2 / 1+2 (opens the options) */
 .pl-part { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; min-width: 48px; height: 44px; min-height: 44px; margin-left: 4px; padding: 0 6px; border: 0; border-radius: 12px; background: transparent; line-height: 1.15; }
 .pl-part:active { background: rgba(255, 255, 255, .14); }
-.pl-part span { color: var(--muted); font-size: 10.5px; }
-.pl-part b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.pl-part span { color: var(--muted); font-size: var(--fs-cap); }
+.pl-part b { font-size: var(--fs-sub); font-variant-numeric: tabular-nums; }
 /* recording: the position pill and the line turn red */
 .player[data-play="4"] { border-color: #7a2a2a; }
 .player[data-play="3"] .pl-time, .player[data-play="5"] .pl-time, .player[data-play="6"] .pl-time { background: #2a1414; color: #ff6b74; box-shadow: inset 0 0 0 1px #7a2a2a; }
@@ -553,7 +597,7 @@ button.item.dev.on .dev-go { background: none; color: var(--teal); padding: 6px 
 body.panel .pl-btn, body.panel .pl-part { height: 48px; }
 body.panel .pl-btn { width: 48px; min-width: 48px; }
 body.panel .pl-skip { border-radius: 24px; }
-body.panel .pl-pill { font-size: 14px; }
+body.panel .pl-pill { font-size: var(--fs-sub); }
 @media (min-width: 900px) {
   /* one column over the whole main area (no card columns on this tab) */
   .screen.music { -webkit-column-width: auto; column-width: auto; -webkit-columns: auto; columns: auto; }
@@ -562,7 +606,7 @@ body.panel .pl-pill { font-size: 14px; }
 }
 /* the options sheet (a dialog.sheet): part, tempo, transpose, repeat, play mode, rewind / fast forward, A-B */
 .pl-opts > .row:first-child { border-top: 0; }
-.card dialog.sheet h3 { font-size: 16px; letter-spacing: 0; text-transform: none; color: var(--text); }
+.card dialog.sheet h3 { font-size: var(--fs-body); letter-spacing: 0; text-transform: none; color: var(--text); }
 /* while the main button is the stop (a USB file plays), the stop button next to it would say the same */
 .player[data-main="stop"] .pl-left > [data-act="stop"]:not(.pl-main) { visibility: hidden; }
 .row > .segmented { flex: none; flex-wrap: nowrap; }
@@ -574,14 +618,17 @@ body.panel .pl-pill { font-size: 14px; }
 .segmented.modes button { flex: 1 1 0; min-width: 0; padding-right: 6px; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; }
 /* two quieter buttons side by side (count-in / record practice, the overwrite question) */
 .tp-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 8px; gap: 8px; margin-top: 8px; }
-.tp-row button { min-width: 0; padding-left: 6px; padding-right: 6px; font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; border-color: #353434; }
+.tp-row button { min-width: 0; padding-left: 6px; padding-right: 6px; font-size: var(--fs-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; border-color: #353434; }
 .tp-row button:active { background: var(--raised); }
+/* the answer that is meant keeps the colors of the main button: its dark text needs them */
+.tp-row button.primary { background: var(--teal); border-color: transparent; }
+.tp-row button.primary:active { background: var(--accent-dark); }
 .tp-row .rec { color: #ff6b74; }
 /* a list: a status line with its buttons, then hairline rows */
 .pane-head { display: flex; flex-wrap: wrap; align-items: center; min-height: 48px; margin-top: 6px; }
 .pane-head > p { flex: 1 1 auto; min-width: 0; margin: 6px 0; }
 .pane-btns { display: flex; flex: none; margin-left: auto; }
-.pane-btns > button { flex: none; margin: 2px 0 2px 8px; font-size: .9em; white-space: nowrap; background: transparent; border-color: #353434; }
+.pane-btns > button { flex: none; margin: 2px 0 2px 8px; font-size: var(--fs-sub); white-space: nowrap; background: transparent; border-color: #353434; }
 .pane-btns > button:active { background: var(--raised); }
 .pane > .list { grid-template-columns: minmax(0, 1fr); padding-top: 2px; }
 .pane > details.fold { margin-top: 0; }
@@ -590,10 +637,10 @@ body.panel .pl-pill { font-size: 14px; }
 /* the row itself is a button: it chooses the song / the file (= what the player bar holds) */
 .song-pick, .file-pick { display: flex; flex: 1; align-items: center; min-width: 0; min-height: 52px; padding: 4px 4px 4px 8px; text-align: left; background: transparent; border: 0; border-radius: 8px; }
 .song-pick:active, .file-pick:active { background: var(--raised); }
-.song-num { display: flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; margin-right: 12px; border: 1px solid #454444; border-radius: 50%; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.song-num { display: flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; margin-right: 12px; border: 1px solid #454444; border-radius: 50%; font-size: var(--fs-sub); font-weight: 600; font-variant-numeric: tabular-nums; }
 .song-txt { display: block; flex: 1; min-width: 0; }
 .song-name { display: block; line-height: 1.3; }
-.song-info { display: block; overflow: hidden; color: var(--muted); font-size: .82em; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.song-info { display: block; overflow: hidden; color: var(--muted); font-size: var(--fs-sub); line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .song-row[data-state="empty"] .song-num { border-style: dashed; color: var(--muted); font-weight: 400; }
 .song-row[data-state="empty"] .song-name { color: var(--muted); }
 .song-row[data-on], .file-row[data-on] { background: rgba(16, 129, 142, .13); box-shadow: inset 3px 0 0 var(--accent); }
@@ -601,7 +648,7 @@ body.panel .pl-pill { font-size: 14px; }
 .song-row[data-on] .song-name, .file-row[data-on] .file-name { color: var(--text); font-weight: 600; }
 .song-row[data-playing] .song-name, .file-row[data-playing] .file-name { color: #5fc3cf; }
 /* a file's type as a small badge (the playing mark takes its place while the file plays) */
-.file-ext { display: flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 24px; margin-right: 12px; border: 1px solid #454444; border-radius: 6px; color: var(--muted); font-size: 10.5px; font-weight: 600; letter-spacing: .04em; }
+.file-ext { display: flex; flex: none; align-items: center; justify-content: center; width: 40px; height: 24px; margin-right: 12px; border: 1px solid #454444; border-radius: 6px; color: var(--muted); font-size: var(--fs-cap); font-weight: 600; letter-spacing: .04em; }
 .file-row[data-on] .file-ext { border-color: var(--accent); color: #5fc3cf; }
 /* a tap being carried out (ui/transport.ts): a spinner in the row's number / type badge - same box, nothing moves */
 .song-row[data-loading] .song-num, .file-row[data-loading] .file-ext { position: relative; color: transparent; }
@@ -625,18 +672,18 @@ body.panel .pl-pill { font-size: 14px; }
 .row-more { margin: 0 4px; color: var(--muted); }
 .song-row[data-open] .row-more, .file-row[data-open] .row-more { background: rgba(255, 255, 255, .1); color: var(--text); }
 .row-acts { display: flex; flex-wrap: wrap; padding: 0 5px 8px 9px; }
-.row-acts > button { flex: 0 1 auto; margin: 3px; padding: 4px 12px; font-size: .9em; white-space: nowrap; background: transparent; border-color: #353434; }
+.row-acts > button { flex: 0 1 auto; margin: 3px; padding: 4px 12px; font-size: var(--fs-sub); white-space: nowrap; background: transparent; border-color: #353434; }
 .row-acts > button:active { background: var(--raised); }
 .row-acts > .danger { border-color: #5a2626; }
 p.muted.row-note { margin: -4px 0 12px; max-width: 60ch; font-size: var(--fs-cap); }
 .song-row > .confirm-ask, .file-row > .confirm-ask { margin: 0 8px 8px 12px; }
-.pl-part-hint { margin: 0 0 6px; font-size: 13px; }
+.pl-part-hint { margin: 0 0 6px; font-size: var(--fs-cap); }
 
 /* 「USB로 저장」 (ui/savesheet.ts): the one format list - MID · KSO · MP3 · WAV */
 .save-sheet .chips { flex-wrap: wrap; overflow: visible; }
 .save-sheet .chip { min-width: 64px; min-height: 44px; font-weight: 600; }
 .save-sheet .chip:disabled { opacity: .45; }
-.save-sheet .save-hint { font-size: 13px; margin: 2px 0 6px; }
+.save-sheet .save-hint { font-size: var(--fs-cap); margin: 2px 0 6px; }
 .save-sheet [data-act="save-cancel"] { width: 100%; margin-top: 8px; }
 /* a piano song's row: number + what it holds (owner 2026-11-24) - the holding is the row's main text; empty is muted */
 .song-row .song-info { color: var(--text); font-size: 1em; }

@@ -6,6 +6,9 @@ import { NOTE_NAMES, QUALITIES, buildChord, identifyChord, inversionCount } from
 import { t } from "../i18n.ts";
 import type { AppContext } from "./context.ts";
 import { h, section } from "./dom.ts";
+import { chipsFor } from "./pickchips.ts";
+
+declare const __NO_SCORE__: boolean | undefined; // the panel's bundle: no wide window there
 
 const BLACK = new Set([1, 3, 6, 8, 10]);
 export const KB_LOW = 48; // C3
@@ -52,7 +55,10 @@ export function chordScreen(ctx: AppContext): HTMLElement {
     if (inversion >= inversionCount(q)) inversion = 0;
     invSel.value = String(inversion);
   };
+  // a wide window: every root, type and inversion one tap away
+  const chips = typeof __NO_SCORE__ === "undefined" ? [chipsFor(rootSel, t("Root")), chipsFor(qualSel, t("Chord type")), chipsFor(invSel, t("Inversion"))] : [];
   const render = () => {
+    for (const c of chips) c.sync();
     const c = buildChord(root, quality, inversion);
     name.textContent = c.name;
     notesOut.textContent = c.notes.map((n) => `${NOTE_NAMES[n % 12]}${Math.floor(n / 12) - 1}`).join(" · ");
@@ -107,10 +113,11 @@ export function chordScreen(ctx: AppContext): HTMLElement {
     { class: "screen chords" },
     section(
       t("Chord dictionary"),
-      h("div", { class: "chord-picks" },
+      h("div", { class: chips.length ? "chord-picks narrow-only" : "chord-picks" },
         h("label", { class: "row" }, h("span", {}, t("Root")), rootSel),
         h("label", { class: "row" }, h("span", {}, t("Chord type")), qualSel),
         h("label", { class: "row" }, h("span", {}, t("Inversion")), invSel)),
+      chips.length ? h("div", { class: "chord-chips wide-only" }, ...chips.map((c) => c.el)) : null,
       name,
       kb,
       notesOut,

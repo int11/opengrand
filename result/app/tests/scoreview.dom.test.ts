@@ -473,8 +473,38 @@ test("a repeat in the score: a cell per bar played, the second pass marked and n
   s.act("first");
   s.act("loop");
   s.act("pick-quick");
-  assert.deepEqual(inLoop(), [0, 1, 2, 3, 4]);
+  assert.deepEqual(inLoop(), [2, 3, 4], "the bars as written, once each: the pass that goes on to bar 3");
+  assert.match(s.q(".fv-tn").textContent!, /Repeating Bar 1 to Bar 3\./, "no pass in it");
   assert.equal(top().querySelectorAll(".fv-shade").length, 1, "one stretch on the one line");
+  assert.equal(s.q("#fv-bar").textContent, "Bar 1 · pass 2", "the place goes to where the repeat plays");
+  s.tap("m2");
+  assert.equal(s.q("#fv-bar").textContent, "Bar 2 · pass 2", "a tap stays inside the repeat");
+  // the end dragged on the timeline to a cell of the first pass means the same bar
+  const ends = [...top().querySelectorAll<HTMLInputElement>(".fv-strip input")];
+  input(ends[2], "1");
+  assert.match(s.q(".fv-tn").textContent!, /Repeating Bar 1 to Bar 2\./);
+  assert.equal(inLoop().length, 2);
+});
+
+test("a repeat kept by the version before this one (places in the playing order) comes back as its bars", async () => {
+  const { scoreHash } = await import("../src/ui/scoreview/prefs.ts");
+  const s = await setup();
+  localStorage.setItem("ca79ng.scorePrefs", JSON.stringify({ [scoreHash(xmlOf())]: { rate: 1, transpose: 0, mute: [], a: 1, b: 2 } }));
+  await s.open();
+  assert.deepEqual(inLoop(), [1, 2]);
+  assert.match(s.q(".fv-tn").textContent!, /Bar 2 to Bar 3/);
+});
+
+test("while the bars are chosen the note about the cells is away and a phone keeps its paper", async () => {
+  const s = await setup();
+  await s.open();
+  s.act("loop");
+  assert.ok(top().classList.contains("picking"));
+  s.act("pick-cancel");
+  assert.ok(!top().classList.contains("picking"));
+  const css = readFileSync("styles/score.css", "utf8");
+  assert.match(css, /\.picking \.fv-tn \{ visibility: hidden/);
+  assert.match(css.slice(css.indexOf("@media (max-width: 760px)")), /\.picking \.fv-ctl[^}]*display: none/);
 });
 
 test("bar numbers are the printed ones: an upbeat is 0, a bar without its own number keeps the one before", async () => {

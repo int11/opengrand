@@ -155,6 +155,8 @@ export interface RecorderCore {
   recording(): boolean;
   /** read the piano's songs again: something else may have written one (「Put into the piano」 of a score) */
   refresh(): void;
+  /** put an open question away: what it was about is no longer on the screen */
+  dropAsk(): void;
   /** the bar has something to say: it plays, records, loads, asks, or gives a reason */
   lively(): boolean;
 }
@@ -469,7 +471,9 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       { label: t("Record into part 2"), act: "rec-part2", run: () => go(REC_PART_NOW) },
     ]);
   };
-  const recTap = () => {
+  let reading = false;
+  /** `read`: the piano's songs were just asked for - what is still unknown is asked about, not read once more. */
+  const recTap = (read = false) => {
     note.textContent = "";
     if (isRecState(m.state)) return stop(); // the button says 「Stop recording」 (ui/screens/music.ts)
     if (refuseTable()) return;
@@ -499,7 +503,20 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       }
       if (m.sel >= 0) askReplace(m.sel);
     }, { kind: "piano", n: to }));
-    // which songs are empty is not known: reading them comes first, recording over the chosen one stays possible
+    // which songs are empty is not known: they are read, and Rec goes on by itself. Only when they cannot be read is
+    // there a question: recording over the chosen one stays possible
+    if (!songs.some((s) => s) && !read && !lock.busy) {
+      if (reading) return;
+      reading = true;
+      note.textContent = t("Reading the piano's songs…");
+      // the stock chooses song after song for it: nothing may play then
+      void quiet().then(async (ours) => {
+        if (ours) await list.scan();
+        note.textContent = "";
+        if (ours && panel.isConnected && !isRecState(m.state)) recTap(true);
+      }).finally(() => { reading = false; });
+      return;
+    }
     if (!songs.some((s) => s)) {
       ask([t("The piano's songs have not been read yet (Scan reads them)."), sel < 0 ? "" : t("Song {n} may already have a recording. Recording replaces it.", { n: sel + 1 })].filter(Boolean).join(" "), [
         { label: t("Read the piano's songs"), act: "rec-read", cls: "primary", run: () => void list.scan() },
@@ -875,7 +892,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   renderNow();
   const running = () => m.state === 0 || m.state === 1 || usbAnyRunning(pb);
   return {
-    bar: panel, sheet: saved.el, songs: list, usb, rec: recTap, quiet, stop, running,
+    bar: panel, sheet: saved.el, songs: list, usb, rec: () => recTap(), quiet, stop, running, dropAsk: () => { if (!over.hidden) hideOver(); },
     recording: () => isRecState(m.state),
     refresh: () => {
       renderSongs(); // what was written is noted in the shared list

@@ -189,3 +189,16 @@ test("the places of every bar are read from Verovio's own picture, on every page
   }
   assert.deepEqual(places("no picture"), { width: 0, height: 0, systems: [] });
 });
+
+test("the picture of an imported score (one line) drawn while another is open leaves nothing of itself in that score", async () => {
+  const desk = scoreDesk(createEngine, null);
+  const xml = readFileSync(join(import.meta.dirname, "../score-samples/minuet_g.musicxml"), "utf8");
+  const o = { width: 700, scale: 40, chunkHeight: 500, noHeader: true, bpm: 90 };
+  const shape = (pages: string[]) => pages.map((p) => { const { width, height, systems } = places(p); return [width, height, systems.map((s) => s.bars.map(({ id: _, ...b }) => b))]; });
+  const open = (await desk.load(xml, o))!;
+  const before = shape(open.pages);
+  const [strip, again] = await Promise.all([desk.load(xml, { width: 0, scale: 40, strip: true }), desk.layout(open, o)]);
+  assert.deepEqual([strip!.pages.length, places(strip!.pages[0]).systems.length], [1, 1], "one line");
+  assert.deepEqual(shape(again.pages), before);
+  assert.deepEqual(again.midi, open.midi);
+});

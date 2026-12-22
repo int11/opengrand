@@ -16,21 +16,23 @@ function options(o: LayoutOptions) {
   const scale = Math.max(10, Math.min(120, Math.round(o.scale)));
   const pageWidth = Math.max(500, Math.min(60000, Math.round((o.width * 100) / scale)));
   const paged = !!o.pageHeight && o.pageHeight > 0;
+  const strip = !!o.strip;
   const tr = Math.max(-12, Math.min(12, Math.round(o.transpose ?? 0)));
   return {
     inputFrom: "musicxml" as const, // never guessed from the text: the app opens nothing else
     scale,
-    pageWidth,
+    pageWidth: strip ? 60000 : pageWidth,
+    adjustPageWidth: strip,
     // one long page for most pieces (the view scrolls), or pages of the view's height
     pageHeight: paged || o.chunkHeight ? Math.max(500, Math.min(60000, Math.round(((paged ? o.pageHeight! : o.chunkHeight!) * 100) / scale))) : 60000,
     adjustPageHeight: !paged,
     transpose: tr ? String(tr) : "", // semitones: Verovio spells the new key itself
-    breaks: "auto" as const,
-    pageMarginLeft: 40,
-    pageMarginRight: 40,
-    pageMarginTop: 40,
-    pageMarginBottom: 40,
-    header: o.noHeader ? ("none" as const) : ("auto" as const),
+    breaks: strip ? ("none" as const) : ("auto" as const),
+    pageMarginLeft: strip ? 50 : 40,
+    pageMarginRight: strip ? 50 : 40,
+    pageMarginTop: strip ? 50 : 40,
+    pageMarginBottom: strip ? 50 : 40,
+    header: o.noHeader || strip ? ("none" as const) : ("auto" as const),
     footer: "none" as const,
   };
 }

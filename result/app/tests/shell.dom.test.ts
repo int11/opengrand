@@ -74,6 +74,8 @@ test("no piano: its controls are off with a line that connects, looking around w
   assert.match(gate.textContent!, /피아노에 연결하면/);
   const sound = () => [...main.querySelectorAll<HTMLButtonElement>(".item[data-sound]")];
   assert.ok(sound().length > 3 && sound().every((b) => b.disabled));
+  assert.doesNotMatch(main.textContent!, /읽는 중/, "nothing is being read");
+  assert.match(main.textContent!, /피아노에 연결되어 있지 않습니다/);
   const cat = [...main.querySelectorAll<HTMLButtonElement>(".chips .chip")][1];
   assert.ok(!cat.disabled);
   const first = sound()[0].textContent;

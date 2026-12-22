@@ -5,6 +5,8 @@
 // the app falls back to defaults in memory.
 import type { Lang } from "../i18n.ts";
 
+declare const __NO_SCORE__: boolean | undefined;
+
 export function safeStorage(): Storage | null {
   try {
     const s = (globalThis as { localStorage?: Storage }).localStorage;
@@ -55,6 +57,9 @@ export interface AppSettings {
   autoOffMin: number;
   /** tab shown at start-up */
   startTab: TabId;
+  /** the user chose startTab in Settings. Every save writes startTab, chosen or not, so "sound" without this mark is
+   * only the default of the versions before 2026-12-23 and follows today's default */
+  startSet?: boolean;
   /** wake the piano from OpenGrand standby when this app connects (app only, not the built-in panel) */
   autoWake: boolean;
 }
@@ -63,7 +68,9 @@ export const SCALES = [80, 90, 100, 110, 125, 150];
 /** The original panel's Auto Display Off choices (app.js displayOff.time: Never, 30 s, 1–5 min);
  * the index is the `displayOff` value in the panel's user/uicache.json (state/panelcache.ts). */
 export const AUTO_OFF_MINUTES = [0, 0.5, 1, 2, 3, 4, 5];
-export const DEFAULT_SETTINGS: AppSettings = { lang: "en", brightness: 8, scale: 100, autoOffMin: 0, startTab: "sound", autoWake: true };
+// The app opens on Music: something to do right away, piano connected or not. The piano's own panel stays on Sound.
+const PANEL = typeof __NO_SCORE__ !== "undefined" || typeof (globalThis as { kwmcore?: unknown }).kwmcore === "object";
+export const DEFAULT_SETTINGS: AppSettings = { lang: "en", brightness: 8, scale: 100, autoOffMin: 0, startTab: PANEL ? "sound" : "music", autoWake: true };
 const SETTINGS_KEY = "ca79ng.settings";
 
 export function guessLang(): Lang {
@@ -82,7 +89,7 @@ export function loadSettings(storage: Storage | null = safeStorage()): AppSettin
   s.brightness = clampInt(s.brightness, 1, 10, DEFAULT_SETTINGS.brightness);
   if (!SCALES.includes(s.scale)) s.scale = 100;
   if (!AUTO_OFF_MINUTES.includes(s.autoOffMin)) s.autoOffMin = 0;
-  s.startTab = tabOf(s.startTab) ?? DEFAULT_SETTINGS.startTab;
+  s.startTab = (s.startTab === "sound" && !s.startSet ? null : tabOf(s.startTab)) ?? DEFAULT_SETTINGS.startTab;
   if (typeof s.autoWake !== "boolean") s.autoWake = true;
   return s;
 }
