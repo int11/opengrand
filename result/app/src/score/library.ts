@@ -30,18 +30,31 @@ export interface LibraryPiece {
   source: string;
   /** text to show with the score when the license asks for attribution; "" when none is required */
   attribution: string;
+  /** the title in Korean, only where a Korean title is in common use ("엘리제를 위하여") */
+  titleKo?: string;
+  /** the composer as written in Korean ("쇼팽") */
+  composerKo?: string;
+  /** written measures (a pickup is not counted, repeats are counted once) */
+  bars?: number;
+  /** playing time with repeats, in whole seconds, at the score's tempo mark or a typical tempo - an estimate */
+  seconds?: number;
+  /** the key the piece starts in: "C major", "F# minor", "Bb major" */
+  key?: string;
 }
 
 export interface LibraryFilter {
   composer?: string;
   collection?: string;
-  /** words to find in composer / title / collection / number - case and accents ignored, every word must match */
+  /** words to find in composer / title / collection / number and the Korean names - case and accents ignored, every word must match */
   query?: string;
   /** keep pieces up to this difficulty (unrated pieces are kept) */
   maxDifficulty?: number;
   /** keep only these ids (favorites, recent) - in this order when `sort` is not given */
   ids?: readonly string[];
 }
+
+const KEY = /^[A-G][#b]? (major|minor)$/;
+const count = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) && v >= 1 ? Math.round(v) : 0);
 
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 
@@ -65,6 +78,12 @@ export function parseCatalog(json: unknown): LibraryPiece[] {
       source: str(r.source),
       attribution: str(r.attribution),
     };
+    // the optional details: left out when missing or malformed
+    if (str(r.titleKo)) p.titleKo = str(r.titleKo);
+    if (str(r.composerKo)) p.composerKo = str(r.composerKo);
+    if (count(r.bars)) p.bars = count(r.bars);
+    if (count(r.seconds)) p.seconds = count(r.seconds);
+    if (KEY.test(str(r.key))) p.key = str(r.key);
     // a file is a relative path inside the app: no scheme, no climbing out
     if (!p.id || !p.composer || !p.title || !p.file || /^[a-z][\w+.-]*:|^\/|(^|\/)\.\.(\/|$)/i.test(p.file) || seen.has(p.id)) continue;
     seen.add(p.id);
@@ -95,9 +114,9 @@ export function licenseLabel(id: string): string {
   return m ? `CC BY${m[1] ? "-SA" : ""} ${m[2]}` : "";
 }
 
-/** Lower case, accents dropped (ü → u, é → e), so "fur elise" finds "Für Elise". */
+/** Lower case, accents dropped (ü → u, é → e), so "fur elise" finds "Für Elise". Korean syllables stay whole (NFC). */
 export function fold(s: string): string {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/ß/g, "ss").toLowerCase();
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/ß/g, "ss").toLowerCase();
 }
 
 /** The pieces that pass `f`, in list order (or in `f.ids` order when ids are given). */
@@ -108,8 +127,10 @@ export function filterPieces(pieces: readonly LibraryPiece[], f: LibraryFilter =
     if (f.collection && p.collection !== f.collection) return false;
     if (f.maxDifficulty && p.difficulty > f.maxDifficulty) return false;
     if (words.length) {
-      const hay = fold(`${p.composer} ${p.title} ${p.collection} ${p.number}`);
-      if (!words.every((w) => hay.includes(w))) return false;
+      const hay = fold(`${p.composer} ${p.title} ${p.collection} ${p.number} ${p.composerKo ?? ""} ${p.titleKo ?? ""}`);
+      // Korean titles are typed with and without spaces ("즐거운 농부" / "즐거운농부")
+      const tight = fold(p.titleKo ?? "").replace(/\s+/g, "");
+      if (!words.every((w) => hay.includes(w) || tight.includes(w))) return false;
     }
     return true;
   };

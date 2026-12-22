@@ -58,6 +58,28 @@ test("parseCatalog keeps well-formed entries, drops bad / duplicate / escaping f
   assert.deepEqual(L.parseCatalog({ pieces: 1 }), []);
 });
 
+test("optional details: kept when well formed, left out otherwise", () => {
+  const base = { id: "a", composer: "C", title: "T", file: "score-library/a.mxl" };
+  const [p] = L.parseCatalog([{ ...base, titleKo: " 엘리제를 위하여 ", composerKo: "베토벤", bars: 103, seconds: 175.4, key: "A minor" }]);
+  assert.deepEqual([p.titleKo, p.composerKo, p.bars, p.seconds, p.key], ["엘리제를 위하여", "베토벤", 103, 175, "A minor"]);
+  const [q] = L.parseCatalog([{ ...base, titleKo: "", composerKo: 3, bars: 0, seconds: "90", key: "H dur" }]);
+  for (const k of ["titleKo", "composerKo", "bars", "seconds", "key"]) assert.ok(!(k in q), k);
+});
+
+test("filterPieces finds Korean titles and composers, with or without spaces and in either Unicode form", () => {
+  const list = [
+    piece({ id: "elise", composer: "Beethoven, Ludwig van", title: "Für Elise", titleKo: "엘리제를 위하여", composerKo: "베토벤" }),
+    piece({ id: "farmer", composer: "Schumann, Robert", title: "Le gai laboureur", titleKo: "즐거운 농부", composerKo: "슈만" }),
+  ];
+  const ids = (query: string) => L.filterPieces(list, { query }).map((p) => p.id);
+  assert.deepEqual(ids("엘리제"), ["elise"]);
+  assert.deepEqual(ids("엘리제".normalize("NFD")), ["elise"]);
+  assert.deepEqual(ids("즐거운농부"), ["farmer"]);
+  assert.deepEqual(ids("농부 슈만"), ["farmer"]);
+  assert.deepEqual(ids("베토벤 elise"), ["elise"]);
+  assert.deepEqual(ids("베토벤 농부"), []);
+});
+
 test("filterPieces: composer, collection, query (case / accents), difficulty, ids order", () => {
   const ids = (f: Parameters<typeof L.filterPieces>[1]) => L.filterPieces(LIST, f).map((p) => p.id);
   assert.deepEqual(ids({ composer: "Burgmüller, Friedrich" }), ["arab", "cand"]);
