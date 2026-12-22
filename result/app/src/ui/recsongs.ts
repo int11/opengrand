@@ -48,6 +48,8 @@ export function songList(ctx: AppContext, lock: FileLock, m: PianoModel, pb: Usb
   const recordedText = () => m.tableReason() ?? t("{n} of 10 songs recorded", { n: songs.filter((i) => i?.hasData).length });
   const songsStatus = h("p", { class: "muted", id: "songs-status", role: "status" }, songs.some((i) => i) ? recordedText() : t("Not scanned yet."));
   const songsHint = h("p", { class: "muted", id: "songs-hint", hidden: true }, t("The piano's recorder memory (10 songs). Scanning selects each song on the piano; song names are not sent by the piano and cannot be changed."));
+  // the count as last drawn: while the line shows it, it follows the list (a score put into a song, a take on the stock)
+  let counted = recordedText();
   const list = h("div", { class: "list", id: "songs-list" });
   // the song table failed its check (or is not checked yet): one line over the rows, which then say 「Unknown」
   const tableWarn = h("p", { class: "songs-warn", id: "songs-table-warn", role: "alert", hidden: true });
@@ -156,6 +158,9 @@ export function songList(ctx: AppContext, lock: FileLock, m: PianoModel, pb: Usb
       }
     });
     showFound();
+    const count = recordedText();
+    if (count !== counted && songsStatus.textContent === counted) songsStatus.textContent = count;
+    counted = count;
     const why = m.tableReason();
     // nothing known yet: one button instead of ten rows that say so
     const unread = !why && !songs.some((i) => i);
