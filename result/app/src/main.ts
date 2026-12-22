@@ -45,6 +45,7 @@ import { KAWAI_UPDATE_PAGE, updateScreen } from "./ui/updatemode.ts";
 import { NOT_FOUND_TEXT, devSimulator, dropStoredSim, openPicker, reopenRemembered } from "./ui/picker.ts";
 import { installHandoff } from "./state/handoff.ts";
 import { installTapGuard } from "./ui/tapguard.ts";
+import { tabShort } from "./ui/tabshort.ts";
 import { TAB_TITLES, metronomeScreen, musicScreen, settingsScreen, soundScreen, vtScreen } from "./ui/screens.ts";
 import { selfUpdateHub } from "./features/selfupdate.ts";
 import { selfUpdateBanner } from "./ui/selfupdatebox.ts";
@@ -244,9 +245,12 @@ watchConnects(conn, {
 });
 
 function renderChrome(): void {
-  tabbar.replaceChildren(...TAB_IDS.map((id) => h("button", {
-    "data-tab": id, id: `tab-${id}`, title: t(TAB_TITLES[id]), onclick: () => show(id),
-  }, tabIcon(id), h("span", { class: "lbl" }, t(TAB_TITLES[id])))));
+  tabbar.replaceChildren(...TAB_IDS.map((id) => {
+    const short = typeof __NO_SCORE__ === "undefined" ? tabShort(ctx.settings.lang, id) : undefined;
+    return h("button", {
+      "data-tab": id, id: `tab-${id}`, title: t(TAB_TITLES[id]), onclick: () => show(id), ...(short ? { class: "has-short", "aria-label": t(TAB_TITLES[id]) } : {}),
+    }, tabIcon(id), h("span", { class: "lbl" }, t(TAB_TITLES[id])), short ? h("span", { class: "lbl short" }, short) : null);
+  }));
   logBtn.textContent = t("Close MIDI log");
   renderConn();
   takeover.render(conn.state);

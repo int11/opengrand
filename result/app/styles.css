@@ -119,7 +119,7 @@ main { padding: 8px 16px 48px; margin: 0 auto; }
   nav .tabs { display: flex; overflow-x: auto; overflow-y: hidden; padding: 4px 0; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; scrollbar-width: none; }
   nav .tabs::-webkit-scrollbar { display: none; }
   nav button { flex: 1 0 auto; min-width: 44px; min-height: 56px; padding: 5px 0 4px; } /* the 8 tabs fit one row at 390 px in Korean / Japanese */
-  nav button .lbl { padding: 0 4px; }
+  nav button .lbl { padding: 0 2px; }
   nav::before, nav::after { content: ""; position: absolute; top: 0; bottom: 0; z-index: 1; width: 28px; pointer-events: none; opacity: 0; transition: opacity var(--t); }
   nav::before { left: 0; background: linear-gradient(to right, #000, rgba(0, 0, 0, 0)); }
   nav::after { right: 0; background: linear-gradient(to left, #000, rgba(0, 0, 0, 0)); }
@@ -130,6 +130,12 @@ main { padding: 8px 16px 48px; margin: 0 auto; }
   /* the MIDI log and its button sit above the tab bar (their inline style puts them at the bottom) */
   #midi-log { bottom: 65px !important; }
   #midi-log-toggle { bottom: calc(35vh + 73px) !important; }
+}
+/* a phone: names that do not fit eight to a row have a short form there (ui/tabshort.ts) */
+nav button .lbl.short { display: none; }
+@media (max-width: 599px) {
+  nav button.has-short .lbl { display: none; }
+  nav button.has-short .lbl.short { display: block; }
 }
 /* wide: the rail */
 @media (min-width: 900px) {
