@@ -74,7 +74,7 @@ export function pianoModel(songs: (SongInfo | null)[], partNow: () => number | u
     songText(i) {
       if (!i) return m.rec && m.tableReason() ? t("Unknown") : t("not scanned");
       if (!i.hasData) return t("Empty");
-      return [i.bars !== null ? t("{n} bars", { n: i.bars }) : "", partsText(i)].filter(Boolean).join(" · ");
+      return [i.bars !== null ? t("{n} bars", { n: i.bars }) : "", partsText(i)].filter(Boolean).join(" · ") || t("Recorded");
     },
     emptySong: () => (m.tableReason() ? -1
       : m.sel >= 0 && songs[m.sel] && !songs[m.sel]!.hasData ? m.sel : songs.findIndex((i) => i !== null && !i.hasData)),

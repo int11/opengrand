@@ -47,3 +47,18 @@ test("whichever way round, D.C. and D.S. are not followed; a jump over the coda 
   assert.deepEqual(l.places.map((p) => ds[p].bar), [2, 3, 4]);
   assert.deepEqual(repeatSpans(ds, l.places, 7000), [{ a: 2000, b: 4000 }, { a: 6000, b: 7000 }]);
 });
+
+test("a repeat without a written start (src/score/repeats.ts): the bars chosen are still played once each", async () => {
+  const bar = (n: number, x = "") => `<measure number="${n}">${n === 1 ? "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>" : ""}<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>${x}</measure>`;
+  const back = '<barline location="right"><repeat direction="backward"/></barline>';
+  const xml = `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1">${bar(1)}${bar(2, back)}${bar(3)}${bar(4, back)}${bar(5)}</part></score-partwise>`;
+  const r = (await createEngine()).load(xml, { width: 900, scale: 40 } as never)!;
+  const m = timemapMarks(r.timemap, r.expansion), end = barEndings(xml, m.bars);
+  assert.deepEqual(m.measures.map((x) => x.bar), [0, 1, 0, 1, 2, 3, 2, 3, 4]);
+  for (let a = 0; a < 5; a++) for (let b = a; b < 5; b++) {
+    const l = repeatOf(m.measures, end, a, b)!;
+    assert.deepEqual(l.places.map((p) => m.measures[p].bar), Array.from({ length: b - a + 1 }, (_, i) => a + i));
+    // across the whole second repeat there is no pass without its return
+    assert.equal(repeatSpans(m.measures, l.places, m.end).length, a < 2 && b > 3 ? 2 : 1, `${a}..${b}`);
+  }
+});

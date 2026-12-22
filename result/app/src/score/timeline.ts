@@ -120,9 +120,9 @@ export function barMeters(xml: string, bars: number): Meter[] {
 
 export interface Click { t: number; accent: boolean }
 
-/** A beat's length in quarter notes: a dotted quarter in 6/8, 9/8, 12/8, else the beat type. */
+/** A beat's length in quarter notes: three of them in 6/8, 9/8, 12/8 (and with 16ths), else the beat type. */
 export function beatQ(m: { beats: number; beatType: number }): number {
-  return m.beatType === 8 && m.beats % 3 === 0 && m.beats > 3 ? 1.5 : 4 / m.beatType;
+  return (m.beatType >= 8 && m.beats % 3 === 0 && m.beats > 3 ? 12 : 4) / m.beatType;
 }
 
 /**

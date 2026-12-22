@@ -35,15 +35,12 @@ const ok = (...lens: number[]) => ({ ok: true, outputs: [{ name: "a.musicxml", d
 test("place and readers: only a desktop shell with converters can, homr comes first", async () => {
   assert.equal(O.omrPlace(), "desktop");
   assert.deepEqual((await O.omrTools()).map((x) => x.id), ["homr", "audiveris"]);
-  assert.equal(await O.omrAvailable(), true);
   found = { homr: false, audiveris: false };
-  assert.equal(await O.omrAvailable(), false);
   await assert.rejects(O.convertSheet({ name: "a.pdf", data: PDF }), code("notfound"));
   shell(false);
   assert.equal(O.omrPlace(), "old-desktop");
   delete g.ca79Desktop;
   assert.equal(O.omrPlace(), "elsewhere");
-  assert.equal(await O.omrAvailable(), false);
   await assert.rejects(O.convertSheet({ name: "a.pdf", data: PDF }), code("unavailable"));
 });
 

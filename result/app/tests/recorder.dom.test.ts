@@ -338,7 +338,7 @@ const until = async (ok: () => boolean) => {
 const MODE2 = "F0 40 7F 31 08 02 52 1D 7F 02 F7";
 
 test("recording panel on the stock: Rec needs a song, asks before recording over one, then MusicMode 2 + Music 3; Stop / Play are Music bytes", async () => {
-  const { el, sent, store, music, notify } = await stock();
+  const { el, sent, store, music, notify, piano } = await stock();
   // the piano's song is not known yet: nothing is recorded blindly. The songs are read by themselves; this piano says
   // nothing, so there is a question
   panelBtn(el, "rec").click();
@@ -411,8 +411,14 @@ test("recording panel on the stock: Rec needs a song, asks before recording over
   const n = sent.filter((m) => m === music(3)).length;
   panelBtn(el, "rec").click();
   await tick(20);
+  // the piano is asked about the song once more; only its 「no data」 and 0 bars let the standby out
+  assert.equal(sent.at(-1), "F0 40 7F 10 08 02 52 00 7F 00 00 05 F7");
+  assert.equal(sent.filter((m) => m === music(3)).length, n);
+  piano.send(Uint8Array.from([0xf0, 0x40, 0x7f, 0x7e, 0x04, 0x1e, 0x03, 0x00, 0x01, 0x6c, 0xf7]));
+  notify([0x52, 0x18, 0x7f, 0, 0, 0, 0, 0, 0]);
+  await tick(20);
   assert.equal(over.hidden, true);
-  assert.equal(sent.filter((m) => m === music(3)).length, n + 1);
+  assert.equal(sent.at(-1), music(3));
   el.remove();
 });
 
@@ -431,7 +437,7 @@ test("owner 2026-11-23, rule 2: Rec records into an empty piano song chosen by t
   panelBtn(el, "rec").click();
   await wait();
   assert.equal((el.querySelector("#rec-overwrite") as HTMLElement).hidden, true, "nothing is asked while a song is empty");
-  assert.deepEqual(s.asked.at(-1), [0x1e, 0x02, 4, 0, 2], "op select: song 3");
+  assert.deepEqual(s.asked.slice(-3), [[0x1e, 0x02, 4, 0, 2], [0x1e, 0], [0x1e, 1]], "op select: song 3, then - no record control here - what the piano holds now");
   assert.deepEqual(params.at(-1), [0x32, 0x52, 0x08, 3], "Music 3 = record standby");
   assert.match(selected(el)!, /^Song 3/);
   // the piano records in song 3, then stops

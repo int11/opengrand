@@ -2,7 +2,7 @@
 // as the library's pieces have theirs from scripts/incipits.ts. One score after the other, and only while no score or
 // recording view is open: the engraver holds one score, and a view lays out the one it opened again and again.
 import { MAX_BARS, firstBars, firstLine } from "../score/incipit.ts";
-import { loadEngine, scoreAvailable } from "../score/load.ts";
+import { loadEngine } from "../score/load.ts";
 import { checkScore, readScoreFile } from "../score/mxl.ts";
 import { type ImportData, type ImportInfo, importStore } from "../state/importstore.ts";
 import { h } from "./dom.ts";
@@ -34,7 +34,7 @@ let running = false;
 /** Draw what is missing; stops when the user is busy() (musicimported.ts asks again after that). */
 export async function drawPictures(infos: readonly ImportInfo[]): Promise<void> {
   const todo = infos.filter((i) => i.picture === undefined);
-  if (running || !todo.length || !scoreAvailable() || busy()) return;
+  if (running || !todo.length || busy()) return;
   running = true;
   const store = importStore();
   try {

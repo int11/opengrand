@@ -282,7 +282,7 @@ test("a converter's bar is where it opens this time, and is not kept", async () 
   assert.ok(!("bar" in (await importStore().get(i.id))!.data.open));
 });
 
-test("the players of this tab are ended through ctx.hush while the tab is there", async () => {
+test("the players of the Music tab are ended through ctx.hush, also when another tab is shown", async () => {
   const { createScope, inScope } = await import("../src/ui/scope.ts");
   const s = await setup();
   const a = createScope(), b = createScope();
@@ -294,7 +294,8 @@ test("the players of this tab are ended through ctx.hush while the tab is there"
   a.dispose();
   assert.ok(s.ctx.hush && document.body.classList.contains("mu-wide"));
   b.dispose();
-  assert.ok(!s.ctx.hush && !document.body.classList.contains("mu-wide"));
+  assert.equal(s.ctx.hush!(), null, "still answered");
+  assert.ok(!document.body.classList.contains("mu-wide"));
 });
 
 /** A converter whose work the test tells about. */

@@ -24,10 +24,11 @@ import { mountView, openLayer, type Layer, type Mounted } from "./layers.ts";
 import { lost, onLost, releaseLater } from "./link.ts";
 import { fvIcon, iconBtn, keepAwake, pianoRecords, reducedMotion, setIcon, setText, toast } from "./parts.ts";
 import { pickBar } from "./pickbar.ts";
-import { handName, handOf, muteFor, practice, speedText, type Hand } from "./practice.ts";
+import { drawSpeed, handName, handOf, muteFor, practice, speedName, type Hand } from "./practice.ts";
 import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, saveViewPrefs, scoreHash, type ScorePrefs } from "./prefs.ts";
 import { fitsSpread, layoutFor, sheet } from "./sheet.ts";
 import { barLabel, barNames, barStrip } from "./strip.ts";
+import { hasTempo, tempoUnit } from "../../score/tempo.ts";
 import { canSendToPiano, sendToPiano } from "./topiano.ts";
 
 /** What is shown. */
@@ -39,6 +40,9 @@ export interface ScoreDoc {
   /** the collection a library piece is from and its number there; at the end of the sheet, before the attribution */
   about?: string;
   attribution?: string;
+  /** quarters a minute where the file names no tempo, and whether that is only an estimate */
+  bpm?: number;
+  estimated?: boolean;
   /** library id (the star) */
   piece?: string;
   /** made on this device: it can be exported; `keep` = it is not among the recordings yet */
@@ -77,6 +81,8 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   let meters: Meter[] = []; // the time signature in each drawn bar
   let midi: Uint8Array | null = null;
   let staves = 0;
+  let unit = 1; // the note the tempo is counted in
+  let from: "mark" | "estimate" | "none" = "mark";
   let prefs: ScorePrefs = { ...DEFAULT_PREFS };
   const view = loadViewPrefs();
   let firstPass = new Map<string, number>(); // drawn bar -> its first place in the playing order
@@ -178,8 +184,9 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   edgeL.classList.add("fv-edge", "l");
   edgeR.classList.add("fv-edge", "r");
 
+  const speed = () => ({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate, unit, from });
   const prac = practice({
-    state: () => ({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate, transpose: prefs.transpose, mute: prefs.mute, staves, view, spreadFits: fitsSpread(paper.clientWidth, paper.clientHeight) }),
+    state: () => ({ ...speed(), transpose: prefs.transpose, mute: prefs.mute, staves, view, spreadFits: fitsSpread(paper.clientWidth, paper.clientHeight) }),
     rate: (v) => {
       prefs.rate = Math.max(RATE_MIN, Math.min(RATE_MAX, v));
       player.setRate(prefs.rate);
@@ -340,12 +347,18 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     shownS = s;
     strip.setTimes(mmss(ms), mmss(player.duration / player.rate));
   }
+  let drawn: PlayerState = "stopped";
+  let swapping = false; // the same score is being loaded again: its stop is not one of the user's
+  /** Also called when it plays on after a jump or with other messages: the bars then go in their own time. */
   function drawState(s: PlayerState) {
-    const on = s === "playing";
+    if (swapping) return;
+    const on = s === "playing", on0 = drawn === "playing";
+    drawn = s;
     root.classList.toggle("playing", on);
     setIcon(playBtn, on ? "pause" : "play", on ? t("Pause") : t("Play"));
     awake.set(on);
-    if (on) {
+    if (on && on0) hideLater();
+    else if (on) {
       showBars(false);
       keepInView(true);
     } else showBars(true);
@@ -364,8 +377,8 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     hand.classList.toggle("on", hx !== "both");
     const on = prefs.from !== null;
     loopBtn.setAttribute("aria-pressed", String(on));
-    setText(tempoText, speedText({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate }));
-    tempoBtn.setAttribute("aria-label", `${t("Tempo")} ${tempoText.textContent}`);
+    drawSpeed(tempoText, speed());
+    tempoBtn.setAttribute("aria-label", `${t("Tempo")} ${speedName(speed())}`);
     const paged = view.layout !== "scroll" && pic.pages.length > spread;
     edgeL.hidden = !paged || page <= 0;
     edgeR.hidden = !paged || page + spread >= pic.pages.length;
@@ -484,11 +497,11 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   ctx.midi.addEventListener("midi", onMidi);
 
   // ---- layout ----
-  const opts = () => {
+  const opts = (d = doc) => {
     const o = layoutFor({ width: paper.clientWidth, height: paper.clientHeight, layout: view.layout, zoom: view.zoom, transpose: prefs.transpose });
     spread = o.spread;
     const { spread: _s, ...l } = o;
-    return l;
+    return { ...l, bpm: d?.bpm };
   };
   function draw(svgs: string[]) {
     laidW = paper.clientWidth;
@@ -522,16 +535,30 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       const r = e.load(doc!.xml, opts());
       if (!r) throw new Error("not read");
       engine = e;
-      take(r);
-      cur = -1;
-      draw(r.pages);
-      applyLoop();
+      swap(r);
     } catch (e) {
       console.error(e);
       if (dead) return;
       player.pause();
       say(t("This score could not be read."), true);
     }
+  }
+  const markChecks = () => pic.setCheck(root.classList.contains("checking") ? new Set(doc!.check!.flatMap((c) => marks!.measures.find((m) => m.bar === c.bar)?.id ?? [])) : null);
+  /** The open score as the engine read it again (transposed, or by a new engine: its bars and notes have new ids). The
+   *  place is kept and it plays on. */
+  function swap(r: Rendered) {
+    const pos = player.position, on = player.state === "playing";
+    take(r);
+    swapping = true;
+    try { player.load(events(), marks!.end); } finally { swapping = false; }
+    cur = -1;
+    draw(r.pages);
+    applyLoop();
+    markChecks();
+    player.seek(pos);
+    if (on) player.play();
+    if (on && player.state !== "playing") drawState("paused"); // it has nothing to play now
+    drawControls();
   }
   function setZoom(z: number) {
     const v = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(z * 100) / 100));
@@ -546,7 +573,6 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     if (!engine || !doc || to === prefs.transpose) return;
     prefs.transpose = to;
     keep();
-    const pos = player.position, was = player.state;
     let r: Rendered | null;
     try {
       r = engine.load(doc.xml, opts());
@@ -554,21 +580,15 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       return void reload(e);
     }
     if (!r) return;
-    take(r);
-    player.load(events(), marks!.end);
-    player.setRate(prefs.rate);
-    cur = -1;
-    draw(r.pages);
-    applyLoop();
-    player.seek(pos);
-    if (was === "playing") player.play();
-    drawControls();
+    swap(r);
   }
   function take(r: Rendered) {
     marks = timemapMarks(r.timemap, r.expansion);
     names = barNames(doc!.xml, marks.bars);
     endings = barEndings(doc!.xml, marks.bars);
     meters = barMeters(doc!.xml, marks.bars);
+    unit = tempoUnit(doc!.xml);
+    from = hasTempo(doc!.xml) || (doc!.bpm && !doc!.estimated) ? "mark" : doc!.bpm ? "estimate" : "none";
     midi = r.midi;
     staves = smfStaves(r.midi);
     firstPass = new Map();
@@ -765,7 +785,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       say(""); // the paper has its size only when it is shown
       let r: Rendered | null = null;
       try {
-        r = engine.load(d.xml, opts());
+        r = engine.load(d.xml, opts(d));
       } catch (e) {
         console.error(e);
         engine = null; // loadEngine() makes a new one
@@ -794,7 +814,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       applyLoop();
       checks.set(d.check ?? [], d.bar);
       root.classList.toggle("checking", !!d.check?.length);
-      pic.setCheck(d.check?.length ? new Set(d.check.flatMap((c) => marks!.measures.find((m) => m.bar === c.bar)?.id ?? [])) : null);
+      markChecks();
       share.hidden = !d.written;
       drawStar();
       drawTimes(true);

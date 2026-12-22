@@ -18,6 +18,7 @@ const { musicScreen } = await import("../src/ui/screens.ts");
 /** The piano songs and the USB files are part of the Music tab. */
 const recorderScreen = (ctx: Parameters<typeof musicScreen>[1] & object) => musicScreen(ctx.store, ctx);
 const { InternalSongs } = await import("../src/protocol/songs.ts");
+const { namePackets, xorChk } = await import("../src/protocol/fileaccess.ts");
 const { fromHex, toHex } = await import("../src/protocol/sysex.ts");
 const i18n = await import("../src/i18n.ts");
 
@@ -78,7 +79,13 @@ function stockSongs(piano: { send(m: Uint8Array): void; onMessage(h: (m: Uint8Ar
     if (fn === 0x24) {
       if (v1 === 0x7f) return; // the app's ACK of our 24 1F
       out([FA_ACK]);
-      if (v1 === 0x11) return out(["F0 40 7F 24 04 1E 1F F7"]); // empty USB list
+      if (v1 === 0x11) {
+        // one file: an empty list right after connecting is asked for again for some seconds (ui/usblist.ts)
+        const f = namePackets("A.MID", 0)[0]!;
+        f.set([0x04, 0x1e], 4);
+        f[f.length - 2] = xorChk(f, 1, f.length - 2);
+        return out([toHex(f), "F0 40 7F 24 04 1E 1F F7"]);
+      }
       if (v1 >= 0x04 && v1 <= 0x0b) st.faOp = v1;
       else if (v1 === 0x03 && st.faOp === 0x0a) {
         st.saved.push(tx);

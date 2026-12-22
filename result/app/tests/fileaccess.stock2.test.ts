@@ -86,6 +86,15 @@ function stockUsb(piano: { send(m: Uint8Array): void; onMessage(h: (m: Uint8Arra
     }
     if (fn !== 0x24) return;
     const v1 = m[6];
+    if (v1 === 0x11) {
+      piano.send(ACK);
+      const f = FA.namePackets("TEST01.MID", 0)[0]!;
+      f.set([0x04, 0x1e], 4); // from the piano
+      f[f.length - 2] = FA.xorChk(f, 1, f.length - 2);
+      piano.send(f);
+      piano.send(fromHex("F0 40 7F 24 04 1E 1F F7"));
+      return;
+    }
     if (v1 >= 0x04 && v1 <= 0x0b) {
       piano.send(ACK);
       st.op = v1;
