@@ -2,16 +2,12 @@
 // on the Music screen: the extension says which kind takes them.
 //   - score files (MusicXML, MXL, MIDI, KSO) are read here, kept and opened;
 //   - the other kinds are converters with a screen of their own (IMPORTERS), shown inside this sheet: piano audio
-//     (import/audiopanel.ts). One more kind is one more entry in IMPORTERS; for PDF and photos (import/omrpanel.ts):
-//       { id: "sheet", title: () => t("PDF or photo of sheet music"), hint: "PDF, PNG, JPG", ext: /^(pdf|png|jpe?g|webp|bmp)$/, mime: /^(application\/pdf|image\/)/,
-//         mount: (done) => {
-//           const p = sheetImport({ onOpen: (f, bar) => done({ kind: "file", name: f.name, data: f.data, bar }, "PDF") });
-//           return { el: p.el, dispose: p.dispose, add: async (fs) => p.add(await Promise.all(fs.map(async (f) => ({ name: f.name, data: await bytesOf(f) })))) };
-//         } },
+//     (import/audiopanel.ts), PDF and photos of sheet music (import/omrpanel.ts). One more kind is one more entry there.
 // What was opened from here stays in 「Sheet music」 (state/importstore.ts, ui/musicimported.ts). When it cannot be kept
 // the sheet says why and offers to open it once.
 // Not in the panel's bundle: callers sit behind `typeof __NO_SCORE__ === "undefined"`.
 import { audioImport } from "../import/audiopanel.ts";
+import { sheetImport } from "../import/omrpanel.ts";
 import { t } from "../i18n.ts";
 import { ScoreFileError, readScoreFile, scoreTitle } from "../score/mxl.ts";
 import { type ImportData, importStore } from "../state/importstore.ts";
@@ -43,6 +39,20 @@ export const IMPORTERS: Importer[] = [
     mount(done) {
       const p = audioImport({ onOpen: (source) => done({ kind: "source", source }, "audio") });
       return { el: p.el, dispose: p.dispose, add: (files) => p.add(files[0]!) };
+    },
+  },
+  {
+    id: "sheet", title: () => t("PDF or photo of sheet music"), hint: "PDF, PNG, JPG", ext: /^(pdf|png|jpe?g|webp|bmp)$/, mime: /^(application\/pdf|image\/)/,
+    mount(done) {
+      const p = sheetImport({ onOpen: (f, bar) => done({ kind: "file", name: f.name, data: f.data, bar }, "PDF") });
+      return {
+        el: p.el, dispose: p.dispose,
+        // several pages dropped at once come in any order: by name, numbers as numbers, as the screen's own field does
+        add: (files) => {
+          const pages = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+          void Promise.all(pages.map(async (f) => ({ name: f.name, data: await bytesOf(f) }))).then(p.add);
+        },
+      };
     },
   },
 ];

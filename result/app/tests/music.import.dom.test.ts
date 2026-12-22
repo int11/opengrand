@@ -1,6 +1,6 @@
 // 「Import」 of the Music tab (ui/musicimport.ts): which kind takes a file, that what was opened stays in 「Sheet music」
 // (ui/musicimported.ts, state/importstore.ts) and opens again, and what is said when a file or the storage is no good.
-import { byText, tapTwice, turns as tick } from "./_dom.ts";
+import { byText, dom, tapTwice, turns as tick } from "./_dom.ts";
 import { closeAll, setup, top, views, W, xmlOf } from "./_scoreview.ts";
 import { fakeIdb } from "./_idb.ts";
 import { staffSmf } from "./fixtures/smf2.ts";
@@ -8,6 +8,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 (globalThis as unknown as Record<string, unknown>).MutationObserver ??= (window as unknown as { MutationObserver: unknown }).MutationObserver;
+Object.assign(globalThis, { DOMParser: dom.window.DOMParser, XMLSerializer: dom.window.XMLSerializer });
 const { musicScreen, _resetMusicForTests } = await import("../src/ui/screens/music.ts");
 const { _resetMusicScoresForTests } = await import("../src/ui/musicscores.ts");
 const { IMPORTERS, takerOf } = await import("../src/ui/musicimport.ts");
@@ -71,11 +72,11 @@ async function music() {
 /** A converter that hands back whatever it is given. */
 function converter(): Importer & { got: string[]; gone: number } {
   const c = {
-    id: "sheet", title: () => "PDF or photo of sheet music", hint: "PDF", ext: /^(pdf|png)$/, mime: /^application\/pdf/, got: [] as string[], gone: 0,
+    id: "scroll", title: () => "Piano roll", hint: "ROLL", ext: /^(roll|punch)$/, mime: /^application\/x-roll/, got: [] as string[], gone: 0,
     mount(done: Parameters<Importer["mount"]>[0]) {
       const el = document.createElement("div");
       el.id = "conv";
-      el.onclick = () => done({ kind: "file", name: "Etude.musicxml", data: new TextEncoder().encode(xmlOf("Read title")) }, "PDF");
+      el.onclick = () => done({ kind: "file", name: "Etude.musicxml", data: new TextEncoder().encode(xmlOf("Read title")) }, "Roll");
       return { el, add: (f: File[]) => void c.got.push(...f.map((x) => x.name)), dispose: () => void c.gone++ };
     },
   };
@@ -88,9 +89,11 @@ test("the extension says who takes a file, the MIME type only without a known on
   for (const n of ["a.mp3", "a.M4A", "a.wav", "a.flac", "a.opus"]) assert.equal(id(n), "audio", n);
   assert.equal(id("recording", "audio/mp4"), "audio");
   assert.equal(id("song", "audio/midi"), null, "MIDI is no sound");
-  for (const n of ["a.txt", "constructor", "x.constructor", "a.pdf"]) assert.equal(id(n), null, n);
+  for (const n of ["a.txt", "constructor", "x.constructor", "a.roll"]) assert.equal(id(n), null, n);
+  for (const n of ["a.pdf", "a.PNG", "a.jpeg"]) assert.equal(id(n), "sheet", n);
+  assert.equal(id("photo", "image/heic"), "sheet");
   IMPORTERS.push(converter());
-  assert.equal(id("a.pdf"), "sheet", "one more entry is one more kind");
+  assert.equal(id("a.roll"), "scroll", "one more entry is one more kind");
 });
 
 test("a score file opens, stays in Sheet music, and opens again; the same file is not kept twice", async () => {
@@ -192,23 +195,23 @@ test("files dropped on the screen or the sheet go to the kind that takes them; i
   const conv = converter();
   IMPORTERS.push(conv);
   const m = await music();
-  assert.ok(await m.drop(m.el, file("etude.pdf", "%PDF")), "the browser does not open the file itself");
-  assert.deepEqual(conv.got, ["etude.pdf"]);
-  await m.drop(m.q("#conv"), file("page2.png", "x"));
-  assert.deepEqual(conv.got, ["etude.pdf", "page2.png"], "the same screen takes it");
+  assert.ok(await m.drop(m.el, file("etude.roll", "%PDF")), "the browser does not open the file itself");
+  assert.deepEqual(conv.got, ["etude.roll"]);
+  await m.drop(m.q("#conv"), file("page2.punch", "x"));
+  assert.deepEqual(conv.got, ["etude.roll", "page2.punch"], "the same screen takes it");
   m.press('[data-act="import-back"]');
   assert.equal(conv.gone, 1, "left: its work is stopped");
-  assert.deepEqual([...document.querySelectorAll<HTMLElement>("#import-sheet .mu-import-kind")].map((b) => b.dataset.kind), ["score", "audio", "sheet"]);
+  assert.deepEqual([...document.querySelectorAll<HTMLElement>("#import-sheet .mu-import-kind")].map((b) => b.dataset.kind), ["score", "audio", "sheet", "scroll"]);
   m.press('[data-kind="audio"]');
   assert.ok(m.q("#import-sheet .audioimp"));
   m.press('[data-act="import-back"]');
-  m.press('[data-kind="sheet"]');
+  m.press('[data-kind="scroll"]');
   m.q("#conv").click();
   await tick(40);
   assert.equal(conv.gone, 2);
   await m.back();
   assert.deepEqual(m.names(), ["Etude"]);
-  assert.equal(m.q("#imports-list .mu-kind").textContent, "PDF");
+  assert.equal(m.q("#imports-list .mu-kind").textContent, "Roll");
 });
 
 test("Everything shows the newest three, the class all", async () => {
@@ -232,7 +235,7 @@ test("no score view: no import; Japanese and Korean are complete", async () => {
   i18n.setLang("ko");
   const m = await music();
   m.press('[data-act="import"]');
-  assert.deepEqual([...document.querySelectorAll("#import-sheet .mu-import-kind b")].map((b) => b.textContent), ["악보 파일", "피아노 음원"]);
+  assert.deepEqual([...document.querySelectorAll("#import-sheet .mu-import-kind b")].map((b) => b.textContent), ["악보 파일", "피아노 음원", "PDF · 사진 악보"]);
   assert.ok(byText(m.q("#import-sheet"), "button", "닫기"));
 });
 
@@ -265,12 +268,12 @@ test("a converter's bar is where it opens this time, and is not kept", async () 
   IMPORTERS.push({ ...converter(), mount(done) {
     const el = document.createElement("div");
     el.id = "conv";
-    el.onclick = () => done({ kind: "file", name: "Etude.musicxml", data: new TextEncoder().encode(xmlOf("E")), bar: 2 }, "PDF");
+    el.onclick = () => done({ kind: "file", name: "Etude.musicxml", data: new TextEncoder().encode(xmlOf("E")), bar: 2 }, "Roll");
     return { el, add() {}, dispose() {} };
   } });
   const m = await music();
   m.press('[data-act="import"]');
-  m.press('[data-kind="sheet"]');
+  m.press('[data-kind="scroll"]');
   m.q("#conv").click();
   await tick(40);
   assert.equal(m.q("#fv-bar").textContent, "Bar 3");
@@ -291,4 +294,45 @@ test("the players of this tab are ended through ctx.hush while the tab is there"
   assert.ok(s.ctx.hush && document.body.classList.contains("mu-wide"));
   b.dispose();
   assert.ok(!s.ctx.hush && !document.body.classList.contains("mu-wide"));
+});
+
+// ---- PDF and photos (import/omrpanel.ts) ----
+
+const G = globalThis as unknown as { ca79Desktop?: object };
+test("a PDF where no reader can run: the sheet says why", async () => {
+  const m = await music();
+  await m.drop(m.el, file("etude.pdf", "%PDF-1.5"));
+  assert.match(m.q("#import-sheet #omr").textContent!, /This works in the desktop app only\./);
+  assert.equal(m.q("#omr-file"), null);
+});
+
+test("photos dropped together are read by their page numbers; a bar to check opens there and the score is kept", async (t) => {
+  t.after(() => { delete G.ca79Desktop; });
+  const note = (d: number) => `<note><pitch><step>C</step><octave>4</octave></pitch><duration>${d}</duration></note>`;
+  const page = new TextEncoder().encode(`<score-partwise><part-list><score-part id="P1"><part-name/></score-part></part-list><part id="P1">${[4, 3, 4].map((d, i) => `<measure number="${i + 1}">${i ? "" : "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>"}${note(d)}</measure>`).join("")}</part></score-partwise>`);
+  const sent: number[][] = [];
+  G.ca79Desktop = { shell: "electron", platform: "win32", converters: {
+    list: async () => [{ id: "homr", kind: "sheet", accept: ["pdf"], found: true }],
+    run: async (_job: string, _id: string, files: { data: Uint8Array }[]) => {
+      sent.push(files.map((f) => f.data[8]!));
+      return { ok: true, outputs: [{ name: "1", data: page }], exitCode: 0 };
+    },
+    cancel() {}, onProgress: () => () => {},
+  } };
+  const png = (n: number) => Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, n);
+  const m = await music();
+  await m.drop(m.el, file("Waltz 10.png", png(10)), file("Waltz 2.png", png(2)), file("Waltz 1.png", png(1)));
+  assert.deepEqual([...document.querySelectorAll(".omr-name")].map((x) => x.textContent), ["Waltz 1.png", "Waltz 2.png", "Waltz 10.png"]);
+  await m.drop(m.q(".omr-drop"), file("Waltz 11.png", png(11)));
+  assert.equal(document.querySelectorAll(".omr-name").length, 4, "taken once, after the others");
+  m.press('[data-act="omr-read"]');
+  await tick(40);
+  assert.deepEqual(sent, [[1, 2, 10, 11]]);
+  m.press('.omr-bars [data-bar="1"]');
+  await tick(40);
+  assert.equal(m.q("#import-sheet"), null);
+  assert.equal(m.q("#fv-bar").textContent, "Bar 2");
+  await m.back();
+  assert.equal(m.names().length, 1);
+  assert.equal(m.q("#imports-list .mu-kind").textContent, "PDF");
 });

@@ -65,7 +65,10 @@ const ROWS: readonly (readonly [string, string, string])[] = [
   ["Another one", "別の楽譜", "다른 악보"],
 ];
 
-for (const [en, ja, ko] of ROWS) {
-  STRINGS.ja[en] ??= ja;
-  STRINGS.ko[en] ??= ko;
+/** Called by the screen, not at load time: a top-level loop would keep the rows in the panel's bundle. */
+export function addOmrStrings(): void {
+  for (const [en, ja, ko] of ROWS) {
+    STRINGS.ja[en] ??= ja;
+    STRINGS.ko[en] ??= ko;
+  }
 }
