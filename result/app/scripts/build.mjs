@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 
+import { APP_SHEETS, sheets } from "./css.ts";
 import { THEME, emitPwa } from "./pwa.ts";
 
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
@@ -60,7 +61,7 @@ const res = await build({
 });
 const appJs = basename(Object.keys(res.metafile.outputs).find((f) => f.endsWith(".js")));
 
-const css = readFileSync("styles.css");
+const css = sheets(APP_SHEETS);
 const cssName = `styles-${createHash("sha256").update(css).digest("hex").slice(0, 8).toUpperCase()}.css`;
 writeFileSync(join(DIST, cssName), css);
 

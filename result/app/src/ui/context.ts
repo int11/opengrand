@@ -1,4 +1,5 @@
 // Shared state handed to screens that need more than the parameter store.
+import type { FullViews } from "./fullviews.ts";
 import { setLang } from "../i18n.ts";
 import { FileAccessClient } from "../protocol/fileaccess.ts";
 import type { PianoSession } from "../protocol/session.ts";
@@ -32,6 +33,8 @@ export interface AppContext {
   app?: AppHooks;
   /** open a tab by its id (main.ts); absent in screen tests */
   showTab?(id: string): void;
+  /** the full-screen score and recording views; unset where there is no score view (the panel) */
+  views?: FullViews;
 }
 
 export interface AppHooks {

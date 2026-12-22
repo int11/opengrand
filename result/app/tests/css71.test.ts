@@ -3,6 +3,7 @@
 // This test keeps such CSS out of what the panel loads (styles.css, the chooser page, inline styles in src/)
 // unless the rule says how it falls back (a comment containing "c71:" in the same rule).
 // The panel simulator (npm run panelsim) renders with current Chromium, so it cannot catch these.
+import { PANEL_SHEETS } from "../scripts/css.ts";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -75,7 +76,7 @@ test("the checker itself: flags flex gap, min(), aspect-ratio, :is(); accepts gr
 
 test("panel CSS uses nothing newer than Chrome 71 without a fallback (styles.css, chooser, inline styles)", () => {
   const bad: string[] = [];
-  bad.push(...c71Problems(readFileSync(join(APP, "styles.css"), "utf8"), "styles.css"));
+  for (const f of PANEL_SHEETS) bad.push(...c71Problems(readFileSync(join(APP, f), "utf8"), f));
   const chooser = readFileSync(join(APP, "panelui/chooser.html"), "utf8");
   for (const m of chooser.matchAll(/<style>([\s\S]*?)<\/style>/g)) bad.push(...c71Problems(m[1], "panelui/chooser.html"));
   for (const f of walk(join(APP, "src")).filter((x) => x.endsWith(".ts"))) {
