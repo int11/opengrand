@@ -55,7 +55,7 @@ interface ConverterBridge {
   onProgress(cb: (p: OmrProgress & { job: string }) => void): () => void;
 }
 
-/** Best first: homr reads scans and photos, Audiveris only clean prints (measured: records 01_omr). */
+/** Best first: homr reads scans and photos, Audiveris only clean prints. */
 const ORDER = ["homr", "audiveris"];
 const NAMES: Record<string, string> = { homr: "homr", audiveris: "Audiveris" };
 
