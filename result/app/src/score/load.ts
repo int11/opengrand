@@ -49,13 +49,29 @@ export function scoreAvailable(): boolean {
   return loader !== null;
 }
 
-/** The engine, loaded once (a failed load is tried again next time). */
+/** `e` until it throws: from then on its WebAssembly memory cannot be trusted and every later score would fail, so the
+ *  next loadEngine() makes a new one. */
+function guarded(e: ScoreEngine, self: () => unknown): ScoreEngine {
+  const run = <T>(f: () => T): T => {
+    try {
+      return f();
+    } catch (err) {
+      if (engine === self()) engine = null;
+      throw err;
+    }
+  };
+  return { load: (xml, o) => run(() => e.load(xml, o)), layout: (o) => run(() => e.layout(o)) };
+}
+
+/** The engine, loaded once (a failed load is tried again next time). Ask again after it threw. */
 export function loadEngine(): Promise<ScoreEngine> {
   if (!loader) return Promise.reject(new Error("no score engine in this build"));
-  return (engine ??= loader().catch((e) => {
-    engine = null;
+  if (engine) return engine;
+  const made: Promise<ScoreEngine> = loader().then((e) => guarded(e, () => made)).catch((e) => {
+    if (engine === made) engine = null;
     throw e;
-  }));
+  });
+  return (engine = made);
 }
 
 /** Tests: use this engine loader (null = a build without one). */

@@ -9,6 +9,7 @@ g.window = dom.window;
 g.document = dom.window.document;
 g.HTMLElement = dom.window.HTMLElement;
 g.Node = dom.window.Node;
+g.DOMParser = dom.window.DOMParser;
 // CustomEvent/Event stay Node natives: app-level EventTargets (ctx.midi) are Node ones;
 // DOM events are created with dom.window.Event or element.click().
 g.localStorage = dom.window.localStorage;

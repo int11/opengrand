@@ -12,6 +12,7 @@ function options(o: LayoutOptions) {
   const paged = !!o.pageHeight && o.pageHeight > 0;
   const tr = Math.max(-12, Math.min(12, Math.round(o.transpose ?? 0)));
   return {
+    inputFrom: "musicxml" as const, // never guessed from the text: the app opens nothing else
     scale,
     pageWidth,
     // one long page for most pieces (the view scrolls), or pages of the view's height

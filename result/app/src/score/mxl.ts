@@ -4,12 +4,16 @@
 // library rides in the app.
 
 export class ScoreFileError extends Error {
-  readonly code: "zip" | "inflate" | "noscore" | "notxml";
+  readonly code: "zip" | "inflate" | "noscore" | "notxml" | "big";
   constructor(code: ScoreFileError["code"], message: string) {
     super(message);
     this.code = code;
   }
 }
+
+/** The most text a score may have, unpacked: a few KB in a file can unpack to gigabytes, and the engraver runs out of
+ *  memory far below that. (An orchestral score of an hour is some 50 MB; the largest of the library is under 3.) */
+export const MAX_SCORE_BYTES = 64 << 20;
 
 interface Entry { name: string; method: number; compSize: number; size: number; localOffset: number }
 
@@ -42,8 +46,23 @@ export function zipEntries(buf: Uint8Array): Entry[] {
 
 async function inflateRaw(data: Uint8Array): Promise<Uint8Array> {
   if (typeof DecompressionStream === "undefined") throw new ScoreFileError("inflate", "this browser cannot unpack .mxl");
-  const stream = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  const from = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await from.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_SCORE_BYTES) {
+      void from.cancel().catch(() => {});
+      throw new ScoreFileError("big", "the score is too large");
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
 }
 
 /** One entry's bytes. */
@@ -84,11 +103,27 @@ export async function unzipMxl(buf: Uint8Array): Promise<string> {
 
 const isZip = (b: Uint8Array) => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
 
+/** The name of an XML text's root element: what comes first after the declaration, comments and DOCTYPE; "" = none. */
+export function xmlRoot(xml: string): string {
+  const skip = /\s+|<\?[^]*?\?>|<!--[^]*?-->|<!DOCTYPE(?:[^[\]<>"']|"[^"]*"|'[^']*'|\[[^\]]*\])*>/y;
+  let p = 0;
+  while (skip.lastIndex = p, skip.test(xml)) p = skip.lastIndex;
+  const root = /<([A-Za-z_][\w.:-]*)/y;
+  root.lastIndex = p;
+  return root.exec(xml)?.[1] ?? "";
+}
+
+/** `xml` when it is a MusicXML score. The root decides, not a mention of it further down: the engraver reads other
+ *  formats too, and what those can carry is not what this app opens. */
+export function checkScore(xml: string): string {
+  if (!/^score-(partwise|timewise)$/.test(xmlRoot(xml))) throw new ScoreFileError("notxml", "not a MusicXML score");
+  if (xml.length > MAX_SCORE_BYTES) throw new ScoreFileError("big", "the score is too large");
+  return xml;
+}
+
 /** A picked file's MusicXML text (.mxl unpacked). Throws ScoreFileError when it is not a MusicXML score. */
 export async function readScoreFile(bytes: Uint8Array): Promise<string> {
-  const xml = isZip(bytes) ? await unzipMxl(bytes) : xmlText(bytes);
-  if (!/<score-(partwise|timewise)\b/.test(xml.slice(0, 4096))) throw new ScoreFileError("notxml", "not a MusicXML score");
-  return xml;
+  return checkScore(isZip(bytes) ? await unzipMxl(bytes) : xmlText(bytes));
 }
 
 /** The title a MusicXML gives (movement-title, else work-title), or "". */
