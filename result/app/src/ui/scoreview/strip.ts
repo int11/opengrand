@@ -18,19 +18,32 @@ export interface StripOptions {
 
 export interface Strip {
   el: HTMLElement;
-  setBars(m: Marks["measures"]): void;
+  /** `names`: the number printed over each drawn bar (barNames) */
+  setBars(m: Marks["measures"], names?: readonly string[]): void;
   setPos(i: number): void;
   setLoop(l: { a: number; b: number } | null): void;
   setTimes(now: string, total: string): void;
 }
 
-export function barLabel(m: { bar: number; pass: number } | undefined): string {
+/** The numbers the score prints, one per drawn bar: an upbeat is 0, the second half of a split bar keeps the number
+ *  of its first. Empty (then bars are counted from 1) when they do not match the bars drawn. */
+export function barNames(xml: string, bars: number): string[] {
+  const part = /<part\s[^>]*>([\s\S]*?)<\/part>/.exec(xml)?.[1] ?? "";
+  let last = "";
+  const l = [...part.matchAll(/<measure\b[^>]*?\bnumber=(["'])(.*?)\1/g)].map((m) => /^\d+$/.test(m[2]) ? (last = m[2]) : last);
+  return l.length === bars && l.every(Boolean) ? l : [];
+}
+
+export function barLabel(m: { bar: number; pass: number } | undefined, names: readonly string[] = []): string {
   if (!m) return "";
-  return m.pass > 1 ? t("Bar {n} · pass {p}", { n: m.bar + 1, p: m.pass }) : t("Bar {n}", { n: m.bar + 1 });
+  const n = names[m.bar] ?? m.bar + 1;
+  return m.pass > 1 ? t("Bar {n} · pass {p}", { n, p: m.pass }) : t("Bar {n}", { n });
 }
 
 export function barStrip(o: StripOptions): Strip {
   let bars: Marks["measures"] = [];
+  let names: readonly string[] = [];
+  const nameOf = (i: number) => names[bars[i]?.bar] ?? bars[i]?.bar + 1;
   let cells: HTMLElement[] = [];
   let pos = -1;
   let loop: { a: number; b: number } | null = null;
@@ -109,14 +122,15 @@ export function barStrip(o: StripOptions): Strip {
   track.addEventListener("pointercancel", end);
 
   function drawNote() {
-    setText(note, loop ? t("Repeating bars {a}–{b}. Drag the ends to change.", { a: bars[loop.a]?.bar + 1, b: bars[loop.b]?.bar + 1 })
+    setText(note, loop ? t("Repeating bars {a}–{b}. Drag the ends to change.", { a: nameOf(loop.a), b: nameOf(loop.b) })
       : repeats ? t("Darker cells are the second time through.") : "");
   }
 
   return {
     el,
-    setBars(m) {
+    setBars(m, printed = []) {
       bars = m;
+      names = printed;
       repeats = m.some((x) => x.pass > 1);
       cells = m.map((x) => h("i", { class: x.pass > 1 ? "again" : undefined }));
       box.replaceChildren(...cells);
@@ -138,7 +152,7 @@ export function barStrip(o: StripOptions): Strip {
       for (let k = Math.max(0, Math.min(from, i)); k <= Math.max(from, i) && k < cells.length; k++) cells[k].classList.toggle("done", k < i);
       cells[i]?.classList.add("on");
       seekIn.value = String(Math.max(0, i));
-      seekIn.setAttribute("aria-valuetext", barLabel(bars[i]));
+      seekIn.setAttribute("aria-valuetext", barLabel(bars[i], names));
     },
     setLoop(l) {
       loop = l && bars.length ? l : null;
@@ -150,8 +164,8 @@ export function barStrip(o: StripOptions): Strip {
         hb.style.left = `${((loop.b + 1) / bars.length) * 100}%`;
         aIn.value = String(loop.a);
         bIn.value = String(loop.b);
-        aIn.setAttribute("aria-valuetext", barLabel(bars[loop.a]));
-        bIn.setAttribute("aria-valuetext", barLabel(bars[loop.b]));
+        aIn.setAttribute("aria-valuetext", barLabel(bars[loop.a], names));
+        bIn.setAttribute("aria-valuetext", barLabel(bars[loop.b], names));
       }
       drawNote();
     },

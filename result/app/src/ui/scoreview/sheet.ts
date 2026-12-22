@@ -27,10 +27,10 @@ export interface Sheet {
   barAt(x: number, y: number, target: EventTarget | null): string | null;
 }
 
-/** Verovio's scale for a view `w` CSS px wide: on a phone large enough to read at arm's length, then growing with the
- *  width so a landscape tablet has readable notes rather than long thin systems. */
+/** Verovio's scale for a view `w` CSS px wide: staves near the size of printed music (6-7 mm on the tablet's
+ *  glass), a little smaller on a phone so that a system still holds two or three bars. */
 export function paperScale(w: number): number {
-  return w < 600 ? 46 : Math.max(48, Math.min(72, Math.round(w / 22)));
+  return w < 600 ? 46 : Math.max(50, Math.min(56, Math.round(w / 28)));
 }
 
 /** Two pages side by side fit: a wide view, wider than high. */

@@ -21,7 +21,7 @@ import { fvIcon, iconBtn, keepAwake, reducedMotion, setIcon, setText, toast } fr
 import { handName, handOf, muteFor, practice, speedText, type Hand } from "./practice.ts";
 import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, saveViewPrefs, scoreHash, type ScorePrefs } from "./prefs.ts";
 import { fitsSpread, layoutFor, sheet } from "./sheet.ts";
-import { barLabel, barStrip } from "./strip.ts";
+import { barLabel, barNames, barStrip } from "./strip.ts";
 import { canSendToPiano, sendToPiano } from "./topiano.ts";
 
 /** What is shown. */
@@ -59,6 +59,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   let doc: ScoreDoc | null = null;
   let hash = "";
   let marks: Marks | null = null;
+  let names: string[] = []; // the numbers printed over the drawn bars
   let midi: Uint8Array | null = null;
   let staves = 0;
   let prefs: ScorePrefs = { ...DEFAULT_PREFS };
@@ -104,7 +105,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   const strip = barStrip({
     seek: (i, done) => {
       if (!marks) return;
-      if (player.state === "playing" && !done) return setText(topBar, barLabel(marks.measures[i]));
+      if (player.state === "playing" && !done) return setText(topBar, barLabel(marks.measures[i], names));
       player.seek(marks.measures[i]?.t ?? 0);
     },
     loop: (a, b, done) => setLoop(a, b, done),
@@ -328,7 +329,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       cur = Math.max(0, i);
       strip.setPos(cur);
       pic.setBar(m?.id ?? null);
-      setText(topBar, barLabel(m));
+      setText(topBar, barLabel(m, names));
       keepInView(false);
     }
     pic.setSound(ms);
@@ -482,6 +483,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   }
   function take(r: Rendered) {
     marks = timemapMarks(r.timemap, r.expansion);
+    names = barNames(doc!.xml, marks.bars);
     midi = r.midi;
     staves = smfStaves(r.midi);
     firstPass = new Map();
@@ -678,7 +680,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       if (prefs.a === null || prefs.b === null || prefs.a >= n || prefs.b >= n || prefs.a > prefs.b) prefs.a = prefs.b = null;
       player.load(events(), marks!.end);
       player.setRate(prefs.rate);
-      strip.setBars(marks!.measures);
+      strip.setBars(marks!.measures, names);
       cur = -1;
       paper.scrollTop = 0;
       draw(r.pages);
