@@ -57,7 +57,8 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
     running: () => !!core?.running(), quiet: () => core!.quiet(), recording: () => !!core?.recording(),
     changed: () => changed(),
   });
-  core = recorderCore(ctx, { root, changed: () => changed(), stopOthers: () => builtin.stopOwn() });
+  let hush: AppContext["hush"];
+  core = recorderCore(ctx, { root, changed: () => changed(), stopOthers: () => builtin.stopOwn(), needed: () => !!hush && ctx.hush === hush });
   const rec = core;
 
   // ---- head ----
@@ -206,19 +207,19 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
 
   // a score that plays or a recording that starts there ends what these players have running (never the piano's recording)
   if (typeof __NO_SCORE__ === "undefined" && ctx.views) {
-    const hush = () => {
+    // Both stay when the tab goes: a score is also opened from a message over another tab, and the piano plays on. They
+    // follow the piano until the next Music tab takes over, or the connection they know ends.
+    const link = ctx.session();
+    const same = () => ctx.session() === link;
+    ctx.hush = hush = () => {
       builtin.stopOwn();
-      return rec.running() ? rec.quiet() : null;
+      return same() && rec.running() ? rec.quiet() : null;
     };
-    const pianoRecNow = () => (rec.recording() ? { stop: () => rec.stop() } : null);
-    ctx.hush = hush;
-    ctx.pianoRec = pianoRecNow;
+    ctx.pianoRec = () => (same() && rec.recording() ? { stop: () => rec.stop() } : null);
     // the lists use the whole width of a wide window (styles/musicapp.css); the other tabs keep the page's
     document.body.classList.add("mu-wide");
     onDispose(() => {
-      if (ctx.hush !== hush) return; // the tab was built again before this one went
-      ctx.hush = ctx.pianoRec = undefined;
-      document.body.classList.remove("mu-wide");
+      if (ctx.hush === hush) document.body.classList.remove("mu-wide"); // else: the tab was built again before this one went
     });
   }
 

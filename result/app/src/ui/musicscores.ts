@@ -7,7 +7,7 @@
 // 0.9 s of work for 125 pieces. A piece without a picture yet shows its title only.
 import { getLang, t } from "../i18n.ts";
 import {
-  collections, FAVORITES_KEY, fetchCatalog, fold, knownIds, type LibraryPiece as Piece, licenseLabel, loadIds, RECENT_KEY, saveIds, sortPieces, toggleId,
+  collections, FAVORITES_KEY, fetchCatalog, searchText, searchWords, knownIds, type LibraryPiece as Piece, licenseLabel, loadIds, RECENT_KEY, saveIds, sortPieces, toggleId,
 } from "../score/library.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
@@ -64,7 +64,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   const hay = new Map<string, string>();
   const text = (p: Piece) => {
     let s = hay.get(p.id);
-    if (s === undefined) hay.set(p.id, (s = fold([p.title, p.composer, p.collection, p.number, p.titleKo, p.composerKo, p.titleKo?.replace(/\s+/g, "")].filter(Boolean).join(" "))));
+    if (s === undefined) hay.set(p.id, (s = searchText(p)));
     return s;
   };
 
@@ -243,7 +243,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   return {
     card: last.el, el,
     filter(q) {
-      words = fold(q).split(/\s+/).filter(Boolean);
+      words = searchWords(q);
       last.hide(!!words.length);
       draw();
       const own = imported.filter(words);

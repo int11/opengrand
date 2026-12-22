@@ -78,11 +78,6 @@ export async function omrTools(): Promise<OmrTool[]> {
     .map((c) => ({ id: c.id, name: NAMES[c.id] ?? c.id, found: c.found }));
 }
 
-/** Whether a sheet can be converted here and now (a desktop app with a reader installed). */
-export async function omrAvailable(): Promise<boolean> {
-  return (await omrTools()).some((c) => c.found);
-}
-
 const starts = (b: Uint8Array, ...sig: number[]) => sig.every((v, i) => b[i] === v);
 /** PDF, PNG and JPEG go to the reader as they are. */
 export function sheetType(b: Uint8Array): "pdf" | "png" | "jpg" | null {

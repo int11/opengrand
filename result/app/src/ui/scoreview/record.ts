@@ -43,7 +43,8 @@ interface Result {
   take: Take;
   /** its entry in the app's recordings */
   slot: Slot;
-  /** the user keeps it (Save, or the view closed). Until then it may be in its entry already, and 「discard」 takes it out */
+  /** its entry stays: the user saved it, or closed the view, and that worked. Until then it may be in its entry
+   *  already, and 「discard」 takes it out */
   stays?: boolean;
 }
 /** This often what is being played is kept, when there is more of it. */
@@ -55,10 +56,19 @@ const KEEP_FIRST_MS = 1500;
 let drafts: Result[] = [];
 export function _resetRecordForTests(): void { drafts = []; }
 const undraft = (r: Result) => { drafts = drafts.filter((d) => d !== r); };
+/** Has the open view something that is in this page only? */
+let unkept: () => boolean = () => false;
+const onUnload = (e: BeforeUnloadEvent) => {
+  if (!drafts.length && !unkept()) return;
+  e.preventDefault(); // the browser asks before it closes the page
+  e.returnValue = "";
+};
 
 export interface RecordView {
   readonly root: HTMLElement;
   readonly open: boolean;
+  /** something is being played into it (from the count-in on) */
+  readonly recording: boolean;
   close(): void;
 }
 
@@ -151,6 +161,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     onchange: () => void rename(),
     onkeydown: (e: Event) => { if ((e as KeyboardEvent).key === "Enter") nameIn.blur(); } }) as HTMLInputElement;
   const summary = h("p", { class: "fv-hint", "data-out": "rec-summary" });
+  const unsaved = h("p", { class: "fv-unsaved", role: "alert", "data-out": "rec-unsaved" });
   const saveBtn = h("button", { type: "button", class: "fv-main", "data-act": "rec-save", onclick: () => void save() }, t("Save"));
   const btn = (act: string, text: string, onclick: (e: Event) => void) => h("button", { type: "button", class: "fv-btn", "data-act": act, onclick }, text);
   const file = (k: "xml" | "mid") => () => { if (res) void exportFile(res.take, k).then((s) => toast(s)); };
@@ -163,7 +174,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   });
   const xmlBtn = btn("rec-xml", exportNames().xml, file("xml"));
   const result = h("div", { class: "fv-result" },
-    h("div", { class: "fv-reshead" }, nameIn, summary),
+    h("div", { class: "fv-reshead" }, nameIn, summary, unsaved),
     preview,
     h("div", { class: "fv-resacts" },
       h("div", { class: "fv-acts" }, saveBtn, openBtn),
@@ -174,14 +185,14 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   const root = h("div", { class: "fv-record", role: "dialog", "aria-label": t("Record") }, top, mid, result, foot);
   root.dataset.view = "record";
 
-  const saved = (r: Result) => !!r.stays && !!r.slot.id;
+  const saved = (r: Result) => !!r.stays && r.slot.has(r.take);
   /** Throwing away what the user has not kept takes a second tap. */
   function sure(e: Event, question: string, run: () => void) {
     if (!res || saved(res)) return run();
     confirmTap(e.currentTarget, question, run);
   }
   function drop() {
-    if (res && !saved(res)) void res.slot.drop();
+    if (res && !res.stays) void res.slot.drop();
     res = null;
   }
   function state(s: "setup" | "countin" | "rec" | "writing" | "result") {
@@ -218,7 +229,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     }
     if (root.dataset.state === "countin") state("rec");
     setText(count, "");
-    setText(title, t("Recording · {time} · {n} notes", { time: mmss(at - lead), n: live.count }));
+    setText(title, t("Recording · {time} · {n} notes", { time: mmss(at - lead), n: live.count }) + (slot.why ? ` · ${t("Not saved yet")}` : ""));
   };
   function start() {
     if (cap || starting) return;
@@ -261,7 +272,12 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     const rec = cap.snapshot();
     if (!rec.notes.length || rec.events.length === keptEvents) return;
     keptEvents = rec.events.length;
-    void slot.put(rawTake(sourceOf(rec), live1.who));
+    const s = slot, before = s.why;
+    void s.put(rawTake(sourceOf(rec), live1.who)).then((ok) => {
+      if (ok || s !== slot || !cap) return;
+      keptEvents = 0; // tried again in a few seconds, played on or not
+      if (!before) toast(t("What you are playing is not being saved. {e} It stays here as long as this page is open.", { e: s.why }), 10000);
+    });
   }
   // neither clicks nor a count-in: the player followed no tempo, so the setup's bpm is only a guess (score/transcribe.ts free)
   const sourceOf = (rec: Recording): ScoreSource =>
@@ -314,7 +330,8 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   }
   function have(src: ScoreSource, take: Take) {
     res = { src, take, slot };
-    if (live1) void keepNow(res).finally(live1.end);
+    const r = res;
+    if (live1) void keepNow(r).then(() => { if (!dead && res === r) drawSaved(); }).finally(live1.end);
     showResult();
   }
 
@@ -334,6 +351,8 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     const is = !!res && saved(res);
     saveBtn.disabled = is;
     setText(saveBtn, is ? t("Saved") : t("Save"));
+    const why = res?.slot.why;
+    setText(unsaved, why ? t("Not saved. {e} Save it again, or save it as a file.", { e: why }) : "");
   }
   let laidW = 0;
   let undrawn = false;
@@ -379,9 +398,11 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     res.src = { ...res.src, title: name };
     res.take = retitle(res.take, name); // the title is written in the files too
     const { slot, take } = res;
-    if ((slot.id || slot.busy) && !(await slot.put(take))) toast(t("The recording could not be saved."));
+    if (!slot.id && !slot.busy) return;
+    if (!(await slot.put(take)) && !slot.gone) toast(t("The recording could not be saved."));
+    if (!dead && res?.slot === slot) drawSaved();
   }
-  const keepNow = (r: Result): Promise<boolean> => r.slot.put(r.take);
+  const keepNow = (r: Result, asked = false): Promise<boolean> => r.slot.put(r.take, asked);
   let saving = false;
   async function save() {
     const r = res;
@@ -389,8 +410,8 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     saving = true;
     saveBtn.disabled = true;
     await rename();
-    const ok = await keepNow(r);
-    r.stays = ok;
+    const ok = await keepNow(r, true);
+    r.stays ||= ok;
     saving = false;
     if (!dead && res === r) drawSaved();
     toast(ok ? t("Saved to recordings.") : t("The recording could not be saved."));
@@ -418,7 +439,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
       window.removeEventListener("pagehide", now);
       if (take) r.take = take;
       if (!l) keepAway(r);
-      else void keepNow(r).then((ok) => { if (ok) undraft(r); }).finally(l.end);
+      else void keepNow(r).then((ok) => { if (ok || r.slot.gone) undraft(r); }).finally(l.end);
     };
     const now = () => { if (!l) have(written(src)); }; // the page goes away: with `l` the recording is kept already
     window.addEventListener("pagehide", now);
@@ -430,25 +451,29 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   function keepAway(r: Result) {
     undraft(r);
     drafts.push(r); // until it is known to be kept
-    r.stays = true;
     void keepNow(r).then((ok) => {
-      if (ok) undraft(r);
+      r.stays ||= ok;
+      if (ok || r.slot.gone) undraft(r);
+      if (r.slot.gone) return;
       toast(ok ? t("Saved to recordings.") : t("The recording is kept until the app closes. Open Record to see it again."), 5000);
     });
   }
   const onLeave = () => {
     if (live1) {
       if (cap) stop(); // kept first of all, still marked: should the page be gone now, the next start says so
+      else if (res && !res.slot.has(res.take)) void keepNow(res);
       return;
     }
     const src = writing ?? end();
     writing = null;
     if (src) have(src, written(src));
     const r = res;
-    if (r && !saved(r) && recordings()) void keepNow(r).then((ok) => { r.stays = ok; if (!dead && res === r) drawSaved(); });
+    if (r && !saved(r) && recordings()) void keepNow(r).then((ok) => { r.stays ||= ok; if (!dead && res === r) drawSaved(); });
   };
   const onHide = () => { if (document.hidden) autosave(); };
   window.addEventListener("pagehide", onLeave);
+  window.addEventListener("beforeunload", onUnload); // stays: a recording may wait in `drafts` after the view closed
+  unkept = () => (cap ? live.count > 0 : writing ? !slot.id || slot.busy || !!slot.why : (!!res && !res.slot.gone && !res.slot.has(res.take)));
   document.addEventListener("visibilitychange", onHide);
   const offLost = onLost(ctx, () => {
     if (!cap) return;
@@ -460,6 +485,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     keepOnLeave();
     dead = true;
     drawing?.abort();
+    unkept = () => false;
     if (timer) clearInterval(timer);
     clearInterval(watchPiano);
     live.stop();
@@ -473,11 +499,12 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   });
   drawHint();
   const last = drafts.pop();
-  for (const d of drafts) void keepNow(d).then((ok) => { if (ok) undraft(d); });
+  for (const d of drafts) void keepNow(d).then((ok) => { if (ok || d.slot.gone) undraft(d); });
   if (last) {
     res = last;
     showResult();
-    if (last.slot.busy) void keepNow(last).then(() => { if (!dead && res === last) drawSaved(); }); // it was still being kept
+    // it was still being kept, or could not be: tried again
+    void keepNow(last).then((ok) => { last.stays ||= ok; if (!dead && res === last) drawSaved(); });
   } else setup();
-  return { root, get open() { return me.open; }, close: () => me.close() };
+  return { root, get open() { return me.open; }, get recording() { return !!cap; }, close: () => me.close() };
 }

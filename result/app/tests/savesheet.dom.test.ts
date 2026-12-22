@@ -28,7 +28,7 @@ const note = (v2: number, ...d: number[]) => Uint8Array.from([0xf0, 0x40, 0x7f, 
 
 /** The stock's audio recorder as far as the remote sees it. */
 function audioPiano(piano: { send(m: Uint8Array): void; onMessage(h: (m: Uint8Array) => void): void }, sent: string[], usb = true, internalStandby = false) {
-  const st = { internalRec: false, mode: 0, fmt: -1, recMode: -1, state: 2, ops: [] as [number, ...string[]][], op: 0, need: 0, names: [] as string[], cur: [] as number[] };
+  const st = { internalRec: false, mode: 0, fmt: -1, recMode: -1, state: 2, ops: [] as [number, ...string[]][], op: 0, need: 0, names: [] as string[], cur: [] as number[], disk: ["A.MID"] };
   piano.onMessage((m) => {
     sent.push(toHex(m));
     if (m[1] !== 0x40 || m[4] !== 0x08) return;
@@ -64,6 +64,15 @@ function audioPiano(piano: { send(m: Uint8Array): void; onMessage(h: (m: Uint8Ar
     }
     if (fn !== 0x24) return;
     piano.send(ACK24);
+    if (v1 === 0x11) {
+      // the list asked for right before a file is written
+      for (const n of st.disk) for (const f of FA.namePackets(n, 0)) {
+        f.set([0x04, 0x1e], 4);
+        f[f.length - 2] = FA.xorChk(f, 1, f.length - 2);
+        piano.send(f);
+      }
+      piano.send(fromHex("F0 40 7F 24 04 1E 1F F7"));
+    }
     if (v1 === 0x06 || v1 === 0x07 || v1 === 0x0a) {
       st.op = v1; st.need = v1 === 0x07 ? 2 : 1; st.names = []; st.cur = [];
       if (v1 === 0x0a) st.names.push(`${m[7]}/${m[8]}`), st.need++;
@@ -161,7 +170,7 @@ test("MID / KSO: 24 0A <song> <type> + SONG_nn, then the USB list is read again"
 
 test("MP3: song + part in MusicMode 2, 10 52 23 (mode 3, MP3, convert, standby), Music 4, the song's end, rename of the take, RecMode 0", async () => {
   const { sheet, chip, status, cancel, st, sent, piano, ctx, counts, store } = await setup();
-  ctx.usbFiles = ["SONG_02.MP3"]; // the name is taken: the piano would replace that file silently
+  st.disk = ["SONG_02.MP3"]; // the name is taken: the piano would replace that file silently
   store.fromWire({ fn: 0x10, v1: 0x52, v2: 0x01, part: 0x7f, data: [0x7f] }); // both parts already
   sheet.open(1);
   chip("MP3").click();

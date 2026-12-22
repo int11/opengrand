@@ -63,7 +63,7 @@ async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
   const xml = await fetchPiece(piece, get);
   saveIds(RECENT_KEY, pushRecent(loadIds(RECENT_KEY), piece.id));
   const ko = getLang() === "ko"; // as in the list of pieces
-  return { xml, title: (ko && piece.titleKo) || piece.title, composer: (ko && piece.composerKo) || piece.composer, attribution: piece.attribution, piece: piece.id, bar: o.bar, last: last("library", piece.id) };
+  return { xml, title: (ko && piece.titleKo) || piece.title, composer: (ko && piece.composerKo) || piece.composer, attribution: piece.attribution, piece: piece.id, bpm: piece.bpm, estimated: piece.tempo === "estimate", bar: o.bar, last: last("library", piece.id) };
 }
 
 const nameOf = (o: ScoreOpen): string => (o.kind === "source" ? o.source.title : o.kind === "file" ? o.title || o.name : t("Sheet music"));
@@ -90,19 +90,25 @@ export function createFullViews(ctx: AppContext): FullViews {
     });
     return (score = v);
   };
+  const failed = (v: ScoreView, e: unknown) => {
+    if (!v.open) return;
+    console.warn("[score]", e);
+    v.say(whyNot(e), true);
+  };
   return {
     openScore(o) {
+      // offered by a message that came up before or during a recording: tapping it does not end what is being played
+      if (record?.recording) return toast(t("Stop the recording first."));
       closeAll();
       const v = show(nameOf(o));
-      void read(o, () => { if (v.open) v.say(t("Writing the score…")); }).then((doc) => (v.open ? v.show(doc) : undefined)).catch((e) => {
-        if (!v.open) return;
-        console.warn("[score]", e);
-        v.say(whyNot(e), true);
-      });
+      void read(o, () => { if (v.open) v.say(t("Writing the score…")); }).then((doc) => (v.open ? v.show(doc) : undefined)).catch((e) => failed(v, e));
     },
     openRecord() {
       closeAll();
-      const v = openRecordView(ctx, (doc, closed) => void show(doc.title, closed).show(doc), () => { if (record === v) record = null; });
+      const v = openRecordView(ctx, (doc, closed) => {
+        const s = show(doc.title, closed);
+        s.show(doc).catch((e) => failed(s, e));
+      }, () => { if (record === v) record = null; });
       record = v;
     },
   };

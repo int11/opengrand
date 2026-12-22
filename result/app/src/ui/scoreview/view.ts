@@ -24,10 +24,11 @@ import { mountView, openLayer, type Layer, type Mounted } from "./layers.ts";
 import { lost, onLost, releaseLater } from "./link.ts";
 import { fvIcon, iconBtn, keepAwake, pianoRecords, reducedMotion, setIcon, setText, toast } from "./parts.ts";
 import { pickBar } from "./pickbar.ts";
-import { handName, handOf, muteFor, practice, speedText, type Hand } from "./practice.ts";
+import { drawSpeed, handName, handOf, muteFor, practice, speedName, type Hand } from "./practice.ts";
 import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, saveViewPrefs, scoreHash, type ScorePrefs, type ViewPrefs } from "./prefs.ts";
 import { fitsSpread, layoutFor, sheet } from "./sheet.ts";
 import { barLabel, barNames, barStrip } from "./strip.ts";
+import { hasTempo, tempoUnit } from "../../score/tempo.ts";
 import { canSendToPiano, sendToPiano } from "./topiano.ts";
 
 /** What is shown. */
@@ -37,6 +38,9 @@ export interface ScoreDoc {
   composer?: string;
   /** the credit line its license asks for */
   attribution?: string;
+  /** quarters a minute where the file names no tempo, and whether that is only an estimate */
+  bpm?: number;
+  estimated?: boolean;
   /** library id (the star) */
   piece?: string;
   /** made on this device: it can be exported; `keep` = it is not among the recordings yet */
@@ -74,6 +78,8 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   let meters: Meter[] = []; // the time signature in each drawn bar
   let midi: Uint8Array | null = null;
   let staves = 0;
+  let unit = 1; // the note the tempo is counted in
+  let from: "mark" | "estimate" | "none" = "mark";
   let prefs: ScorePrefs = { ...DEFAULT_PREFS };
   const view = loadViewPrefs();
   let firstPass = new Map<string, number>(); // drawn bar -> its first place in the playing order
@@ -172,8 +178,9 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   edgeL.classList.add("fv-edge", "l");
   edgeR.classList.add("fv-edge", "r");
 
+  const speed = () => ({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate, unit, from });
   const prac = practice({
-    state: () => ({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate, transpose: prefs.transpose, mute: prefs.mute, staves, view, spreadFits: fitsSpread(paper.clientWidth, paper.clientHeight) }),
+    state: () => ({ ...speed(), transpose: prefs.transpose, mute: prefs.mute, staves, view, spreadFits: fitsSpread(paper.clientWidth, paper.clientHeight) }),
     rate: (v) => {
       prefs.rate = Math.max(RATE_MIN, Math.min(RATE_MAX, v));
       player.setRate(prefs.rate);
@@ -340,12 +347,18 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     shownS = s;
     strip.setTimes(mmss(ms), mmss(player.duration / player.rate));
   }
+  let drawn: PlayerState = "stopped";
+  let swapping = false; // the same score is being loaded again: its stop is not one of the user's
+  /** Also called when it plays on after a jump or with other messages: the bars then go in their own time. */
   function drawState(s: PlayerState) {
-    const on = s === "playing";
+    if (swapping) return;
+    const on = s === "playing", on0 = drawn === "playing";
+    drawn = s;
     root.classList.toggle("playing", on);
     setIcon(playBtn, on ? "pause" : "play", on ? t("Pause") : t("Play"));
     awake.set(on);
-    if (on) {
+    if (on && on0) hideLater();
+    else if (on) {
       showBars(false);
       keepInView(true);
     } else showBars(true);
@@ -364,8 +377,8 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     hand.classList.toggle("on", hx !== "both");
     const on = prefs.a !== null && prefs.b !== null;
     loopBtn.setAttribute("aria-pressed", String(on));
-    setText(tempoText, speedText({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate }));
-    tempoBtn.setAttribute("aria-label", `${t("Tempo")} ${tempoText.textContent}`);
+    drawSpeed(tempoText, speed());
+    tempoBtn.setAttribute("aria-label", `${t("Tempo")} ${speedName(speed())}`);
     drawEdges();
     for (const b of [...goBtns, playBtn, loopBtn]) b.disabled = !marks;
     if (prac.open) prac.sync();
@@ -508,11 +521,11 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     job = null;
     calm();
   }
-  const plan = () => {
+  const plan = (d = doc) => {
     laidW = paper.clientWidth;
     laidH = paper.clientHeight;
     const { spread, ...o } = layoutFor({ width: laidW, height: laidH, layout: view.layout, zoom: view.zoom, transpose: prefs.transpose });
-    return { o: o as LayoutOptions, spread, layout: view.layout };
+    return { o: { ...o, bpm: d?.bpm } as LayoutOptions, spread, layout: view.layout };
   };
   /** Take the pages of a drawing. When the one with the bar to show is there it replaces what is on the screen; `fresh`
    *  goes before that when the score was read (again): its ids, times and sound are new. */
@@ -560,7 +573,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     if (!engine || !score || dead) return;
     const j = begin(), p = plan();
     try {
-      await engine.layout(score, p.o, { signal: j.signal, more: pagesTo(p, () => cur, retake) });
+      await engine.layout(score, p.o, { signal: j.signal, more: pagesTo(p, () => cur, swap) });
     } catch (e) {
       if (j.signal.aborted) return;
       console.error(e);
@@ -571,21 +584,20 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       ended(j);
     }
   }
-  function drawCheck() {
-    const l = root.classList.contains("checking") ? doc?.check ?? [] : [];
-    pic.setCheck(l.length ? new Set(l.flatMap((c) => marks!.measures.find((x) => x.bar === c.bar)?.id ?? [])) : null);
-  }
-  /** The open score was read again (another transposition, a new engine): the playing goes on where it is. */
-  function retake(s: Rendered, m: Marks) {
-    const pos = player.position, was = player.state;
-    take(s, m);
-    player.load(events(), m.end);
-    player.setRate(prefs.rate);
+  const markChecks = () => pic.setCheck(root.classList.contains("checking") ? new Set(doc!.check!.flatMap((c) => marks!.measures.find((m) => m.bar === c.bar)?.id ?? [])) : null);
+  /** The open score as the engine read it again (transposed, or by a new engine: its bars and notes have new ids). The
+   *  place is kept and it plays on. */
+  function swap(r: Rendered, m: Marks) {
+    const pos = player.position, on = player.state === "playing";
+    take(r, m);
+    swapping = true;
+    try { player.load(events(), m.end); } finally { swapping = false; }
     applyLoop();
-    drawCheck();
+    markChecks();
     cur = -1;
     player.seek(pos);
-    if (was === "playing") player.play();
+    if (on) player.play();
+    if (on && player.state !== "playing") drawState("paused"); // it has nothing to play now
     drawControls();
   }
   function setZoom(z: number) {
@@ -609,6 +621,8 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     marks = m;
     names = barNames(doc!.xml, marks.bars);
     meters = barMeters(doc!.xml, marks.bars);
+    unit = tempoUnit(doc!.xml);
+    from = hasTempo(doc!.xml) || (doc!.bpm && !doc!.estimated) ? "mark" : doc!.bpm ? "estimate" : "none";
     midi = r.midi;
     staves = smfStaves(r.midi);
     firstPass = new Map();
@@ -800,7 +814,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     checks.set(d.check ?? [], d.bar);
     root.classList.toggle("checking", !!d.check?.length);
     applyLoop();
-    drawCheck();
+    markChecks();
     share.hidden = !d.written;
     drawStar();
     drawTimes(true);
@@ -834,7 +848,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       }
       hash = scoreHash(d.xml);
       prefs = loadPrefs(hash);
-      const j = begin(), p = plan();
+      const j = begin(), p = plan(d);
       const start = (m: Marks) => (d.bar === undefined ? 0 : Math.max(0, m.measures.findIndex((x) => x.bar === d.bar)));
       let r: Rendered | null = null;
       try {

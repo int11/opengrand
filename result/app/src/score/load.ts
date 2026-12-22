@@ -23,6 +23,8 @@ export interface LayoutOptions {
   noHeader?: boolean;
   /** semitones up (down < 0), -12..12: applied when the score is loaded (the sound and the picture) */
   transpose?: number;
+  /** quarters a minute for a score that names no tempo (read by load(); without it such a score plays at 120) */
+  bpm?: number;
 }
 /** What a score is, beside its picture. */
 export interface Head {
