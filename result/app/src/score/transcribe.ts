@@ -548,7 +548,7 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
 
   // key: one for the piece, more when parts of it stand in their own
   let keys: { tick: number; key: Key }[];
-  if (o.key) keys = [{ tick: -pickup, key: keyOf(o.key.fifths, o.key.minor) }];
+  if (o.key) keys = [{ tick: 0 - pickup, key: keyOf(o.key.fifths, o.key.minor) }];
   else {
     const lead = pickup > 0 ? 1 : 0;
     const last = ticks.length ? ticks[ticks.length - 1] + shift : 0;
@@ -556,7 +556,7 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
     columns.forEach((c, i) => {
       for (const n of c) perBar[Math.floor((ticks[i] + shift) / measureTicks) + lead].push({ pitch: n.pitch, weight: Math.min(2000, Math.max(50, n.off - n.on)) / qms });
     });
-    keys = keySections(perBar).map((k) => ({ tick: k.bar ? (k.bar - lead) * measureTicks : -pickup, key: k.key }));
+    keys = keySections(perBar).map((k) => ({ tick: k.bar ? (k.bar - lead) * measureTicks : 0 - pickup, key: k.key }));
   }
   const key = keys[0].key;
 
