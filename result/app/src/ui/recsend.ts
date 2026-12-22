@@ -22,6 +22,9 @@ export const PIANO_RC: Record<number, string> = {
   [RecorderRc.Exists]: "This part already has a recording.",
 };
 
+/** CONNECT was answered within 50 ms in the field */
+export const REBIND_RETRY = { tries: 3, ms: 350 };
+
 /** the part a recording goes to: the piano's now, or part 1 */
 export type RecPart = 0 | typeof REC_PART_NOW;
 
@@ -49,6 +52,13 @@ export function recSender(store: ParamStore, pb: UsbPlayback, m: PianoModel, say
   // R3) and closes when the NOR write ends: asked again a few times (field 2026-11-24: Play right after a KSO import)
   const op = async (opCmd: number, arg = 0): Promise<boolean> => {
     let rc = await m.rec!.command(opCmd, arg);
+    // not bound: the stock let go of this app without a word (its 16-bit clock wrapped while it waited for an ACK, field
+    // 2026-12-23: 「● record」 refused). The answer makes the connection CONNECT again (session.ts onRebind) - then once
+    // more; what another device really holds stays refused
+    for (let i = 0; rc === RecorderRc.NotBound && i < REBIND_RETRY.tries; i++) {
+      await new Promise((r) => setTimeout(r, REBIND_RETRY.ms));
+      rc = await m.rec!.command(opCmd, arg);
+    }
     for (let i = 0; rc === RecorderRc.Busy && i < BUSY_RETRY.tries; i++) {
       await new Promise((r) => setTimeout(r, BUSY_RETRY.ms));
       rc = await m.rec!.command(opCmd, arg);

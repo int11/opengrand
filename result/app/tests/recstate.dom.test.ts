@@ -14,7 +14,7 @@ const { musicScreen } = await import("../src/ui/screens.ts");
 (await import("../src/i18n.ts")).setLang("en");
 globalThis.fetch = (async () => new Response(JSON.stringify({ version: 1, pieces: [] }))) as typeof fetch;
 
-type Setup = { ctl: boolean; store?: number; part?: number; parts?: number[]; state?: number };
+type Setup = { ctl: boolean; store?: number; part?: number; parts?: number[]; state?: number; unbound?: number };
 const HEAD = [0xf0, 0x7d, 0x43, 0x41, 0x37, 0x39];
 
 /** The core: parts = bit 0 part 1, bit 1 part 2 of each song; `lost` = what a standby would record over unasked. */
@@ -55,6 +55,7 @@ async function world(o: Setup) {
       const cmd = m[8]!, arg = (m[9]! << 7) | m[10]!;
       const no = (rc: number) => say(0x5e, [2, rc, cmd]);
       p.sent.push(`op ${cmd}`);
+      if (cmd === 8 && (o.unbound ?? 0) > 0) return o.unbound!--, no(9);
       if (cmd === 8 && (p.state >= 3 || p.store)) return no(4);
       if (cmd === 8 && p.parts[p.sel]! & (1 << p.part) && !(arg & 0x100)) return no(11);
       no(0);
@@ -172,4 +173,20 @@ test("both hands go into one song, on both: part 1 then 2, part 2 then 1, the ro
     w.el.remove();
     await tick(10);
   }
+});
+
+test("the piano let go of this app without a word: ● is asked again once it is bound, and refused where it stays so", async () => {
+  const w = await world({ ctl: true, unbound: 1 });
+  await w.rec();
+  await tick(400);
+  assert.deepEqual(w.p.sent.filter((s) => s.startsWith("op 8")), ["op 8", "op 8"]);
+  assert.equal(w.p.state, 3, "it stands by");
+  assert.equal(w.q("#rec-note").textContent, "");
+  w.el.remove();
+  const x = await world({ ctl: true, unbound: 99 });
+  await x.rec();
+  await tick(1400);
+  assert.equal(x.p.sent.filter((s) => s === "op 8").length, 4);
+  assert.equal(x.q("#rec-note").textContent, "The piano is controlled by another device.");
+  x.el.remove();
 });

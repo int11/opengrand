@@ -113,7 +113,7 @@ export type ConnEvent =
   | { type: "synced"; gen: number; model: string; version: string } // dump end (session -> ready)
   | { type: "displaced"; gen: number } // 7E 01 00
   | { type: "invited"; gen: number } // 7E 01 01 from the piano: CONNECT again + re-sync
-  | { type: "rebind"; gen: number; why: RebindReason } // the piano may have dropped our binding (PianoSession.onRebind)
+  | { type: "rebind"; gen: number; why: RebindReason; later?: boolean } // the piano may have dropped our binding (PianoSession.onRebind)
   | { type: "closed"; gen: number } // link closed
   | { type: "failed"; gen: number; error: string } // connect() / takeControl() / open rejected
   | { type: "wakeStart"; gen: number }
@@ -215,7 +215,7 @@ function step(s: ConnState, ev: ConnEvent): { state: ConnState; effects: Effect[
     case "rebind":
       // connecting / syncing / retaking: the CONNECT under way answers it; displaced: another device holds control
       if (s.phase !== "ready" && s.phase !== "waking") return same;
-      if (ev.why === "notBound" && s.rebound) return same; // once: no CONNECT loop if CONNECT does not bind
+      if (ev.why === "notBound" && s.rebound && !ev.later) return same; // once: no CONNECT loop if CONNECT does not bind
       return { state: go(s, "retaking", { rejoin: true, rebound: true }), effects: [{ type: "retake" }] };
     case "identified":
       if (s.phase === "connecting") return { state: go(s, "syncing"), effects: [] };
@@ -385,6 +385,9 @@ export const BOOT_NOTICE = { windowMs: 120000 };
  * ~10-20 s after power-on; the first attempts come soon, then every 30 s while the app stays open.
  */
 export const AUTO_RECONNECT = { delaysMs: [3000, 5000, 10000, 15000, 30000] } as const;
+
+/** A "not bound" this long after the last automatic re-bind re-binds once more. */
+export const REBIND_AGAIN_MS = 30000;
 
 /** Android shell default for `openRetry`. */
 export const OPEN_RETRY = { delaysMs: [1000, 2000, 3000] } as const;
@@ -677,7 +680,14 @@ export class ConnectionManager {
       }
     };
     const offInvite = s.onInvite(() => this.dispatch({ type: "invited", gen }));
-    const offRebind = s.onRebind((why) => this.dispatch({ type: "rebind", gen, why }));
+    // the stock can let go of this app again and again (its 16-bit clock wraps every 131 s): a 「not bound」 long after
+    // the last automatic re-bind is a new one
+    let bound = -Infinity;
+    const offRebind = s.onRebind((why) => {
+      const later = Date.now() - bound > REBIND_AGAIN_MS;
+      if (later || why !== "notBound") bound = Date.now();
+      this.dispatch({ type: "rebind", gen, why, later });
+    });
     const offState = s.onState((st) => {
       if (st === "syncing") this.dispatch({ type: "identified", gen });
       else if (st === "ready") {

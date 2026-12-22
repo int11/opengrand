@@ -85,6 +85,7 @@ const TABLE: [ConnState, ConnEvent, Phase, string[]][] = [
     [at("ready"), { type: "rebind", gen: G - 1, why }, "ready", []],
   ]),
   [at("ready", { rebound: true }), { type: "rebind", gen: G, why: "notBound" }, "ready", []], // once
+  [at("ready", { rebound: true }), { type: "rebind", gen: G, why: "notBound", later: true }, "retaking", ["retake"]], // long after: a new one
   [at("ready", { rebound: true }), { type: "rebind", gen: G, why: "apply" }, "retaking", ["retake"]], // each swap is new
   [at("ready", { rebound: true }), { type: "rebind", gen: G, why: "identity" }, "retaking", ["retake"]],
   // session events
