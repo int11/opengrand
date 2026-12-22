@@ -24,6 +24,7 @@ const ROWS: readonly (readonly [string, string, string])[] = [
   ["More than one instrument was found.", "複数の楽器パートが見つかりました。", "악기가 둘 이상 나왔습니다."],
   ["Read as triplets to fit the bar: {bars}", "小節に合うよう3連符として読んだ小節: {bars}", "길이가 맞도록 셋잇단음표로 읽은 마디: {bars}"],
   ["Extra rests taken out: {bars}", "余分な休符を取り除いた小節: {bars}", "남는 쉼표를 뺀 마디: {bars}"],
+  ["This file could not be opened.", "このファイルを開けませんでした。", "이 파일을 열지 못했습니다."],
   ["Copied", "コピーしました", "복사했습니다"],
   ["Could not copy", "コピーできませんでした", "복사하지 못했습니다"],
   ["Sheet music from a PDF or photo", "PDF や写真から楽譜を作る", "PDF나 사진으로 악보 만들기"],

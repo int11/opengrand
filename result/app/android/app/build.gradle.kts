@@ -33,6 +33,7 @@ android {
 // Sync, not Copy: hashed bundle names change per build and Copy would keep the old ones in the APK
 val copyWeb by tasks.registering(Sync::class) {
     from("../../dist")
+    exclude("**/*.map") // for debugging in a browser, several times the size of the app
     into("build/generated/www/www")
 }
 tasks.named("preBuild") { dependsOn(copyWeb) }

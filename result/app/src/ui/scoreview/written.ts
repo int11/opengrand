@@ -2,7 +2,8 @@
 import { t } from "../../i18n.ts";
 import { barMs, quarterMs, toSmf, type Meter, type Recording } from "../../score/capture.ts";
 import { keyName } from "../../score/key.ts";
-import { toMusicXml } from "../../score/musicxml.ts";
+import { ScoreTooLongError } from "../../score/transcribe.ts";
+import { writeScore, type Score } from "../../score/writescore.ts";
 import type { WriteReply } from "../../score/writeworker.ts";
 import { recordings, type RecordingInfo } from "../../state/recordings.ts";
 import type { ScoreSource } from "../scorerec.ts";
@@ -28,12 +29,12 @@ export function originOf(rec: Recording, m: Meter, metronome: boolean): number |
   return Math.max(0, Math.floor((first + quarterMs(m) / 2) / bar)) * bar;
 }
 
-type Score = ReturnType<typeof toMusicXml>;
-const jobOf = ({ rec, title, opts }: ScoreSource) => ({ rec, opts: { title, grid: "auto" as const, pedal: true, ...opts } });
+const jobOf = ({ rec, title, opts, smf }: ScoreSource) => ({ rec, opts: { title, grid: "auto" as const, pedal: true, ...opts }, own: !smf });
 
+/** Throws ScoreTooLongError for a song file that lasts too long; what was played here is always written. */
 export function writeDown(src: ScoreSource): Take {
-  const { rec, opts } = jobOf(src);
-  return takeOf(src, toMusicXml(rec, opts));
+  const { rec, opts, own } = jobOf(src);
+  return takeOf(src, writeScore(rec, opts, own));
 }
 
 declare const __SCORE_WORKER__: string | undefined;
@@ -46,24 +47,31 @@ export function _setWriteWorkerForTests(w: (() => Worker) | null): void { startW
 export const SLOW_NOTES = 150;
 export const slow = (src: ScoreSource): boolean => !!startWorker && src.rec.notes.length >= SLOW_NOTES;
 
+/** A song file still not written down after this is given up. 10,000 notes take 1 s on a desktop PC. */
+export const WRITE_LIMIT = { ms: 5 * 60_000 };
+
 /** writeDown() beside the page when it is long: `busy` is called first. Where the worker cannot run, on the page. */
 export async function writeDownAsync(src: ScoreSource, busy?: () => void): Promise<Take> {
   if (!slow(src)) return writeDown(src);
   busy?.();
   let w: Worker | null = null;
+  let limit: ReturnType<typeof setTimeout> | undefined;
   try {
     const got = await new Promise<WriteReply>((ok, no) => {
       w = startWorker!();
       w.onmessage = (e: MessageEvent<WriteReply>) => ok(e.data);
       w.onerror = (e) => no(new Error(e.message || "the worker did not start"));
       w.postMessage(jobOf(src));
+      if (src.smf) limit = setTimeout(() => no(new ScoreTooLongError()), WRITE_LIMIT.ms);
     });
-    if ("error" in got) throw new Error(got.error);
+    if ("error" in got) throw got.tooLong ? new ScoreTooLongError() : new Error(got.error);
     return takeOf(src, got);
   } catch (e) {
+    if (e instanceof ScoreTooLongError) throw e; // the page would stand still for as long
     console.warn("[score] written down on the page:", e);
     return writeDown(src);
   } finally {
+    clearTimeout(limit);
     (w as Worker | null)?.terminate();
   }
 }

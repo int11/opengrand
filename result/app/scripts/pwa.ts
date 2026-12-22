@@ -2,8 +2,9 @@
 //   manifest.webmanifest, icon-192.png, icon-512.png, icon-maskable-512.png, sw.js
 // Icons are drawn here (a keyboard octave on the app's accent colour, ICON) and
 // encoded as PNG with node:zlib — no image tooling needed.
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { createHash } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 
 export const THEME = "#191919"; // styles.css --bar (dark theme: browser / status bar)
@@ -115,17 +116,18 @@ export function manifest(version: string) {
   };
 }
 
-/** Service worker source with its version and precache list filled in. */
-export function serviceWorker(version: string, precache: string[]): string {
+/** Service worker source with its version, precache list and the files it keeps besides filled in. */
+export function serviceWorker(version: string, precache: string[], later: string[] = []): string {
   const tpl = readFileSync(new URL("./sw.js", import.meta.url), "utf8");
-  return tpl.replace('"__VERSION__"', JSON.stringify(version)).replace("const PRECACHE = __PRECACHE__;", `const PRECACHE = ${JSON.stringify(precache)};`);
+  return tpl.replace('"__VERSION__"', JSON.stringify(version)).replace("const PRECACHE = __PRECACHE__;", `const PRECACHE = ${JSON.stringify(precache)};`).replace("const LATER = __LATER__;", `const LATER = ${JSON.stringify(later)};`);
 }
 
 /**
  * Write manifest, icons and sw.js into `dir`. `assets` are the other built
- * files to precache (index.html, hashed js/css). Returns the files written.
+ * files to precache (index.html, hashed js/css), `later` those the page loads when it needs them (kept as well, but the
+ * install does not depend on them). Call it last: everything in `dir` counts for the version. Returns the files written.
  */
-export function emitPwa(dir: string, { version, assets }: { version: string; assets: string[] }): string[] {
+export function emitPwa(dir: string, { version, assets, later = [] }: { version: string; assets: string[]; later?: string[] }): string[] {
   const files: Record<string, string | Buffer> = {
     "manifest.webmanifest": JSON.stringify(manifest(version), null, 2) + "\n",
     "icon-192.png": drawIcon(192),
@@ -134,14 +136,19 @@ export function emitPwa(dir: string, { version, assets }: { version: string; ass
   };
   for (const [name, data] of Object.entries(files)) writeFileSync(join(dir, name), data);
   const precache = ["./", ...assets, ...Object.keys(files)];
-  // the cache name changes whenever any precached file does
-  writeFileSync(join(dir, "sw.js"), serviceWorker(`${version}-${hashOf(assets)}`, precache));
+  // the cache name changes whenever any file does
+  writeFileSync(join(dir, "sw.js"), serviceWorker(`${version}-${hashOf(dir)}`, precache, later));
   return [...Object.keys(files), "sw.js"];
 }
 
-function hashOf(list: string[]): string {
-  // the asset names already carry content hashes; fold them into a short tag
-  let h = 0;
-  for (const c of list.join("|")) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0;
-  return (h >>> 0).toString(36);
+/** One tag for everything in `dir`: the names, and the content of the files whose name does not carry its hash. */
+function hashOf(dir: string): string {
+  const h = createHash("sha256");
+  const files = readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name)).sort();
+  for (const f of files) {
+    if (/\.map$/.test(f) || f === join(dir, "sw.js")) continue;
+    h.update(`${f.slice(dir.length)}\n`);
+    if (!/-[A-Z0-9]{8}\.(js|css|wasm)$/.test(f)) h.update(readFileSync(f));
+  }
+  return h.digest("hex").slice(0, 10);
 }

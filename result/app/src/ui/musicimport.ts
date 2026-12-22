@@ -16,6 +16,7 @@ import { h } from "./dom.ts";
 import type { ScoreOpen } from "./fullviews.ts";
 import { keptOpen } from "./musicimported.ts";
 import { songFileScore } from "./recscore.ts";
+import { openLayer } from "./scoreview/layers.ts";
 
 type Kept = ImportData["open"];
 /** A finished score: keep it and open it. `from`: what its row says it was. */
@@ -28,10 +29,17 @@ export interface Importer {
   /** the extensions (lower case) and, for a file without one, the MIME types it takes */
   ext: RegExp;
   mime: RegExp;
-  mount(done: Done): { el: HTMLElement; add(files: File[]): void; dispose(): void };
+  mount(done: Done): { el: HTMLElement; add(files: File[]): void | Promise<void>; dispose(): void };
 }
 
-export const bytesOf = async (f: File): Promise<Uint8Array> => new Uint8Array(await f.arrayBuffer());
+/** Throws an Error with the reason to show: the file was moved, or is in a cloud folder that is offline. */
+export const bytesOf = async (f: File): Promise<Uint8Array> => {
+  try {
+    return new Uint8Array(await f.arrayBuffer());
+  } catch {
+    throw new Error(t("This file could not be opened."));
+  }
+};
 
 export const IMPORTERS: Importer[] = [
   {
@@ -48,9 +56,9 @@ export const IMPORTERS: Importer[] = [
       return {
         el: p.el, dispose: p.dispose,
         // several pages dropped at once come in any order: by name, numbers as numbers, as the screen's own field does
-        add: (files) => {
+        add: async (files) => {
           const pages = [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-          void Promise.all(pages.map(async (f) => ({ name: f.name, data: await bytesOf(f) }))).then(p.add);
+          p.add(await Promise.all(pages.map(async (f) => ({ name: f.name, data: await bytesOf(f) }))));
         },
       };
     },
@@ -74,7 +82,7 @@ async function titleOf(name: string, data: Uint8Array): Promise<string> {
     try {
       return scoreTitle(await readScoreFile(data)) || plain;
     } catch (e) {
-      throw e instanceof ScoreFileError ? new Error(t("This file is not a MusicXML score.")) : e;
+      throw e instanceof ScoreFileError ? new Error(e.code === "big" ? t("This score is too large to open.") : t("This file is not a MusicXML score.")) : e;
     }
   }
   const s = songFileScore(name, data);
@@ -111,20 +119,32 @@ function build(ctx: AppContext): { add(files: File[]): void } {
   const body = h("div", {});
   let on: { by: Importer; panel: ReturnType<Importer["mount"]> } | null = null;
 
-  const close = () => {
-    if (typeof dlg.close === "function" && dlg.open) dlg.close();
-    else gone();
-  };
+  const busy = () => !!body.querySelector("progress");
+  // at once, not at the dialog's own `close` event: that comes later, when the score's layer is already over this one
   const gone = () => {
+    if (over) return;
+    over = true;
+    layer.close();
+    if (typeof dlg.close === "function" && dlg.open) dlg.close();
     on?.panel.dispose();
     on = null;
     dlg.remove();
     sheet = null;
   };
+  // Back closes the sheet, as Escape does; a conversion that has been running for minutes is not thrown away
+  let over = false;
+  const back = () => {
+    if (over) return;
+    if (!busy()) return gone();
+    status.textContent = t("Still working. Press Cancel to stop it.");
+    // not from in here: the layers are being closed down to where the page went back to
+    setTimeout(() => { if (!over) layer = openLayer(back); }, 0);
+  };
+  let layer = openLayer(back);
   /** Keep, then open: the list behind the score is right when the user comes back. */
   const finish = async (open: Kept, title: string, from: string) => {
     const go = (o: ScoreOpen) => {
-      close();
+      gone();
       ctx.views!.openScore(o);
     };
     let id: string;
@@ -180,7 +200,9 @@ function build(ctx: AppContext): { add(files: File[]): void } {
     const first = by.find((x) => x.to && x.to !== "score")?.to as Importer | undefined;
     if (first) {
       mount(first);
-      on!.panel.add(by.filter((x) => x.to === first).map((x) => x.f));
+      void Promise.resolve(on!.panel.add(by.filter((x) => x.to === first).map((x) => x.f))).catch((e) => {
+        if (!over) status.textContent = `${files.map((f) => f.name).join(", ")}: ${(e as Error)?.message || e}`;
+      });
     }
     if (none.length) status.textContent = t("This kind of file cannot be imported: {name}", { name: none.join(", ") });
     else if (scores.length) void scoreFiles(scores);
@@ -220,7 +242,7 @@ function build(ctx: AppContext): { add(files: File[]): void } {
   }, true);
   // Escape does not throw away a conversion that has been running for minutes; Cancel and Close do
   dlg.addEventListener("cancel", (e) => {
-    if (body.querySelector("progress")) e.preventDefault();
+    if (busy()) e.preventDefault();
   });
   dlg.addEventListener("close", gone);
   const show = () => {
@@ -228,7 +250,7 @@ function build(ctx: AppContext): { add(files: File[]): void } {
     else dlg.setAttribute("open", "");
   };
   dlg.append(h("h3", { id: "import-title" }, t("Import")), body, status, input,
-    h("button", { type: "button", "data-act": "import-close", onclick: close }, t("Close")));
+    h("button", { type: "button", "data-act": "import-close", onclick: gone }, t("Close")));
   document.body.append(dlg);
   show();
   return { add };
