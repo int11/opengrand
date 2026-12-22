@@ -35,7 +35,8 @@ test("the shell loads the bundle where the build copies dist", () => {
   const gradle = readFileSync(new URL("android/app/build.gradle.kts", root), "utf8");
   assert.match(gradle, /from\("\.\.\/\.\.\/dist"\)/);
   assert.match(gradle, /into\("build\/generated\/www\/www"\)/);
-  assert.match(kt["MainActivity.kt"]!, /"https:\/\/appassets\.androidplatform\.net\/assets\/www\/index\.html"/);
+  assert.match(kt["MainActivity.kt"]!, /loadUrl\("\$\{ShellPolicy\.ORIGIN\}\/assets\/www\/index\.html"\)/);
+  assert.match(readFileSync(new URL("android/app/src/main/java/dev/ca79ng/shell/ShellPolicy.kt", root), "utf8"), /ORIGIN = "https:\/\/appassets\.androidplatform\.net"/);
   // index.html references its assets relatively, so the /assets/www/ prefix works
   const html = readFileSync(new URL("index.html", root), "utf8");
   assert.doesNotMatch(html, /(src|href)="\//);
