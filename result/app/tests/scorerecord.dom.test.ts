@@ -158,6 +158,24 @@ test("nothing played = nothing shown, no clicks when both are off; without a cou
   assert.equal(state(), "setup");
 });
 
+test("metronome and count-in both off: the tempo is looked for in the playing, not taken from the setting", async () => {
+  prefs({ bpm: 60 });
+  const s = await setup();
+  s.views.openRecord();
+  s.act("rec-shutter");
+  const t0 = performance.now();
+  for (let i = 0; i < 16; i++) {
+    while (performance.now() - t0 < i * 200) await tick(2);
+    s.piano.send(Uint8Array.of(0x90, 60 + (i % 5), 90));
+    await tick(80);
+    s.piano.send(Uint8Array.of(0x80, 60 + (i % 5), 0));
+  }
+  s.act("rec-shutter");
+  await tick(30);
+  const bpm = Number(/♩ = (\d+)/.exec(s.q('[data-out="rec-summary"]').textContent!)?.[1]);
+  assert.ok([75, 150, 300].some((v) => Math.abs(bpm - v) < v * 0.06), `a note every 200 ms, got ${bpm}`);
+});
+
 test("saving: under the name given, once; then renamed in place; the score opens over it and comes back", async () => {
   prefs({});
   const kept = store();

@@ -114,7 +114,8 @@ test("ties: a note held over the barline is tied; rests fill gaps; an empty bar 
   const rh = notes.filter((n) => n.staff === 1);
   assert.deepEqual(rh.map((n) => [n.mi, n.pos, n.rest ? "rest" : n.step + n.octave, n.type, n.tieStart, n.tieStop]), [
     [0, 0, "C5", "quarter", false, false],
-    [0, 1, "rest", "half", false, false],
+    [0, 1, "rest", "quarter", false, false], // no rest across the middle of the bar
+    [0, 2, "rest", "quarter", false, false],
     [0, 3, "G5", "quarter", true, false],
     [1, 0, "G5", "quarter", false, true],
     [1, 1, "F5", "quarter", false, false],

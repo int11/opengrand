@@ -105,7 +105,7 @@
 .file-txt > .file-name { display: block; }
 .file-sub { display: block; margin-top: 2px; color: var(--dim); font-size: var(--fs-sub); }
 /* what a long read says (percent) stays in sight while the list scrolls */
-.music .pane-result:not(:empty) { position: -webkit-sticky; position: sticky; top: 60px; z-index: 2; margin: 0 0 6px; padding: 10px 14px; border-radius: 8px; background: var(--s2); color: var(--ink); }
+.music .pane-result:not(:empty) { position: -webkit-sticky; position: sticky; top: 60px; z-index: 2; margin: 8px 0 6px; padding: 10px 14px; border-radius: 8px; background: var(--s2); color: var(--ink); }
 #builtin-pane > .card { margin-bottom: 24px; }
 
 /* ---- dock ---- */

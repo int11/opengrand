@@ -210,7 +210,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     timer = null;
     const rec = c.stop();
     if (!rec.notes.length) return false;
-    const src: ScoreSource = { rec, title: t("Recording {date}", { date: stamp(new Date()) }), opts: { follow: true, meter, origin: originOf(rec, meter, prefs.metronome) } };
+    const src: ScoreSource = { rec, title: t("Recording {date}", { date: stamp(new Date()) }), opts: { follow: true, meter, origin: originOf(rec, meter, prefs.metronome), free: !prefs.metronome && !prefs.countIn } };
     res = { src, take: writeDown(src), id: null };
     return true;
   }

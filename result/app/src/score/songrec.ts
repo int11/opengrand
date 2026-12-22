@@ -4,9 +4,13 @@
 // Grid: a recorder song is played against the piano's tempo (its metronome); its SMF carries that tempo and the time
 // signature (protocol/kso.ts ksoToSmf, as the piano's own "save as SMF"). With a time signature the times are laid on
 // that grid - one fixed tempo, the first one, for the whole song, so ticks map 1:1 to beats whatever tempo changes the
-// song has - bar 1 at the first bar that holds a note (the empty lead bar of the piano's SMF and silent bars before the
-// playing are dropped), and the transcriber follows no tempo (follow: false). Without a time signature (an SMF from
-// elsewhere) the times follow the file's tempo map and the transcriber estimates tempo and meter itself.
+// song has - bar 1 at the first bar that holds a note, and the transcriber follows no tempo (follow: false). A first
+// note struck up to a 32nd early belongs to the bar it is early for. The silent bars around the playing (the empty lead
+// bar of the piano's SMF, bars waited before the first note or before stop) are not written, so the score can have
+// fewer bars than the piano shows for the song; every note is there.
+// Without a time signature (an SMF from elsewhere), or when the playing does not keep to the grid (a song recorded with
+// the metronome off still carries a tempo: onGrid), the times follow the file's tempo map and the transcriber estimates
+// tempo and meter itself.
 // Notes: note on / off on every channel but 10 (drums); pedals: CC 64 / 66 / 67.
 import { ksoToSmf, parseKso, readSmf } from "../protocol/kso.ts";
 import { recordingOf, type Meter, type Recording, type TimedMessage } from "./capture.ts";
@@ -25,7 +29,8 @@ export interface SongScore {
 }
 
 export interface SongScoreOptions {
-  /** false = ignore the song's grid and let the transcriber estimate tempo and meter (default true) */
+  /** true = use the song's grid (when it has a time signature), false = let the transcriber estimate tempo and meter;
+   * default: the grid when the playing keeps to it */
   grid?: boolean;
 }
 
@@ -35,6 +40,23 @@ const DRUMS = 9;
 function bpmOf(us: number): number {
   const bpm = 60_000_000 / us;
   return Math.abs(bpm - Math.round(bpm)) < 0.02 ? Math.round(bpm) : Math.round(bpm * 100) / 100;
+}
+
+/** Below this share the onsets have nothing to do with the song's tempo. Library pieces from a synthetic player: all 124
+ * on the grid with a metronome, 1 to 10 of 124 without one against an unrelated tempo (typically 0.06). */
+const ON_GRID = 0.25;
+/** Fewer onsets than this can fall on a grid, or beside it, by chance. */
+const ENOUGH = 30;
+
+/** Whether onsets (in quarters) keep to a grid: how strongly they gather at one place within a quarter or an even part
+ * of it. True when there are too few to tell. */
+export function onGrid(quarters: number[]): boolean {
+  if (quarters.length < ENOUGH) return true;
+  return [1, 2, 3, 4, 5, 6, 8].some((k) => {
+    let c = 0, s = 0;
+    for (const q of quarters) { c += Math.cos(2 * Math.PI * k * q); s += Math.sin(2 * Math.PI * k * q); }
+    return Math.hypot(c, s) / quarters.length >= ON_GRID;
+  });
 }
 
 const printable = (s: string) => s.replace(/[^\x20-\x7e]/g, "").trim();
@@ -61,7 +83,8 @@ export function smfToSong(smf: Uint8Array, o: SongScoreOptions = {}): SongScore 
     } else if (e.meta === 0x03 && !name) name = printable(new TextDecoder("latin1").decode(e.data));
   }
   const us0 = (tempos.find((t) => t.tick <= firstNote) ?? tempos[0])?.us ?? 500_000;
-  const grid = (o.grid ?? true) && !!sig;
+  const onsets = () => sorted.filter(isNoteOn).map((e) => e.tick).filter((t, i, a) => !i || t > a[i - 1]).map((t) => t / ppq);
+  const grid = !!sig && (o.grid ?? onGrid(onsets()));
 
   // tick -> ms: one tempo on the grid; else the tempo map
   let ms: (tick: number) => number;
@@ -96,7 +119,7 @@ export function smfToSong(smf: Uint8Array, o: SongScoreOptions = {}): SongScore 
   if (grid) {
     meter = { bpm: bpm0, beats: sig!.num, beatType: sig!.den };
     const barTicks = (ppq * 4 * sig!.num) / sig!.den;
-    origin = ms(Math.floor(firstNote / barTicks) * barTicks);
+    origin = ms(Math.floor((firstNote + ppq / 8) / barTicks) * barTicks);
   }
   const rec = recordingOf(timed, { meter, countIn: origin, length: ms(end) });
   const opts: TranscribeOptions = grid ? { meter, origin, follow: false } : {};
