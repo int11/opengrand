@@ -112,7 +112,7 @@ test("Verovio reads the transcription: bars drawn, its MIDI plays every transcri
   });
 });
 
-test("a pedal changed at every chord: one line with notches (no Ped. / * signs on top of each other), and every change is still played", () => {
+test("a pedal changed at every chord: a drawn line for each press (no Ped. / * signs on top of each other), and every change is still played", () => {
   const ev: { t: number; msg: Uint8Array }[] = [];
   for (let b = 0; b < 16; b++) {
     const t = b * 1000;
@@ -126,7 +126,8 @@ test("a pedal changed at every chord: one line with notches (no Ped. / * signs o
   const r = eng.load(xml, { width: 900, scale: 45 } as never)!;
   const svg = r.pages.join("");
   assert.doesNotMatch(svg, /#E65[05]/, "the Ped. and * glyphs");
-  assert.match(svg, /class="pedal/);
+  const lines = [...svg.matchAll(/class="pedal[^"]*">\s*<rect/g)].length; // an empty <g class="pedal"/> draws nothing
+  assert.ok(lines >= transcription.pedals.filter((p) => p.down).length, `${lines} lines drawn`);
   const cc = smfToEvents(r.midi).filter((e) => (e.msg[0] & 0xf0) === 0xb0 && e.msg[1] === 64);
   assert.equal(cc.length, transcription.pedals.length);
 });

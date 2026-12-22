@@ -99,10 +99,9 @@ export function transcriptionToMusicXml(tr: Transcription, o: { title?: string }
       while (pi < pedals.length && (pedals[pi].tick < limit || (inclusive && pedals[pi].tick === limit))) {
         const off = pedals[pi].tick - at;
         // a bracket line, not Ped. and * signs: a recording changes the pedal at almost every chord, and the signs of
-        // a release and the next press run into each other. A release and a press at the same place is one notch.
-        const change = !pedals[pi].down && pedals[pi + 1]?.down && pedals[pi + 1].tick === pedals[pi].tick;
-        const type = change ? "change" : pedals[pi].down ? "start" : "stop";
-        if (change) pi++;
+        // a release and the next press run into each other. Each press is its own line: Verovio draws nothing after
+        // the first type="change" of a line.
+        const type = pedals[pi].down ? "start" : "stop";
         L(`      <direction placement="below"><direction-type><pedal type="${type}" line="yes" sign="no"/></direction-type>${off ? `<offset>${off * D}</offset>` : ""}<staff>2</staff></direction>`);
         pi++;
       }
