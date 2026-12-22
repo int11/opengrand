@@ -14,7 +14,8 @@
 .omr-files { list-style: none; margin: 8px 0; padding: 0; counter-reset: page; }
 .omr-files li { display: flex; align-items: center; min-height: 52px; border-bottom: 1px solid var(--line, #2e2e2e); counter-increment: page; }
 .omr-files li::before { content: counter(page); flex: none; width: 28px; color: var(--dim, #a6a6a6); font-variant-numeric: tabular-nums; }
-.omr-files .omr-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the page number is often at the end of the name: wrap, never cut */
+.omr-files .omr-name { flex: 1; min-width: 0; padding: 8px 0; line-height: 1.3; overflow-wrap: anywhere; }
 .omr-files button { flex: none; width: 44px; min-height: 44px; margin-left: 4px; padding: 0; background: none; font-size: 18px; }
 .omr-files button:hover { background: var(--s2, #232323); }
 .omr-status:empty, .omr-said:empty { display: none; }
@@ -22,8 +23,8 @@
 .omr progress { display: block; margin: 12px 0 20px; }
 .omr-steps { margin: 12px 0; padding-left: 24px; }
 .omr-steps li { margin: 0 0 12px; }
-.omr-steps code { display: inline-block; max-width: 100%; margin-right: 8px; padding: 8px 12px; overflow-x: auto; white-space: nowrap; vertical-align: middle; border-radius: 8px; background: var(--s2, #232323); font-size: 14px; -webkit-user-select: all; user-select: all; }
-.omr-steps button { min-height: 44px; }
+.omr-steps code { display: inline-block; max-width: 100%; margin: 0 8px 8px 0; padding: 8px 12px; overflow-x: auto; white-space: nowrap; vertical-align: middle; border-radius: 8px; background: var(--s2, #232323); font-size: 14px; -webkit-user-select: all; user-select: all; }
+.omr-steps button { min-height: 44px; margin-bottom: 8px; }
 .omr-said { margin-left: 8px; color: var(--ok, #37c477); font-size: 14px; }
 .omr a { color: var(--teal, #35b5c1); }
 .omr-bars { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); grid-gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
