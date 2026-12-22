@@ -10,7 +10,11 @@
 //  4. hands: beam search over the onsets in time order; at each one the chord is cut at one pitch (upper part right
 //     hand, lower part left - hands do not cross inside one chord), cost = distance of each hand's mean pitch from
 //     where it was + a stretch penalty (> a fifth, steep > an octave) + a light pull to its side of middle C + a jump
-//     penalty - a bonus for cutting at the chord's widest gap.
+//     penalty - a bonus for cutting at the chord's widest gap. An octave (two neighbouring notes of the chord) has the
+//     widest gap of most chords, and one hand plays it as easily as two: cutting it costs when the same octave is
+//     struck just before or after (less so in a chord with other notes, or with a note inside the octave between), and
+//     either way of playing it costs when the octave before went the other way. A bare octave with none of these, as in
+//     two hands in unison, is cut like any other chord.
 //  5. voices and written lengths (voices.ts): a second voice where keys are held against moving ones.
 //  6. key: Temperley's profiles on the duration-weighted pitch classes; a long part in another key gets its own signature
 //     (key.ts).
@@ -213,23 +217,49 @@ export function chooseGrid(pos: number[], qms: number, grid: Grid): Map<number, 
 }
 
 interface Held { pitch: number; off: number }
-interface Hyp { cost: number; posR: number; posL: number; heldR: Held[]; heldL: Held[]; cut: number; up: Hyp | null }
+interface Hyp { cost: number; posR: number; posL: number; heldR: Held[]; heldL: Held[]; cut: number; /** the last octave: 1 = in one hand, 2 = one note each, 0 = none yet; and when */ oct: 0 | 1 | 2; octAt: number; up: Hyp | null }
 
 /** Costs of splitHands (per semitone where they multiply a distance), chosen on the tuning half of the library. */
-const HANDS = { near: 0.3, keep: 0.7, stretch: 0.25, side: 0.2, off: 7, gap: 0.45, jump: 1.5, jumpAt: 12, reach: 3, cross: 1, idle: 0.5 };
+const HANDS = { near: 0.3, keep: 0.7, stretch: 0.25, side: 0.2, off: 7, gap: 0.45, jump: 1.5, jumpAt: 12, reach: 3, cross: 1, idle: 0.5,
+  // an octave cut in two: in a chord with other notes, struck again bare, struck again otherwise; cut after one that
+  // was not, not cut after one that was
+  octave: 0.5, again: 7, againIn: 3, toTwo: 1, toOne: 4 };
+/** Octaves this far apart (ms) have nothing to do with each other. */
+const OCTAVE_MS = 3000;
 
 /** Staff (0 = right/treble, 1 = left/bass) for each note of each onset group (pitches sorted low to high). `times` = when
  * each group is struck and each of its keys let go: a hand cannot reach far from the keys it still holds. */
 export function splitHands(groups: number[][], beam = 24, times?: { t: number; off: number[] }[]): number[][] {
   const MID = 60, K = HANDS;
-  let hyps: Hyp[] = [{ cost: 0, posR: 67, posL: 50, heldR: [], heldL: [], cut: 0, up: null }];
+  let hyps: Hyp[] = [{ cost: 0, posR: 67, posL: 50, heldR: [], heldL: [], cut: 0, oct: 0, octAt: 0, up: null }];
   const none: Held[] = [];
+  const near = (a: number, b: number) => !times || Math.abs(times[a].t - times[b].t) < OCTAVE_MS;
   groups.forEach((ps, gi) => {
     const next: Hyp[] = [];
     const tm = times?.[gi];
     const sum = [0];
     for (const p of ps) sum.push(sum[sum.length - 1] + p);
     const n = ps.length;
+    // octaves of the chord as [lower, upper] index; cutting between two neighbours costs octaveCut[upper]
+    const octaves: [number, number][] = [];
+    const octaveCut: number[] = [];
+    ps.forEach((p, i) => {
+      const j = ps.indexOf(p + 12);
+      if (j < 0) return;
+      octaves.push([i, j]);
+      if (j > i + 1) return;
+      const beside = [gi - 1, gi + 1].filter((g) => groups[g] && near(g, gi)).map((g) => groups[g]);
+      // bare octaves that move are two hands in unison as often as one: a repeated one among them says nothing
+      const moving = n === 2 && beside.some((g) => g.length === 2 && g[1] - g[0] === 12 && g[0] !== p);
+      const again = !moving && beside.some((g) => g.includes(p) && g.includes(p + 12));
+      // struck again two onsets away, with only notes inside it between: a hand that holds the octave plays them
+      const inside = [-1, 1].some((d) => {
+        const mid = groups[gi + d], g = groups[gi + 2 * d];
+        return !!mid?.length && !!g && near(gi + 2 * d, gi) && g.includes(p) && g.includes(p + 12)
+          && mid.every((x) => x >= p && x <= p + 12) && mid.some((x) => x > p && x < p + 12);
+      });
+      octaveCut[j] = (n > 2 ? K.octave : 0) + (again && n === 2 ? K.again : again || inside ? K.againIn : 0);
+    });
     for (const h of hyps) {
       const hr = tm ? h.heldR.filter((x) => x.off > tm.t + 40) : none, hl = tm ? h.heldL.filter((x) => x.off > tm.t + 40) : none;
       // cut k: ps[0..k) left, ps[k..) right
@@ -260,6 +290,14 @@ export function splitHands(groups: number[][], beam = 24, times?: { t: number; o
         if (k && ps[k - 1] > h.posR) c += K.cross;
         // one voice each rather than a lone hand playing chords
         if (n > 1 && (!nR || !k)) c += K.idle;
+        // octaves
+        let oct: 0 | 1 | 2 = 0;
+        for (const [i, j] of octaves) {
+          if (i >= k || j < k) oct ||= 1;
+          else if (j === i + 1) oct = 2;
+        }
+        c += octaveCut[k] ?? 0;
+        if (oct && h.oct && oct !== h.oct && (!tm || tm.t - h.octAt < OCTAVE_MS)) c += oct === 2 ? K.toTwo : K.toOne;
         const hold = (i: number): Held => ({ pitch: ps[i], off: tm!.off[i] });
         next.push({
           cost: h.cost + c,
@@ -268,6 +306,8 @@ export function splitHands(groups: number[][], beam = 24, times?: { t: number; o
           heldR: tm && nR ? [...hr, ...ps.slice(k).map((_, i) => hold(k + i))] : hr,
           heldL: tm && k ? [...hl, ...ps.slice(0, k).map((_, i) => hold(i))] : hl,
           cut: k,
+          oct: oct || h.oct,
+          octAt: oct && tm ? tm.t : h.octAt,
           up: h,
         });
       }

@@ -93,6 +93,26 @@ test("hands: a right-hand line going below middle C stays on the treble staff (c
   assert.deepEqual(splitHands([[55, 59, 62, 74]]), [[1, 1, 1, 0]]);
 });
 
+test("hands: an octave played by one hand stays on one staff; two hands in unison do not share one", () => {
+  // a right-hand octave struck again and again, nothing in the left hand: the first one too
+  const bare = [[69, 81], [69, 81], [69, 81], [69, 81]];
+  assert.deepEqual(splitHands(bare), bare.map(() => [0, 0]));
+  // the same with times, and in the left hand
+  const at = (gs: number[][], ms: number, held: number) => gs.map((g, i) => ({ t: i * ms, off: g.map(() => i * ms + held) }));
+  assert.deepEqual(splitHands(bare, 24, at(bare, 600, 350)), bare.map(() => [0, 0]));
+  const low = [[36, 48], [36, 48], [36, 48]];
+  assert.deepEqual(splitHands(low, 24, at(low, 600, 350)), low.map(() => [1, 1]));
+  // over a left-hand note, an inner note between
+  const over = [[65, 69, 81], [74], [65, 69, 81], [74], [62, 69, 81], [72, 74], [62, 69, 81]];
+  assert.deepEqual(splitHands(over, 24, at(over, 300, 250)), [[1, 0, 0], [0], [1, 0, 0], [0], [1, 0, 0], [0, 0], [1, 0, 0]]);
+  // a bass key held under right-hand octaves that move
+  const held = [[41], [69, 81], [71, 83], [72, 84]];
+  assert.deepEqual(splitHands(held, 24, held.map((g, i) => ({ t: i * 400, off: g.map(() => (i ? i * 400 + 300 : 1600)) }))), [[1], [0, 0], [0, 0], [0, 0]]);
+  // a tune in unison an octave apart, with notes struck twice
+  const unison = [48, 50, 52, 53, 55, 55, 57, 55, 53, 53, 52, 50, 48].map((p) => [p, p + 12]);
+  assert.deepEqual(splitHands(unison, 24, at(unison, 400, 350)), unison.map(() => [1, 0]));
+});
+
 test("grid: per beat, triplets where the onsets are in thirds, straight where in halves; written as 3:2 tuplets", () => {
   assert.deepEqual([...chooseGrid([0, 1 / 3, 2 / 3, 1, 1.5, 2, 2.25, 2.5, 2.75, 3], 500, "auto")], [[0, 3], [1, 2], [2, 4], [3, 1]]);
   const rh = [...seq(0, 1 / 3, [60, 62, 64]), ...seq(1, 0.5, [65, 67]), ...seq(2, 1 / 3, [69, 67, 65]), { q: 3, d: 1, p: 64 }];
