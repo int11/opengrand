@@ -486,16 +486,23 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
     while (lo < hi) { const m = (lo + hi) >> 1; if (downs[m].t <= t) lo = m + 1; else hi = m; }
     return lo > 0 && downs[lo - 1].down;
   };
-  const pieces = (rest: boolean) => (from: number, to: number) => {
-    const bf = Math.floor(from / DIV), bt = Math.floor(to / DIV), tf = onTriplet(from), tt = onTriplet(to);
-    const tri = (b: number) => (b === bf && tf) || (b === bt && tt);
-    let c = 0;
-    for (let s = from; s < to; ) {
-      const e = Math.min(to, (Math.floor(s / measureTicks + 1e-9) + 1) * measureTicks);
-      c += noteValues(s, e - s, tri, { beat, bar: measureTicks, rest }).length;
-      s = e;
-    }
-    return c;
+  // how many note values a span takes. Bars it fills whole are counted, not written out: a key held for an hour has
+  // thousands of places to end
+  const pieces = (rest: boolean) => {
+    const inBar = (s: number, e: number, tri: (b: number) => boolean) => noteValues(s, e - s, tri, { beat, bar: measureTicks, rest }).length;
+    // whole bars from bar 0 on; bars that are no whole number of beats (7/8) come round again after `round` bars
+    let round = 1;
+    while ((round * measureTicks) % beat && round < 48) round++;
+    const upTo = [0];
+    for (let b = 0; b < round; b++) upTo.push(upTo[b] + inBar(b * measureTicks, (b + 1) * measureTicks, () => false));
+    const whole = (b: number) => Math.floor(b / round) * upTo[round] + upTo[b - Math.floor(b / round) * round];
+    return (from: number, to: number) => {
+      const bf = Math.floor(from / DIV), bt = Math.floor(to / DIV), tf = onTriplet(from), tt = onTriplet(to);
+      const tri = (b: number) => (b === bf && tf) || (b === bt && tt);
+      const next = Math.floor(from / measureTicks + 1e-9) + 1, last = Math.ceil(to / measureTicks - 1e-9) - 1;
+      if (next > last) return to > from ? inBar(from, to, tri) : 0;
+      return inBar(from, next * measureTicks, tri) + whole(last) - whole(next) + inBar(last * measureTicks, to, tri);
+    };
   };
   const ends = (from: number, to: number): number[] => {
     const out: number[] = [];

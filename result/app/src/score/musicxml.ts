@@ -87,13 +87,21 @@ export function transcriptionToMusicXml(tr: Transcription, o: { title?: string }
   };
   const voices = tr.staves.map((s) => [cut(s.filter((c) => c.voice !== 2)), s.some((c) => c.voice === 2) ? cut(s.filter((c) => c.voice === 2)) : null]);
 
+  // pedal marks of each bar; one on the last bar line belongs to the last bar
+  const barPedals: Transcription["pedals"][] = bars.map(() => []);
+  let pb = 0;
+  for (const p of tr.pedals) {
+    while (pb < bars.length - 1 && p.tick >= bars[pb].start + bars[pb].len) pb++;
+    if (p.tick >= bars[pb].start && p.tick <= bars[pb].start + bars[pb].len) barPedals[pb].push(p);
+  }
+
   let sig = signatureAlters(key.fifths);
   const lines: string[] = [];
   const L = (s: string) => lines.push(s);
   const voiceBar = (bar: (typeof bars)[number], bi: number, pieces: Piece[], st: number, v: number, alterAt: (at: number, id: string, step: string) => number, mark: (at: number, id: string, alter: number) => void) => {
     const voice = st * 4 + 1 + v;
     const staff = st + 1;
-    const pedals = st === 1 && v === 0 ? tr.pedals.filter((p) => p.tick >= bar.start && (p.tick < bar.start + bar.len || (bi === bars.length - 1 && p.tick === bar.start + bar.len))) : [];
+    const pedals = st === 1 && v === 0 ? barPedals[bi] : [];
     let pi = 0;
     const pedalsBefore = (limit: number, at: number, inclusive = false) => {
       while (pi < pedals.length && (pedals[pi].tick < limit || (inclusive && pedals[pi].tick === limit))) {

@@ -35,14 +35,14 @@ export function foldOrnaments(notes: PerfNote[], sixteenth = Infinity): FoldedNo
     for (let j = i + 1; j < n && N[j].on - N[i].on <= ms; j++) if (!gone[j] && N[j].on - N[i].on >= 25 && ok(N[j].pitch)) return j;
     return -1;
   };
-  /** time from note i to the next / previous onset within an octave, not counting notes struck with it */
-  const after = (i: number): number => {
-    for (let j = i + 1; j < n; j++) if (!gone[j] && N[j].on - N[i].on > CLOSE_MS && Math.abs(N[j].pitch - N[i].pitch) <= 12) return N[j].on - N[i].on;
-    return Infinity;
+  /** is there another onset within an octave less than `ms` after / before note i, not counting notes struck with it? */
+  const after = (i: number, ms: number): boolean => {
+    for (let j = i + 1; j < n && N[j].on - N[i].on < ms; j++) if (!gone[j] && N[j].on - N[i].on > CLOSE_MS && Math.abs(N[j].pitch - N[i].pitch) <= 12) return true;
+    return false;
   };
-  const before = (i: number): number => {
-    for (let j = i - 1; j >= 0; j--) if (!gone[j] && N[i].on - N[j].on > CLOSE_MS && Math.abs(N[j].pitch - N[i].pitch) <= 12) return N[i].on - N[j].on;
-    return Infinity;
+  const before = (i: number, ms: number): boolean => {
+    for (let j = i - 1; j >= 0 && N[i].on - N[j].on < ms; j--) if (!gone[j] && N[i].on - N[j].on > CLOSE_MS && Math.abs(N[j].pitch - N[i].pitch) <= 12) return true;
+    return false;
   };
 
   // trills: two neighbouring keys in turn, five notes or more
@@ -82,7 +82,7 @@ export function foldOrnaments(notes: PerfNote[], sixteenth = Infinity): FoldedNo
     if (k < 0 || mark[k]) continue;
     const step = (N[k].on - N[i].on) / 2;
     if (N[k].pitch === p) {
-      if (after(k) < 1.8 * step || N[k].off - N[k].on < 1.5 * step || before(i) < 1.25 * step) continue;
+      if (after(k, 1.8 * step) || N[k].off - N[k].on < 1.5 * step || before(i, 1.25 * step)) continue;
       gone[j] = gone[k] = 1;
       off[i] = N[k].off;
       mark[i] = N[j].pitch > p ? "inverted-mordent" : "mordent";
@@ -92,7 +92,7 @@ export function foldOrnaments(notes: PerfNote[], sixteenth = Infinity): FoldedNo
     const main = N[j].pitch;
     if (!(p > main && N[k].pitch < main && main - N[k].pitch <= 2)) continue;
     const l = next(k, TURN_MS, (q) => q === main);
-    if (l < 0 || after(l) < 1.8 * step || N[l].off - N[l].on < 1.5 * step || before(i) < 1.25 * step) continue;
+    if (l < 0 || after(l, 1.8 * step) || N[l].off - N[l].on < 1.5 * step || before(i, 1.25 * step)) continue;
     gone[i] = gone[k] = gone[l] = 1;
     on[j] = N[i].on;
     off[j] = N[l].off;
@@ -122,7 +122,7 @@ export function foldOrnaments(notes: PerfNote[], sixteenth = Infinity): FoldedNo
     if (!chain.length || chain.length > 4) continue;
     const head = chain[chain.length - 1];
     const step = (N[m].on - N[head].on) / chain.length;
-    if (after(m) < 1.8 * step || off[m] - N[m].on < 1.2 * step || before(head) < 1.3 * step) continue;
+    if (after(m, 1.8 * step) || off[m] - N[m].on < 1.2 * step || before(head, 1.3 * step)) continue;
     // another note struck with it: a chord of a fast passage
     if (chain.some((c) => [c - 1, c + 1].some((x) => x >= 0 && x < n && !chain.includes(x) && x !== m && !gone[x] && Math.abs(N[x].on - N[c].on) < 15 && Math.abs(N[x].pitch - N[c].pitch) <= 9))) continue;
     for (const c of chain) gone[c] = 1;
