@@ -189,7 +189,8 @@ function shellPaths(): Promise<Map<string, string>> {
 export interface BuiltinDeps {
   /** the piano plays a song or a USB file: stop it before a piece starts */
   running?(): boolean;
-  quiet?(): Promise<void>;
+  /** false: replaced by a newer request (ui/transport.ts), which owns the sound now */
+  quiet?(): Promise<boolean | void>;
   /** the piano records: no piece starts */
   recording?(): boolean;
   /** what the bar shows has changed */
@@ -286,8 +287,12 @@ export function builtinPane(ctx: AppContext, deps: BuiltinDeps = {}): BuiltinPan
     live.status = "loading";
     redraw();
     if (deps.running?.()) {
-      await deps.quiet?.();
+      const quiet = await deps.quiet?.();
       if (stale()) return;
+      if (quiet === false) {
+        live.status = "idle";
+        return redraw();
+      }
     }
     let info: SmfInfo | null = null;
     const path = (await shellPaths()).get(song.key);

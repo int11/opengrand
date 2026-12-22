@@ -152,6 +152,8 @@
 .fv-songs { display: grid; gap: calc(6 * var(--u)); margin-top: calc(14 * var(--u)); }
 .fv-songs button { width: 100%; text-align: left; }
 .fv-toast { --u: calc(1px * var(--ui-scale, 1)); position: fixed; z-index: 300; left: 50%; bottom: calc(210 * var(--u)); transform: translateX(-50%); width: -webkit-max-content; width: max-content; max-width: 90%; padding: calc(12 * var(--u)) calc(18 * var(--u)); border-radius: calc(12 * var(--u)); background: #fff; color: #000; font-size: calc(16 * var(--u)); box-shadow: 0 6px 24px rgba(0, 0, 0, .4); pointer-events: none; }
+.fv-toast button { display: block; min-height: calc(44 * var(--u)); margin: calc(10 * var(--u)) 0 0; padding: 0 calc(16 * var(--u)); border: 0; border-radius: calc(10 * var(--u)); background: #000; color: #fff; font: inherit; pointer-events: auto; touch-action: manipulation; }
+.fv-toast button:focus-visible { outline: 3px solid #000; outline-offset: 2px; }
 
 /* ---- phone ---- */
 @media (max-width: 760px) {

@@ -131,7 +131,7 @@ test("dump cut short: the values it lost are read back one by one and shown", { 
   // early and was resumed by the stock request task would leave
   const { store, requests, screens } = await connected({ cut: (i) => i < 40 });
   assert.ok(requests.includes("F0 40 7F 02 08 02 53 02 7F F7"), requests.join("\n"));
-  assert.ok(requests.includes("F0 40 7F 02 08 02 53 06 09 F7"), "single part get for the split point");
+  assert.ok(requests.includes("F0 40 7F 02 08 02 53 06 7F F7"), "single get for the split point");
   assert.deepEqual(store.missing().sort(), STOCK_UNREADABLE);
   assert.equal(out(screens.settings, "Transpose"), "0");
   assert.equal(out(screens.sound, "Resonance Depth"), "6");

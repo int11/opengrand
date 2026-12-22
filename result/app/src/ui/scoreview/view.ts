@@ -18,7 +18,7 @@ import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
 import { exportFile, exportNames, type Written } from "./exports.ts";
 import { mountView, openLayer, type Layer, type Mounted } from "./layers.ts";
-import { fvIcon, iconBtn, keepAwake, reducedMotion, setIcon, setText, toast } from "./parts.ts";
+import { fvIcon, iconBtn, keepAwake, pianoRecords, reducedMotion, setIcon, setText, toast } from "./parts.ts";
 import { handName, handOf, muteFor, practice, speedText, type Hand } from "./practice.ts";
 import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, saveViewPrefs, scoreHash, type ScorePrefs } from "./prefs.ts";
 import { fitsSpread, layoutFor, sheet } from "./sheet.ts";
@@ -231,6 +231,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     if (player.state === "playing") return player.pause();
     if (!marks) return;
     turner.cancel();
+    if (pianoRecords(ctx)) return;
     if (!session()) toast(t("Not connected: the score plays without sound."));
     prac.toggle(false);
     // a piano song or a USB file still playing ends first; a second tap meanwhile takes the play back
@@ -238,10 +239,11 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     const quiet = ctx.hush?.();
     if (!quiet) return player.play(countIn());
     const me1 = (waiting = {});
-    void quiet.catch((e) => console.warn("[score]", e)).then(() => {
+    void quiet.catch((e) => console.warn("[score]", e)).then((quiet) => {
       if (waiting !== me1) return;
       waiting = null;
-      if (!dead && marks && !document.hidden) player.play(countIn());
+      if (quiet === false || dead || !marks || document.hidden || pianoRecords(ctx)) return;
+      player.play(countIn());
     });
   }
   let waiting: object | null = null;

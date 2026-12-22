@@ -13,6 +13,7 @@ import { KsoError } from "../protocol/kso.ts";
 import { songFileToScore, type SongScore } from "../score/songrec.ts";
 import { freeName } from "./audiorec.ts";
 import type { AppContext } from "./context.ts";
+import { toast } from "./scoreview/parts.ts";
 import type { FileLock } from "./files.ts";
 import { KSO_TEXT } from "./midikso.ts";
 import type { ScoreSource } from "./scorerec.ts";
@@ -94,6 +95,15 @@ async function viewAsScore(btn: HTMLButtonElement, d: ViewSongDeps, read: (progr
       const text = `${t("{op}…", { op: what })} ${Math.floor((got / length) * 100)}%`;
       if (d.out.textContent !== text) d.out.textContent = text;
     });
+    // the read may have taken a minute: opening it now would close a view opened meanwhile - with a recording in it, or
+    // a score that plays - or put it over another tab
+    const left = !d.out.isConnected;
+    if (left || document.querySelector("html > .fv")) {
+      const text = t("{name} was not opened: you had moved on. Tap “View as score” again.", { name: src.title });
+      d.out.textContent = text;
+      if (left) toast(text, 5000);
+      return;
+    }
     d.out.textContent = "";
     d.open(src);
   } catch (e) {

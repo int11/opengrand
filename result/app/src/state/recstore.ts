@@ -8,6 +8,7 @@ import { type RecordingInfo, type RecordingStore, setRecordingStore } from "./re
 export const REC_STORE_STRINGS = [
   "This browser cannot keep recordings (no IndexedDB).", "The browser does not let the app store recordings: {e}",
   "This device has no room left for the recording.", "The recording is no longer there.",
+  "Another window of the app holds the storage. Close it and try again.",
 ];
 
 /** The store on `idb` (tests pass their own; null = the browser has none). */
@@ -17,6 +18,7 @@ export function idbRecordingStore(idb: IDBFactory | null | undefined): Recording
     blocked: (e) => t("The browser does not let the app store recordings: {e}", { e }),
     full: () => t("This device has no room left for the recording."),
     gone: () => t("The recording is no longer there."),
+    held: () => t("Another window of the app holds the storage. Close it and try again."),
   });
   return {
     ...s,

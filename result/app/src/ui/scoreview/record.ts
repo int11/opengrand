@@ -17,7 +17,7 @@ import { h } from "../dom.ts";
 import { BPM_MAX, BPM_MIN, METERS, type ScoreSource } from "../scorerec.ts";
 import { exportFile, exportNames } from "./exports.ts";
 import { mountView } from "./layers.ts";
-import { iconBtn, keepAwake, setText, stepper, toast } from "./parts.ts";
+import { iconBtn, keepAwake, pianoRecords, setText, stepper, toast } from "./parts.ts";
 import { mmss } from "./prefs.ts";
 import { roll } from "./roll.ts";
 import { layoutFor, sheet } from "./sheet.ts";
@@ -35,9 +35,11 @@ function loadRecPrefs(): RecPrefs {
 }
 
 interface Result { src: ScoreSource; take: Take; /** id in the app's recordings once kept */ id: string | null; saving?: Promise<boolean> }
-/** A recording that could not be kept when the view closed: shown when it opens again. */
-let draft: Result | null = null;
-export function _resetRecordForTests(): void { draft = null; }
+/** The recordings that could not be kept when the view closed, oldest first: when it opens again the last one is shown
+ *  and the others are tried again. */
+let drafts: Result[] = [];
+export function _resetRecordForTests(): void { drafts = []; }
+const undraft = (r: Result) => { drafts = drafts.filter((d) => d !== r); };
 
 export interface RecordView {
   readonly root: HTMLElement;
@@ -188,13 +190,14 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   function start() {
     if (cap || starting) return;
     if (!session()) return toast(t("Connect to the piano to record."));
+    if (pianoRecords(ctx)) return;
     // a piano song or a USB file still playing ends first, or it would be under the playing
     const quiet = ctx.hush?.();
     if (!quiet) return begin();
     starting = true;
-    void quiet.catch((e) => console.warn("[record]", e)).then(() => {
+    void quiet.catch((e) => console.warn("[record]", e)).then((quiet) => {
       starting = false;
-      if (!dead && session()) begin();
+      if (quiet !== false && !dead && session() && !pianoRecords(ctx)) begin();
     });
   }
   function begin() {
@@ -302,10 +305,13 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   }
   function keepNow(r: Result): Promise<boolean> {
     if (r.id) return Promise.resolve(true);
-    return (r.saving ??= keepTake(r.take).then((info) => {
+    const kept = r.take.title;
+    return (r.saving ??= keepTake(r.take).then(async (info) => {
       r.id = info?.id ?? null;
+      // renamed while it was being kept: rename() had no id to rename yet
+      if (info && r.take.title !== kept) await recordings()?.rename(info.id, r.take.title).catch(() => toast(t("The recording could not be saved.")));
       return !!info;
-    }, (e) => {
+    }).catch((e) => {
       console.error(e);
       return false;
     }).finally(() => { r.saving = undefined; }));
@@ -344,9 +350,10 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     void writeDownAsync(src).then(have);
   }
   function keepAway(r: Result) {
-    draft = r; // until it is known to be kept
+    undraft(r);
+    drafts.push(r); // until it is known to be kept
     void keepNow(r).then((ok) => {
-      if (ok && draft === r) draft = null;
+      if (ok) undraft(r);
       toast(ok ? t("Saved to recordings.") : t("The recording is kept until the app closes. Open Record to see it again."), 5000);
     });
   }
@@ -364,10 +371,12 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     closed();
   });
   drawHint();
-  if (draft) {
-    res = draft;
-    draft = null;
+  const last = drafts.pop();
+  for (const d of drafts) void keepNow(d).then((ok) => { if (ok) undraft(d); });
+  if (last) {
+    res = last;
     showResult();
+    void last.saving?.then(() => { if (!dead && res === last) drawSaved(); }); // it was still being kept
   } else setup();
   return { root, get open() { return me.open; }, close: () => me.close() };
 }

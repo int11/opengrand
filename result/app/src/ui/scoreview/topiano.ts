@@ -51,8 +51,9 @@ async function look(ctx: AppContext): Promise<{ rec: NgRecorder | null; songs: (
   return { rec, songs: cache.songs, no: null };
 }
 
-/** Convert, write, compare, import. Returns what the converter had to leave out. */
-export async function putIntoSong(ctx: AppContext, w: Written, n: number, step: (text: string) => void): Promise<string[]> {
+/** Convert, write, compare, import. Returns what the converter had to leave out. `last`: asked right before the import -
+ *  the way over the USB memory takes a while; when it rejects, nothing is imported and the file is deleted. */
+export async function putIntoSong(ctx: AppContext, w: Written, n: number, step: (text: string) => void, last?: () => Promise<void>): Promise<string[]> {
   const fa = ctx.files();
   if (!fa) throw new Error("Not connected to the piano.");
   const r = smfToKso(w.smf, { name: usbBase(w.title) });
@@ -68,6 +69,12 @@ export async function putIntoSong(ctx: AppContext, w: Written, n: number, step: 
   if (back.length !== r.kso.length || back.some((b, i) => b !== r.kso[i]) || checkKso(back)) {
     await fa.delete(name).catch(() => {});
     throw new KsoError("kso", "the file on the USB memory differs from what was written");
+  }
+  try {
+    await last?.();
+  } catch (e) {
+    await fa.delete(name).catch(() => {});
+    throw e;
   }
   step(t("Putting it into song {n}…", { n: n + 1 }));
   await fa.load(name, n);
@@ -88,14 +95,23 @@ export function sendToPiano(ctx: AppContext, w: Written): void {
       h("div", { class: "fv-ph" }, h("h2", {}, t("Put into the piano")), iconBtn("close", t("Close"), "ask-close", () => me.close())),
       status, list));
   const me = mountView(root, () => { dead = true; });
-  const go = async (n: number) => {
+  /** Read the piano's songs again; throws when song n may not be written - also when it is not known to be empty and the
+   *  user has not agreed to replace it (somebody may have recorded into it since the list was drawn). */
+  const check = async (n: number, agreed: boolean) => {
+    const l = await look(ctx);
+    if (l.no) throw new Error(l.no);
+    const i = l.songs[n];
+    if (agreed || (i && !i.hasData)) return;
+    draw(l.songs);
+    throw new Error(t("Song {n} is no longer empty. Choose again.", { n: n + 1 }));
+  };
+  const go = async (n: number, agreed: boolean) => {
     if (busy) return;
     busy = true;
     for (const b of list.querySelectorAll("button")) b.disabled = true;
     try {
-      const l = await look(ctx); // the piano may have changed while the question was open
-      if (l.no) throw new Error(l.no);
-      const left = await putIntoSong(ctx, w, n, (s) => setText(status, s));
+      await check(n, agreed);
+      const left = await putIntoSong(ctx, w, n, (s) => setText(status, s), () => check(n, agreed));
       const done = t("{name} is now piano song {n}.", { name: w.title, n: n + 1 });
       toast(left.length ? `${done} ${t("{n} details a piano song cannot hold were left out or rounded.", { n: left.length })}` : done, 6000);
       if (!dead) me.close();
@@ -106,19 +122,20 @@ export function sendToPiano(ctx: AppContext, w: Written): void {
     }
     busy = false;
   };
+  const draw = (songs: (SongInfo | null)[]) => list.replaceChildren(...Array.from({ length: SONGS }, (_, n) => {
+    const i = songs[n];
+    const state = !i ? t("Unknown") : i.hasData ? (i.bars ? t("{n} bars", { n: i.bars }) : t("Recorded")) : t("Empty");
+    const b = h("button", { type: "button", "data-song": String(n), onclick: () => {
+      if (i && !i.hasData) void go(n, false);
+      else confirmTap(b, t("Song {n} is replaced.", { n: n + 1 }), () => void go(n, true));
+    } }, `${n + 1}. ${state}`);
+    return h("div", {}, b);
+  }));
   void look(ctx).then((l) => {
     if (dead) return;
     if (l.no) return setText(status, l.no);
     if (noUsb(ctx)) return setText(status, t("This needs a USB memory in the piano: the song goes through it."));
     setText(status, t("Choose a piano song. It goes through the USB memory in the piano."));
-    list.replaceChildren(...Array.from({ length: SONGS }, (_, n) => {
-      const i = l.songs[n];
-      const state = !i ? t("Unknown") : i.hasData ? (i.bars ? t("{n} bars", { n: i.bars }) : t("Recorded")) : t("Empty");
-      const b = h("button", { type: "button", "data-song": String(n), onclick: () => {
-        if (i && !i.hasData) void go(n);
-        else confirmTap(b, t("Song {n} is replaced.", { n: n + 1 }), () => void go(n));
-      } }, `${n + 1}. ${state}`);
-      return h("div", {}, b);
-    }));
+    draw(l.songs);
   }, (e) => { if (!dead) setText(status, why(e)); });
 }
