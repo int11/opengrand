@@ -12,7 +12,8 @@ const { ParamStore } = await import("../src/state/store.ts");
 const { createContext } = await import("../src/ui/context.ts");
 const { musicScreen, _resetMusicForTests } = await import("../src/ui/screens/music.ts");
 const { _resetScoreForTests } = await import("../src/ui/screens/score.ts");
-const { recorderScreen } = await import("../src/ui/recorder.ts");
+/** The piano songs and the USB files are part of the Music tab. */
+const recorderScreen = (ctx: Parameters<typeof musicScreen>[1] & object) => musicScreen(ctx.store, ctx);
 const { _setEngineLoaderForTests } = await import("../src/score/load.ts");
 const { _setSaverForTests } = await import("../src/ui/savefile.ts");
 const { smfToKso, ksoToSmf } = await import("../src/protocol/kso.ts");

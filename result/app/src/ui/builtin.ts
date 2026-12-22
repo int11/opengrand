@@ -580,10 +580,12 @@ export function builtinPane(ctx: AppContext, deps: BuiltinDeps = {}): BuiltinPan
       query = fold(q).split(/\s+/).filter(Boolean);
       hits = [];
       if (query.length) {
-        index ??= MODES.reduce<NonNullable<typeof index>>((all, [, mode, key]) => {
-          for (const b of builtinBooks(key, region)) b.songs.forEach((s, i) => all.push({ hay: fold(`${s.title} ${s.composer} ${t(b.title)}`), at: [mode, b, s, i] }));
-          return all;
-        }, []);
+        if (!index) {
+          index = [];
+          for (const [, mode, key] of MODES) for (const b of builtinBooks(key, region)) {
+            for (const [i, song] of b.songs.entries()) index.push({ hay: fold(`${song.title} ${song.composer} ${t(b.title)}`), at: [mode, b, song, i] });
+          }
+        }
         hits = index.filter((e) => query.every((w) => e.hay.includes(w))).map((e) => e.at);
       }
       render();

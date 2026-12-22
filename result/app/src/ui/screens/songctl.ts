@@ -1,9 +1,8 @@
-// The player bar the Recorder tab (ui/recorder.ts) and the Music tab (ui/screens/music.ts) share (owner 2026-11-23:
+// The player bar the piano's recorder (ui/recorder.ts) and the panel's built-in songs (ui/builtin.ts) share in the Music tab (owner 2026-11-23:
 // 「보통 곡 재생은 이런 바를 쓴다」 - a media player's bar instead of a form):
 //   a thin progress line with a position dot (a slider only where the piano can jump - see `seekable`),
 //   one row of round buttons: play / pause (one button), previous / next song, stop, the position as a pill
-//   ("12 / 24 bars", "0:07 / 3:20"), what is loaded as a pill, and at the right Rec (recorder only), the part and the
-//   options button. The options (part, tempo, transpose, repeat, play mode, rewind / fast forward, A-B) are a sheet.
+//   ("12 / 24 bars", "0:07 / 3:20"), what is loaded as a pill, and at the right the part and the options button. The options (part, tempo, transpose, repeat, play mode, rewind / fast forward, A-B) are a sheet.
 // The bar is updated in place: a notice or the 250 ms tick never replaces a button under a finger.
 // The bytes are the stock ones: Music 32 52 08, IntSongPart 10 52 01, ABRepeat 32 52 06.
 import { t } from "../../i18n.ts";
@@ -35,6 +34,7 @@ const ICONS = {
   ff: '<path d="M12.4 6.5v11l8.1-5.5zM4 6.5v11l8.1-5.5z"/>',
   rec: '<circle cx="12" cy="12" r="6.2"/>',
   options: '<path class="s" d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle class="s" cx="15" cy="7" r="2"/><circle class="s" cx="9" cy="12" r="2"/><circle class="s" cx="17" cy="17" r="2"/>',
+  search: '<circle class="s" cx="11" cy="11" r="6.5"/><path class="s" d="m16 16 4.5 4.5"/>',
   more: '<circle cx="5.5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="18.5" cy="12" r="1.8"/>',
 } as const;
 export type IconName = keyof typeof ICONS;
@@ -119,7 +119,6 @@ export interface PlayerActions {
   /** jump to a bar (1-based); without it the line is never a slider */
   seek?(bar: number): void;
   /** the Rec button; without it there is none */
-  rec?(): void;
   /** false: the chosen part is never said on the bar (it is in the options sheet only) - default true */
   partPill?: boolean;
 }
@@ -224,9 +223,6 @@ export function playerBar(store: ParamStore, id: string, acts: PlayerActions): P
   const stop = iconButton("stop", t("Stop"), { "data-act": "stop", onclick: () => acts.stop() });
   const partVal = h("b", {}, "–");
   const partBtn = h("button", { type: "button", class: "pl-part", "data-act": "part", title: t("Part"), onclick: open }, h("span", {}, t("Part")), partVal);
-  const rec = acts.rec
-    ? h("button", { type: "button", class: "pl-rec", "data-act": "rec", title: t("Rec"), "aria-label": t("Rec"), onclick: () => acts.rec!() }, icon("rec"), h("span", { class: "pl-rec-txt" }, t("Rec")))
-    : null;
   const foot = h("div", { class: "pl-foot" });
   // 「Loading…」 while a tap is carried out: a pill in place of the info pill (the bar keeps its height)
   const loadWhat = h("span", { class: "pl-load-what" });
@@ -237,7 +233,7 @@ export function playerBar(store: ParamStore, id: string, acts: PlayerActions): P
     h("div", { class: "pl-head" }, time, h("span", { class: "pl-pill pl-info", id: `${id}-info` }, title, sub), loadLine),
     seek,
     h("div", { class: "pl-left" }, main, h("span", { class: "pl-skip" }, prev, next), stop),
-    h("div", { class: "pl-right" }, rec, partBtn, iconButton("options", t("Playback options"), { "data-act": "options", onclick: open })),
+    h("div", { class: "pl-right" }, partBtn, iconButton("options", t("Playback options"), { "data-act": "options", onclick: open })),
     foot,
     options);
 

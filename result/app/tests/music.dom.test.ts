@@ -74,8 +74,9 @@ afterEach(() => {
   delete g.kwmcore;
 });
 
-const visible = (el: Element) => [...el.querySelectorAll("section")].filter((s) => !s.hidden).map((s) => s.querySelector("h3")!.textContent);
-const rows = (el: Element) => [...el.querySelectorAll("section:not([hidden]) .song-row")];
+/** What the Music tab shows of the built-in songs: the mode's own heading (the group hides the others). */
+const visible = (el: Element) => [...el.querySelectorAll("#builtin-pane section:not(#music-modes)")].filter((s) => !(s as HTMLElement).hidden).map((s) => s.querySelector("h3")!.textContent);
+const rows = (el: Element) => [...el.querySelectorAll("#builtin-pane section:not([hidden]) .song-row")];
 
 test("built-in song list: CA79 books and counts per region, keys only (no file names)", () => {
   assert.equal(builtinCount("lesson"), 750, "Alfred 223 + other books 387 + finger exercises 140");
@@ -103,7 +104,7 @@ test("music tab without the panel shell: three modes with one line each, real li
   const el = S.musicScreen(store);
   document.body.append(el);
   assert.deepEqual([...el.querySelectorAll(".modes button")].map((b) => b.textContent), ["Lesson", "Concert Magic", "Piano Music"]);
-  assert.deepEqual(visible(el), ["Music", "Lesson"]);
+  assert.deepEqual(visible(el), ["Lesson"]);
   assert.match(el.querySelector("#music-mode-line")!.textContent!, /one hand at a time/);
   assert.ok(el.querySelector("#builtin-where"), "says where the pieces play");
   // lesson: book → pieces
@@ -123,12 +124,12 @@ test("music tab without the panel shell: three modes with one line each, real li
   assert.ok(el.querySelector("#hand-practice")!.hasAttribute("hidden"), "hand practice only where a piece can play");
   // the mode buttons switch the list and the line only
   byText(el, "button", "Concert Magic").click();
-  assert.deepEqual(visible(el), ["Music", "Concert Magic"]);
+  assert.deepEqual(visible(el), ["Concert Magic"]);
   assert.match(el.querySelector("#music-mode-line")!.textContent!, /Tap any keys in rhythm/);
   assert.equal(rows(el).length, builtinBooks("cm")[0].songs.length);
   byText(el, "button", "Piano Music").click();
   assert.equal(rows(el).length, 29);
-  assert.equal(el.querySelector("section:not([hidden]) select"), null, "one list, no group picker");
+  assert.equal(el.querySelector("#builtin-pane section:not([hidden]) select"), null, "one list, no group picker");
   assert.equal(sent.length, before, "switching modes sends nothing");
   // the recorder's part pill and options are not shown for these pieces
   assert.ok((el.querySelector('#music-player [data-act="part"]') as HTMLElement).hidden);
@@ -324,7 +325,7 @@ test("music tab on the panel: Concert Magic sets the shell up, mutes the piano's
   assert.ok(sent.includes("F0 40 7F 31 08 02 52 1D 7F 05 F7"), "MusicMode 5");
   assert.equal(el.querySelector("#music-player-state")!.textContent, "Tap any keys");
   assert.ok(!/Concert Magic mode|Smooth tempo|Trigger part/.test(el.textContent!), "no Concert Magic settings: the original app has none");
-  assert.equal(el.querySelectorAll("section:not([hidden]) select").length, 1, "only the group picker");
+  assert.equal(el.querySelectorAll("#builtin-pane section:not([hidden]) select").length, 1, "only the group picker");
   assert.deepEqual(metro.map((c) => c.cmd), ["enableMetronome", "setMetronomeNativeAudio", "muteMetronome"]);
   assert.deepEqual(metro[2].obj, { on: true }, "no beat clicks in Concert Magic");
   // the shell's tap report
@@ -365,7 +366,7 @@ test("music tab on the panel: Stop on a new screen ends Concert Magic started fr
   a.remove();
   const b = S.musicScreen(store);
   document.body.append(b);
-  assert.deepEqual(visible(b), ["Music", "Concert Magic"], "the new screen shows what plays");
+  assert.deepEqual(visible(b), ["Concert Magic"], "the new screen shows what plays");
   assert.equal(rows(b)[0].getAttribute("data-playing"), "1");
   (b.querySelector('#music-player [data-act="stop"]') as HTMLElement).click();
   await tick();

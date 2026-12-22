@@ -10,7 +10,9 @@ const ng = await import("../src/protocol/ngext.ts");
 const { ParamStore } = await import("../src/state/store.ts");
 const { createContext } = await import("../src/ui/context.ts");
 const { bindStore } = await import("../src/ui/controls.ts");
-const { recorderScreen } = await import("../src/ui/recorder.ts");
+const { musicScreen } = await import("../src/ui/screens.ts");
+/** The piano songs and the USB files are part of the Music tab. */
+const recorderScreen = (ctx: Parameters<typeof musicScreen>[1] & object) => musicScreen(ctx.store, ctx);
 const { transport } = await import("../src/ui/transport.ts");
 
 function statusRaw(state: number, song: number, bar = 0, store = 0, recPart = 0): number[] {
@@ -120,7 +122,7 @@ function fakeSession(feat2: number, o: { id?: number[]; store?: number; full?: b
 }
 
 const wait = async (n = 20) => { for (let i = 0; i < n; i++) await tick(2); };
-const panelBtn = (el: HTMLElement, act: string) => el.querySelector(`#rec-panel [data-act="${act}"]`) as HTMLButtonElement;
+const panelBtn = (el: HTMLElement, act: string) => el.querySelector(act === "rec" ? '.mu-head [data-act="rec"]' : `#rec-panel [data-act="${act}"]`) as HTMLButtonElement;
 // the player bar (ui/screens/songctl.ts): the state a screen reader hears, the position pill, what is loaded
 const stateText = (el: HTMLElement) => el.querySelector("#rec-panel-state")!.textContent;
 const position = (el: HTMLElement) => el.querySelector("#rec-panel-pos")!.textContent;
@@ -128,18 +130,19 @@ const selected = (el: HTMLElement) => el.querySelector("#rec-panel-info")!.textC
 const mainAct = (el: HTMLElement) => el.querySelector("#rec-panel .pl-main")!.getAttribute("data-act");
 const songRow = (el: HTMLElement, n: number) => el.querySelector(`#songs-list [data-song="${n}"]`) as HTMLElement;
 
-test("recorder tab layout: the player bar on top, then [Piano songs | USB memory]; no USB audio target shown", () => {
+test("the piano recorder in the Music tab: its bar waits in the dock until something plays, the songs and the USB memory are two groups; no USB audio target shown", () => {
   const ctx = createContext(new ParamStore());
   const el = recorderScreen(ctx);
   document.body.append(el);
-  assert.deepEqual([...el.children].map((c) => c.id), ["rec-panel", "rec-files"]);
-  // one row of buttons: play / pause (one button), previous / next, stop - and Rec, the part, the options
+  const dock = el.querySelector("#music-dock") as HTMLElement;
+  assert.ok(dock.contains(el.querySelector("#rec-panel")) && dock.hidden, "nothing to play yet: no bar");
+  // one row of buttons: play / pause (one button), previous / next, stop - and the part, the options; Rec is the tab's one record button
   assert.deepEqual([...el.querySelectorAll("#rec-panel .pl-left button, #rec-panel .pl-right button")].map((b) => b.getAttribute("data-act")),
-    ["play", "prev", "next", "stop", "rec", "part", "options"]);
+    ["play", "prev", "next", "stop", "part", "options"]);
   assert.deepEqual([...el.querySelectorAll("#rec-panel .pl-left button, #rec-panel .pl-right button")].map((b) => b.getAttribute("aria-label") ?? b.getAttribute("title")),
-    ["Play", "Previous song", "Next song", "Stop", "Rec", "Part", "Playback options"]);
+    ["Play", "Previous song", "Next song", "Stop", "Part", "Playback options"]);
   // nothing chosen, nothing known: no position, no slider, no previous
-  assert.equal(selected(el), "Choose a song below.");
+  assert.equal(selected(el), "Choose a song");
   assert.equal(position(el), "–");
   assert.equal((el.querySelector("#rec-panel .pl-range") as HTMLElement).hidden, true, "the line is a slider only where the piano can jump");
   assert.deepEqual([panelBtn(el, "prev").disabled, panelBtn(el, "next").disabled], [true, false]);
@@ -159,15 +162,20 @@ test("recorder tab layout: the player bar on top, then [Piano songs | USB memory
   assert.equal(more.open, true);
   (more.querySelector('[data-act="options-close"]') as HTMLElement).click();
   assert.equal(more.open, false);
-  // the two lists: the piano's songs first, the USB memory behind the switch (remembered while the app runs)
-  const lists = [...el.querySelectorAll<HTMLElement>("#rec-lists button")];
-  assert.deepEqual(lists.map((b) => [b.textContent, b.classList.contains("on")]), [["Piano songs", true], ["USB memory", false]]);
-  assert.deepEqual([(el.querySelector("#songs-pane") as HTMLElement).hidden, (el.querySelector("#usb-pane") as HTMLElement).hidden], [false, true]);
+  assert.deepEqual([...el.querySelectorAll('[data-act="rec"]')].map((b) => b.textContent), ["Record"], "one record button");
+  // Everything shows both lists; a class shows one (remembered while the app runs)
+  const group = (root: HTMLElement, id: string) => (root.querySelector(`[data-group="${id}"]`) as HTMLElement).hidden;
+  assert.deepEqual([group(el, "piano"), group(el, "usb")], [false, false]);
   assert.equal(el.querySelectorAll("#songs-list .song-row").length, 10);
-  lists[1].click();
-  assert.deepEqual([(el.querySelector("#songs-pane") as HTMLElement).hidden, (el.querySelector("#usb-pane") as HTMLElement).hidden], [true, false]);
+  (el.querySelector('.mu-chips [data-view="usb"]') as HTMLElement).click();
+  assert.deepEqual([group(el, "piano"), group(el, "usb")], [true, false]);
   const again = recorderScreen(ctx);
-  assert.equal((again.querySelector("#usb-pane") as HTMLElement).hidden, false, "the list last shown");
+  assert.deepEqual([group(again, "piano"), group(again, "usb")], [true, false], "the class last shown");
+  (again.querySelector('.mu-chips [data-view="recs"]') as HTMLElement).click();
+  assert.deepEqual([group(again, "piano"), group(again, "usb")], [false, true], "the piano's songs are recordings");
+  // a tap on a song brings the bar
+  (songRow(el, 1).querySelector('[data-act="song-pick"]') as HTMLElement).click();
+  assert.equal(dock.hidden, false);
   el.remove();
 });
 
@@ -299,7 +307,6 @@ test("owner 2026-11-23: a tap on a song row plays a recorded song (an empty one 
   assert.equal(partRow.hidden, false);
   assert.match(partRow.textContent!, /each hand can be recorded on its own/);
   // a USB file in the bar has no parts: no pill, no part row in the options
-  (el.querySelector("#rec-lists [data-list=usb]") as HTMLElement).click();
   (el.querySelector('[data-file="A.MP3"] [data-act="file-pick"]') as HTMLElement).click();
   await wait(5);
   assert.equal(selected(el), "A.MP3USB");
@@ -493,7 +500,6 @@ test("「피아노에 넣기」 on a MID: read, convert to KSO (checked), write 
   const el = recorderScreen(ctx);
   document.body.append(el);
   await wait();
-  (el.querySelector("#rec-lists [data-list=usb]") as HTMLElement).click();
   for (const f of ["S.MID", "BAD.MID"]) (el.querySelector(`[data-file="${f}"] [data-act="file-more"]`) as HTMLElement).click();
   (el.querySelector('[data-file="S.MID"] [data-act="import"]') as HTMLElement).click();
   await wait();
@@ -646,7 +652,6 @@ test("field incident 2026-11-24: a song table that failed its check - a warning 
   assert.equal(note(), BAD);
   assert.equal((el.querySelector("#rec-overwrite") as HTMLElement).hidden, true);
   // the USB list: a KSO tap (plays through a piano song), 「Into the piano」 on a KSO and on a MID
-  (el.querySelector("#rec-lists [data-list=usb]") as HTMLElement).click();
   (el.querySelector('[data-file="B.KSO"] [data-act="file-pick"]') as HTMLElement).click();
   await wait();
   assert.equal(note(), BAD);
@@ -657,7 +662,6 @@ test("field incident 2026-11-24: a song table that failed its check - a warning 
     assert.equal(note(), BAD, f);
   }
   // 「USB로 저장」 from a row's ⋯
-  (el.querySelector("#rec-lists [data-list=internal]") as HTMLElement).click();
   (songRow(el, 1).querySelector('[data-act="song-more"]') as HTMLElement).click();
   (songRow(el, 1).querySelector('[data-act="song-save"]') as HTMLElement).click();
   await wait();

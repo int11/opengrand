@@ -463,11 +463,11 @@ button.item.dev.on .dev-go { background: none; color: var(--teal); padding: 6px 
 /* Windows high contrast: the chosen state is a fill, which that mode drops */
 @media (forced-colors: active) { .on, input[type=checkbox]:checked { outline: 2px solid Highlight; } }
 
-/* ---- recorder tab and music tab: a media player (owner 2026-11-23: 「보통 곡 재생은 이런 바를 쓴다」) ----
+/* ---- Music tab: a media player (owner 2026-11-23: 「보통 곡 재생은 이런 바를 쓴다」) ----
    the player bar (ui/screens/songctl.ts playerBar): a dark translucent card with a thin progress line and one row of
    round buttons; below it the lists as plain rows. Same palette as the rest. Grids carry the gaps (Chrome 66), flex
    rows use margins; nothing newer than Chrome 71 (tests/css71.test.ts).
-   ui/recorder.ts · ui/files.ts · ui/screens/music.ts · ui/screens/songctl.ts */
+   ui/recorder.ts · ui/builtin.ts · ui/files.ts · ui/screens/songctl.ts; the screen around them is styles/music.css */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 /* narrow: [what is loaded ........ position] / progress / [play ⏮⏭ stop ........ rec part options] */
 .card.player { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head head" "seek seek" "left right" "foot foot"; align-items: center; padding: 10px 8px 6px; border-color: #353434; border-radius: 18px; background: rgba(17, 17, 17, .98); box-shadow: 0 10px 28px rgba(0, 0, 0, .5); }
@@ -511,13 +511,6 @@ button.item.dev.on .dev-go { background: none; color: var(--teal); padding: 6px 
 .pl-main .pl-ico { width: 24px; height: 24px; }
 /* ⏮ ⏭ share one pill */
 .pl-skip { display: flex; flex: none; margin: 0 4px 0 6px; border-radius: 22px; background: rgba(255, 255, 255, .08); }
-/* Rec: red, and lit while the piano waits to record (3, 5, 6) or records (4) */
-.pl-rec { display: flex; flex: none; align-items: center; justify-content: center; min-width: 44px; height: 44px; min-height: 44px; padding: 0 14px 0 9px; border: 1px solid #7a2a2a; border-radius: 22px; background: transparent; color: #ff6b74; font-size: 14px; font-weight: 600; white-space: nowrap; }
-.pl-rec:active { background: #2a1414; }
-.pl-rec .pl-ico { width: 20px; height: 20px; margin-right: 4px; color: var(--danger); }
-.player[data-play="3"] .pl-rec, .player[data-play="5"] .pl-rec, .player[data-play="6"] .pl-rec { border-color: var(--danger); background: #2a1414; }
-.player[data-play="4"] .pl-rec { border-color: transparent; background: var(--danger); color: #fff; }
-.player[data-play="4"] .pl-rec .pl-ico { color: #fff; -webkit-animation: pl-blink 1s ease-in-out infinite alternate; animation: pl-blink 1s ease-in-out infinite alternate; }
 /* the part as a small two-line pill: the word over 1 / 2 / 1+2 (opens the options) */
 .pl-part { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; min-width: 48px; height: 44px; min-height: 44px; margin-left: 4px; padding: 0 6px; border: 0; border-radius: 12px; background: transparent; line-height: 1.15; }
 .pl-part:active { background: rgba(255, 255, 255, .14); }
@@ -540,12 +533,8 @@ button.item.dev.on .dev-go { background: none; color: var(--teal); padding: 6px 
 #rec-overwrite .danger { border-color: #7a2a2a; }
 #rec-hint, #rec-note { margin: 4px 2px 6px; }
 #rec-note:empty, .pane-result:empty { display: none; }
-/* phones narrower than 420 px: Rec is its round sign only and the part is in the options sheet */
-@media (max-width: 419px) {
-  .pl-rec { width: 44px; padding: 0; }
-  .pl-rec .pl-ico { margin-right: 0; }
-  .pl-rec-txt, .pl-part { display: none; }
-}
+/* phones narrower than 420 px: the part is in the options sheet */
+@media (max-width: 419px) { .pl-part { display: none; } }
 /* from 600 px: one row under the line - buttons, position, what is loaded, and the small buttons at the right */
 @media (min-width: 600px) {
   .card.player { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "seek seek seek" "left head right" "foot foot foot"; padding: 4px 10px 8px; }
@@ -554,25 +543,15 @@ button.item.dev.on .dev-go { background: none; color: var(--teal); padding: 6px 
   .pl-info { -webkit-box-ordinal-group: 3; order: 2; margin: 0 0 0 8px; }
 }
 /* the built-in panel: its buttons are 48 px (body.panel button) */
-body.panel .pl-btn, body.panel .pl-rec, body.panel .pl-part { height: 48px; }
+body.panel .pl-btn, body.panel .pl-part { height: 48px; }
 body.panel .pl-btn { width: 48px; min-width: 48px; }
-body.panel .pl-skip, body.panel .pl-rec { border-radius: 24px; }
+body.panel .pl-skip { border-radius: 24px; }
 body.panel .pl-pill { font-size: 14px; }
-/* Recorder tab: the bar stays under the app's header while the lists scroll (--dock = the header's height, measured
-   by ui/recorder.ts); the strip between them is covered so no row shows through. Not on very low screens. */
-.recorder > .player { position: -webkit-sticky; position: sticky; top: calc(var(--dock, 57px) + 8px); z-index: 3; }
-.recorder > .player::before { content: ""; position: absolute; top: -10px; right: -2px; left: -2px; height: 9px; background: var(--bg); }
-@media (max-height: 520px) {
-  .recorder > .player { position: relative; top: auto; }
-}
 @media (min-width: 900px) {
-  /* one column: the bar over its lists (no card columns on these two tabs) */
-  /* owner 2026-11-23: the 860 px cap left the right of a wide window empty - the bar spans the main area */
-  .screen.recorder, .screen.music { -webkit-column-width: auto; column-width: auto; -webkit-columns: auto; columns: auto; }
+  /* one column over the whole main area (no card columns on this tab) */
+  .screen.music { -webkit-column-width: auto; column-width: auto; -webkit-columns: auto; columns: auto; }
   .pl-btn:hover, .pl-part:hover { background: rgba(255, 255, 255, .1); }
   .pl-main:hover { background: var(--accent-dark); }
-  .pl-rec:hover { background: #2a1414; }
-  .player[data-play="4"] .pl-rec:hover { background: var(--danger); }
 }
 /* the options sheet (a dialog.sheet): part, tempo, transpose, repeat, play mode, rewind / fast forward, A-B */
 .pl-opts > .row:first-child { border-top: 0; }
@@ -585,17 +564,13 @@ body.panel .pl-pill { font-size: 14px; }
 .pl-opts > .row.seg-row { flex-wrap: wrap; padding: 3px 0; }
 .pl-opts > .row.seg-row > span { flex: 1 0 auto; }
 .pl-opts > .row.seg-row > .segmented { flex: 0 1 auto; margin: 3px 0 3px 12px; }
-/* Music tab: the three modes over the bar */
-.music .card > .segmented.modes { margin-bottom: 2px; }
 .segmented.modes button { flex: 1 1 0; min-width: 0; padding-right: 6px; padding-left: 6px; overflow: hidden; text-overflow: ellipsis; }
 /* two quieter buttons side by side (count-in / record practice, the overwrite question) */
 .tp-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 8px; gap: 8px; margin-top: 8px; }
 .tp-row button { min-width: 0; padding-left: 6px; padding-right: 6px; font-size: .9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; border-color: #353434; }
 .tp-row button:active { background: var(--raised); }
 .tp-row .rec { color: #ff6b74; }
-/* the lists: [Piano songs | USB memory], then a status line with its buttons, then hairline rows */
-#rec-files { padding-top: 12px; }
-#rec-lists button { flex: 1 1 0; min-width: 0; }
+/* a list: a status line with its buttons, then hairline rows */
 .pane-head { display: flex; flex-wrap: wrap; align-items: center; min-height: 48px; margin-top: 6px; }
 .pane-head > p { flex: 1 1 auto; min-width: 0; margin: 6px 0; }
 .pane-btns { display: flex; flex: none; margin-left: auto; }
@@ -648,14 +623,6 @@ body.panel .pl-pill { font-size: 14px; }
 .row-acts > .danger { border-color: #5a2626; }
 p.muted.row-note { margin: -4px 0 12px; max-width: 60ch; font-size: var(--fs-cap); }
 .song-row > .confirm-ask, .file-row > .confirm-ask { margin: 0 8px 8px 12px; }
-/* Recorder tab, wide windows: the two lists side by side instead of one at a time behind [Piano songs | USB memory]
-   (ui/recorder.ts still sets [hidden] on the one not chosen - it is what a narrow window shows) */
-@media (min-width: 1180px) {
-  #rec-files { display: -ms-grid; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-column-gap: 24px; align-items: start; }
-  #rec-files > #rec-lists { display: none !important; }
-  #rec-files > #songs-pane[hidden], #rec-files > #usb-pane[hidden] { display: block !important; }
-  #rec-files > .pane::before { display: block; margin: 2px 0 8px; color: var(--muted); font-size: 13px; font-weight: 600; letter-spacing: .06em; content: attr(data-title); }
-}
 .pl-part-hint { margin: 0 0 6px; font-size: 13px; }
 
 /* 「USB로 저장」 (ui/savesheet.ts): the one format list - MID · KSO · MP3 · WAV */
@@ -674,19 +641,12 @@ p.muted.row-note { margin: -4px 0 12px; max-width: 60ch; font-size: var(--fs-cap
    empty). Only where the main pointer is a finger and the screen is tall too (a phone held sideways is ≥ 900 px
    wide but < 700 px high and keeps the plain wide layout). The panel (480×800) and desktops (fine pointer) never
    match. The zoom multiplies the user's display scale (feature 72, --ui-scale on <html>); every size measured in
-   script is a ratio or an offset* value (ui/tapguard.ts, ui/vtedit.ts, ui/recorder.ts), so they keep working. */
+   script is a ratio or an offset* value (ui/tapguard.ts, ui/vtedit.ts), so they keep working. */
 @media (min-width: 900px) and (min-height: 700px) and (pointer: coarse) {
   body { zoom: 1.2; zoom: calc(var(--ui-scale, 1) * 1.2); /* c71: never matches the panel; plain 1.2 first */ }
   main { max-width: none; }
   /* landscape: three columns, portrait: two (of the zoomed width right of the rail) */
   .screen { -webkit-column-width: 360px; column-width: 360px; -webkit-column-gap: 48px; column-gap: 48px; /* c71: multi-column column-gap */ }
-}
-/* wide: no bar at the top to stay clear of (ui/recorder.ts measures <header>, which sits in the rail there) */
-@media (min-width: 900px) { .recorder > .player { top: 8px; } }
-/* landscape tablets: the Music tab's long song list two songs per line (1 2 / 3 4 - one scroll, no jump back up to a
-   second column) instead of one line per song across the whole width */
-@media (min-width: 900px) and (min-height: 700px) and (pointer: coarse) and (orientation: landscape) {
-  .music .card > .list { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-column-gap: 32px; }
 }
 
 /* ---- sheet music (Music tab 「악보」, ui/screens/score.ts) ----

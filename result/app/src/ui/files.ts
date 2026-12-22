@@ -86,6 +86,8 @@ export interface UsbPane {
   result: HTMLElement;
   /** only the files whose name holds these words; "" = all. How many are shown. */
   filter(q: string): number;
+  /** how many files the search leaves now */
+  shown(): number;
   /** Mark again the row whose tap is loading (the transport's target) - also done on every transport change. */
   markLoading(): void;
 }
@@ -410,6 +412,7 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
       render();
       return found().length;
     },
+    shown: () => found().length,
     reload: () => load(false, true),
     selected: () => (chosen !== null && ctx.usbFiles.includes(chosen) ? chosen : null),
   };

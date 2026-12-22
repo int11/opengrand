@@ -17,7 +17,7 @@ const PROPER = new Set<string>([
   ...SOUNDS.map((s) => s.name),
   ...(PARAMS.find((p) => p.name === "EffectType")?.values ?? []).map((v) => v.label),
   ...i18n.LANGS.map((l) => l.name),
-  "MIDI", "Bluetooth", "Bluetooth MIDI",
+  "MIDI", "Bluetooth", "Bluetooth MIDI", "MID", "KSO", "MP3", "WAV",
 ]);
 const RHYTHM_NAMES = new Set(RHYTHMS.map((r) => r.name));
 /** a number with its unit (User EQ frequencies "560 Hz", "1.25 kHz") */

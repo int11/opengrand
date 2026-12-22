@@ -11,7 +11,9 @@ import assert from "node:assert/strict";
 const { ParamStore } = await import("../src/state/store.ts");
 const { bindStore } = await import("../src/ui/controls.ts");
 const { createContext } = await import("../src/ui/context.ts");
-const { recorderScreen } = await import("../src/ui/recorder.ts");
+const { musicScreen } = await import("../src/ui/screens.ts");
+/** The piano songs and the USB files are part of the Music tab. */
+const recorderScreen = (ctx: Parameters<typeof musicScreen>[1] & object) => musicScreen(ctx.store, ctx);
 const { usbListState, USB_LIST_FRESH_MS, NO_MEDIA, USB_EMPTY_RETRY_MS, USB_SETTLE_MS } = await import("../src/ui/usblist.ts");
 const FA = await import("../src/protocol/fileaccess.ts");
 const ng = await import("../src/protocol/ngext.ts");

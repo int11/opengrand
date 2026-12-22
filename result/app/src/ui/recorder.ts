@@ -74,7 +74,6 @@ import { h } from "./dom.ts";
 import { type FileLock, songCache, songInfoOf, type UsbPane, usbPane } from "./files.ts";
 import { identifyShared } from "./identify.ts";
 import { whileShown } from "./screens/common.ts";
-import { musicScreen } from "./screens/music.ts";
 import { scoreViewAvailable, showScoreView, songSelectData } from "./builtin.ts";
 import { queueScoreSource, type ScoreSource } from "./scorerec.ts";
 import { isRecState, MUSIC_CMD, MUSIC_MODE, playerBar, type PlayerView, STATE_TEXT } from "./screens/songctl.ts";
@@ -177,7 +176,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   // job calls the steps (playNow, usb.stopNow, pick ...) directly, never a request.
   const tp = transport(ctx);
   // where a song written down as a score is shown: the full-screen view, or - without one - the old score section of
-  // the Music tab. Not in the panel's bundle (__NO_SCORE__).
+  // the Music tab. Not in the panel's bundle: __NO_SCORE__ is tested at each use, so esbuild drops ui/recscore.ts.
   const openScore: ((src: ScoreSource) => void) | undefined = typeof __NO_SCORE__ !== "undefined" ? undefined
     : ctx.views ? (source) => ctx.views!.openScore({ kind: "source", source })
       : scoreViewAvailable(ctx) ? (source) => { queueScoreSource(source); showScoreView(); ctx.showTab?.("music"); } : undefined;
@@ -203,7 +202,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       }
       return true;
     },
-    score: openScore ? (name, btn) => void viewUsbAsScore(ctx, name, btn, { lock, out: usb.result, refused: () => false, open: openScore }) : undefined,
+    score: typeof __NO_SCORE__ === "undefined" && openScore ? (name, btn) => void viewUsbAsScore(ctx, name, btn, { lock, out: usb.result, refused: () => false, open: openScore }) : undefined,
     onPick: () => {
       setSrc("usb");
       note.textContent = "";
@@ -481,7 +480,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   const list = songList(ctx, lock, m, pb, {
     tap: (n) => void tapSong(n),
     save: (n) => openSave(n),
-    score: openScore ? (n, btn) => void viewSongAsScore(ctx, n, btn, { lock, out: list.status, refused: refuseTable, open: openScore }) : undefined,
+    score: typeof __NO_SCORE__ === "undefined" && openScore ? (n, btn) => void viewSongAsScore(ctx, n, btn, { lock, out: list.status, refused: refuseTable, open: openScore }) : undefined,
     refuseTable,
     readNg: () => readNg(),
     restoreOf: () => ({ song: Math.max(0, stockSel()), part: store.get(partP, 0x7f)?.[0] }),
@@ -786,6 +785,3 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     lively: () => running() || isRecState(m.state) || !over.hidden || !!note.textContent || loadingText() !== null,
   };
 }
-
-/** The Music tab, for main.ts until it has no Recorder tab any more. */
-export const recorderScreen = (ctx: AppContext): HTMLElement => musicScreen(ctx.store, ctx);

@@ -24,7 +24,7 @@
 //   appUI/ca79ng-bundle.json    build info
 //   appUI/ui, lib, developper   only with --stock-ui: the user's own stock UI copy (its appUI/index.html,
 //                               a redirect, is the only stock file replaced)
-import { PANEL_SHEETS, sheets } from "./css.ts";
+import { compactCss, PANEL_SHEETS, sheets } from "./css.ts";
 import { build } from "esbuild";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -89,7 +89,7 @@ export async function buildApp(version: string, ui: UiConfig | null = null): Pro
   const js = res.outputFiles.find((f) => f.path.endsWith(".js"));
   if (!js) throw new Error("esbuild produced no js");
   const jsName = js.path.split("/").pop()!;
-  const css = sheets(PANEL_SHEETS, APP);
+  const css = Buffer.from(compactCss(sheets(PANEL_SHEETS, APP).toString("utf8")));
   const cssName = `styles-${sha256(css).slice(0, 8).toUpperCase()}.css`;
   let html = readFileSync(join(APP, "panelui/ng.html"), "utf8");
   for (const [from, to] of [['"styles.css"', `"${cssName}"`], ['"app.js"', `"${jsName}"`]]) {

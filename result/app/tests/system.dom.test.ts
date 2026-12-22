@@ -141,13 +141,12 @@ test("language: switching to Japanese/Korean persists, re-renders and translates
   // render every screen in each language; all t() strings must have an entry
   const { chordScreen } = await import("../src/ui/chords.ts");
   const { infoScreen } = await import("../src/ui/info.ts");
-  const { recorderScreen } = await import("../src/ui/recorder.ts");
   const { touchCurveEditor, perNoteEditor } = await import("../src/ui/vtedit.ts");
   const { PER_NOTE } = await import("../src/features/vtedit.ts");
   const { RESULT } = await import("../src/protocol/fileaccess.ts");
   for (const lang of ["ja", "ko"] as const) {
     i18n.setLang(lang);
-    for (const f of [() => S.soundScreen(store, ctx), () => S.vtScreen(store, ctx), () => S.metronomeScreen(store, new EventTarget()), () => S.musicScreen(store), () => S.settingsScreen(store, ctx), () => chordScreen(ctx), () => infoScreen(ctx), () => recorderScreen(ctx), () => touchCurveEditor(store).el, ...PER_NOTE.map((k) => () => perNoteEditor(store, k).el)]) f();
+    for (const f of [() => S.soundScreen(store, ctx), () => S.vtScreen(store, ctx), () => S.metronomeScreen(store, new EventTarget()), () => S.musicScreen(store), () => S.settingsScreen(store, ctx), () => chordScreen(ctx), () => infoScreen(ctx), () => S.musicScreen(store, ctx), () => touchCurveEditor(store).el, ...PER_NOTE.map((k) => () => perNoteEditor(store, k).el)]) f();
     for (const r of Object.values(RESULT)) i18n.t(r); // result codes are shown through tl()
     for (const r of S.CM_RESULT) i18n.t(r);
     for (const k of Object.values(S.TAB_TITLES)) i18n.t(k);

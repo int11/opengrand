@@ -10,7 +10,9 @@ const { bindStore } = await import("../src/ui/controls.ts");
 const { createContext } = await import("../src/ui/context.ts");
 const S = await import("../src/ui/screens.ts");
 const { touchCurveEditor, perNoteEditor } = await import("../src/ui/vtedit.ts");
-const { recorderScreen } = await import("../src/ui/recorder.ts");
+const { musicScreen } = await import("../src/ui/screens.ts");
+/** The piano songs and the USB files are part of the Music tab. */
+const recorderScreen = (ctx: Parameters<typeof musicScreen>[1] & object) => musicScreen(ctx.store, ctx);
 const { PER_NOTE, interpolate } = await import("../src/features/vtedit.ts");
 const FA = await import("../src/protocol/fileaccess.ts");
 const { encodeFrame, decodeFrame } = await import("../src/protocol/sysex.ts");

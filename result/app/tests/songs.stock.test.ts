@@ -13,7 +13,9 @@ import { readFileSync } from "node:fs";
 const { ParamStore } = await import("../src/state/store.ts");
 const { bindStore } = await import("../src/ui/controls.ts");
 const { createContext } = await import("../src/ui/context.ts");
-const { recorderScreen } = await import("../src/ui/recorder.ts");
+const { musicScreen } = await import("../src/ui/screens.ts");
+/** The piano songs and the USB files are part of the Music tab. */
+const recorderScreen = (ctx: Parameters<typeof musicScreen>[1] & object) => musicScreen(ctx.store, ctx);
 const { InternalSongs } = await import("../src/protocol/songs.ts");
 const { fromHex, toHex } = await import("../src/protocol/sysex.ts");
 const i18n = await import("../src/i18n.ts");
