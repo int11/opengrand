@@ -14,8 +14,14 @@ export interface SelfUpdateState {
   phase: SelfUpdatePhase;
   /** installed version */
   current?: string;
+  /** the installed version is a test version */
+  currentBeta?: boolean;
+  /** 「시험판도 받기」 as the shell keeps it; undefined: a shell from before the switch */
+  beta?: boolean;
   /** newer version offered by the latest release */
   available?: string;
+  /** that version is a test version */
+  availableBeta?: boolean;
   /** 0..100 while downloading */
   progress?: number;
   /** offline | ratelimit | norelease | http | manifest | sha256 | size | apk | extract | write | install | error */
@@ -40,6 +46,8 @@ export interface SelfUpdater {
   kind: "android" | "desktop";
   state(): Promise<SelfUpdateState | null>;
   check(): Promise<void>;
+  /** Count test versions too, or stop; the shell stores it and drops a downloaded test version when switched off. */
+  setBeta?(on: boolean): Promise<void>;
   apply(): Promise<boolean>;
   openPage(): void;
   onChange(cb: (s: SelfUpdateState) => void): () => void;
@@ -64,6 +72,7 @@ export function selfUpdater(g: Global = globalThis as unknown as Global): SelfUp
       kind: "desktop",
       state: async () => (await d.state()) ?? null,
       check: async () => void (await d.check()),
+      setBeta: d.setBeta && (async (on) => void (await d.setBeta!(on))),
       apply: () => d.apply(),
       openPage: () => void d.openPage(),
       onChange: (cb) => d.onChange(cb),
@@ -77,6 +86,7 @@ export function selfUpdater(g: Global = globalThis as unknown as Global): SelfUp
       kind: "android",
       state: async () => parse(nb.selfUpdateState!()),
       check: async () => void nb.selfUpdateCheck!(),
+      setBeta: nb.selfUpdateSetBeta && (async (on) => void nb.selfUpdateSetBeta!(on)),
       apply: async () => nb.selfUpdateApply!(),
       openPage: () => {}, // never "manual" on Android: the APK always goes to the system installer
       onChange: (cb) => onSelfUpdateStatus((o) => cb(o as unknown as SelfUpdateState)),
@@ -125,6 +135,8 @@ export interface SelfUpdateHub {
   state: SelfUpdateState | null;
   prefs(): AutoUpdatePrefs;
   setEnabled(on: boolean): void;
+  /** 「시험판도 받기」; false when the shell did not take it. Checks again when automatic checks are on. */
+  setBeta(on: boolean): Promise<boolean>;
   /** 「지금 확인」 (also when the setting is off) */
   checkNow(): Promise<void>;
   apply(): Promise<boolean>;
@@ -165,6 +177,13 @@ export function startSelfUpdate(updater: SelfUpdater, deps: HubDeps = {}): SelfU
       prefs = { ...prefs, enabled: on };
       savePrefs(prefs, storage);
       if (on) maybe(false);
+    },
+    async setBeta(on) {
+      await updater.setBeta?.(on);
+      await refresh();
+      if (hub.state?.beta !== on) return false;
+      if (prefs.enabled && online() && !hub.state.noAuto) void hub.checkNow();
+      return true;
     },
     async checkNow() {
       prefs = { ...prefs, lastCheck: now() };

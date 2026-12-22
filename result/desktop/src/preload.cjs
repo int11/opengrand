@@ -61,6 +61,7 @@ contextBridge.exposeInMainWorld("ca79Desktop", Object.freeze({
   update: Object.freeze({
     state: () => ipcRenderer.invoke("upd:state"),
     check: () => ipcRenderer.invoke("upd:check"),
+    setBeta: (on) => ipcRenderer.invoke("upd:beta", on === true),
     apply: () => ipcRenderer.invoke("upd:apply"),
     openPage: () => ipcRenderer.invoke("upd:open"),
     onChange: (cb) => {

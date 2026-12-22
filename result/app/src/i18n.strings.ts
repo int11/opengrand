@@ -726,6 +726,13 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "Later": "後で",
     "Last checked: {t}": "最終確認: {t}",
     "Downloads new versions of this app from GitHub; you confirm the install.": "GitHub からこのアプリの新しいバージョンをダウンロードします。インストールはご自身で確認します。",
+    // test versions (ui/selfupdatebox.ts)
+    "Receive test versions too": "テスト版も受け取る",
+    "Test versions are tested less, and recordings and settings may be damaged. If you turn this off later, the app stays on the version it has until the next full version comes out.": "テスト版は十分に試されておらず、録音や設定に問題が起きることがあります。あとでオフにしても、次の正式版が出るまでは今の版のままです。",
+    "Receive test versions": "テスト版を受け取る",
+    "Installed: {v}": "インストール済み: {v}",
+    "{v} (test version)": "{v}(テスト版)",
+    "The setting could not be changed.": "設定を変更できませんでした。",
     // full-screen score and recording views (ui/scoreview)
     "Upbeat": "弱起",
     "Sheet music (MusicXML)": "楽譜 (MusicXML)",
@@ -1594,6 +1601,13 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "Later": "나중에",
     "Last checked: {t}": "마지막 확인: {t}",
     "Downloads new versions of this app from GitHub; you confirm the install.": "GitHub에서 이 앱의 새 버전을 받아 둡니다. 설치는 직접 확인합니다.",
+    // test versions (ui/selfupdatebox.ts)
+    "Receive test versions too": "시험판도 받기",
+    "Test versions are tested less, and recordings and settings may be damaged. If you turn this off later, the app stays on the version it has until the next full version comes out.": "시험판은 덜 시험한 판이라 녹음과 설정에 문제가 생길 수 있습니다. 나중에 끄더라도 다음 정식판이 나올 때까지 지금 판에 머뭅니다.",
+    "Receive test versions": "시험판 받기",
+    "Installed: {v}": "설치된 판: {v}",
+    "{v} (test version)": "{v}(시험판)",
+    "The setting could not be changed.": "설정을 바꾸지 못했습니다.",
     // full-screen score and recording views (ui/scoreview)
     "Upbeat": "못갖춘마디",
     "Sheet music (MusicXML)": "악보 (MusicXML)",

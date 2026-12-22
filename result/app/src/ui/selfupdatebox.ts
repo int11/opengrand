@@ -28,11 +28,19 @@ export const SELF_UPDATE_STRINGS: string[] = [
   "The last update could not be applied ({e}). The previous version is still installed.", "OpenGrand {v} is ready.", "Later",
   "Last checked: {t}", "Downloads new versions of this app from GitHub; you confirm the install.",
   "Turn on 「Allow from this source」 for OpenGrand in the settings that just opened, then come back and install again.",
+  "Receive test versions too", "Test versions are tested less, and recordings and settings may be damaged. If you turn this off later, the app stays on the version it has until the next full version comes out.",
+  "Receive test versions", "Cancel", "Installed: {v}", "{v} (test version)", "The setting could not be changed.",
 ];
+
+/** The offered version, marked when it is a test version. */
+const offered = (s: SelfUpdateState): string => {
+  const v = s.available ?? "?";
+  return s.availableBeta ? t("{v} (test version)", { v }) : v;
+};
 
 export function selfUpdateText(s: SelfUpdateState | null): string {
   if (!s) return t("Not checked yet.");
-  const v = s.available ?? "?";
+  const v = offered(s);
   switch (s.phase) {
     case "idle": return t("Not checked yet.");
     case "checking": return t("Checking for updates…");
@@ -67,6 +75,56 @@ function applyButton(hub: SelfUpdateHub, s: SelfUpdateState | null, id: string):
   return b;
 }
 
+/**
+ * 「시험판도 받기」: off by default. Turning it on first says what that means (in the page, under the switch) and needs a
+ * second button; turning it off acts at once. Null for a shell without it.
+ */
+function betaSwitch(hub: SelfUpdateHub): { el: HTMLElement; draw(s: SelfUpdateState | null): void } | null {
+  if (!hub.updater.setBeta) return null;
+  const box = h("input", { type: "checkbox", id: "self-update-beta" }) as HTMLInputElement;
+  const now = h("p", { class: "muted", id: "self-update-current" });
+  const problem = h("p", { class: "muted", id: "self-update-beta-error", role: "alert", hidden: true });
+  const yes = h("button", { type: "button", id: "self-update-beta-yes" }, t("Receive test versions")) as HTMLButtonElement;
+  const no = h("button", { type: "button", id: "self-update-beta-no" }, t("Cancel")) as HTMLButtonElement;
+  const ask = h("div", { class: "confirm-ask", id: "self-update-beta-ask", role: "group", "aria-labelledby": "self-update-beta-text", hidden: true },
+    h("p", { id: "self-update-beta-text" }, t("Test versions are tested less, and recordings and settings may be damaged. If you turn this off later, the app stays on the version it has until the next full version comes out.")),
+    h("div", { class: "inline" }, yes, no));
+  const change = (on: boolean) => {
+    ask.hidden = true;
+    problem.hidden = true;
+    box.disabled = true;
+    const done = (ok: boolean) => {
+      box.disabled = false;
+      box.checked = hub.state?.beta === true;
+      problem.textContent = ok ? "" : t("The setting could not be changed.");
+      problem.hidden = ok;
+    };
+    void hub.setBeta(on).then(done, () => done(false));
+  };
+  box.onchange = () => {
+    if (!box.checked) return change(false);
+    box.checked = false; // not on until the answer
+    ask.hidden = false;
+    yes.focus();
+  };
+  yes.onclick = () => change(true);
+  no.onclick = () => {
+    ask.hidden = true;
+    box.focus();
+  };
+  const el = h("div", { id: "self-update-beta-block", hidden: true }, h("label", { class: "row" }, box, h("span", {}, t("Receive test versions too"))), ask, problem, now);
+  return {
+    el,
+    draw(s) {
+      el.hidden = s?.beta === undefined;
+      if (!box.disabled) box.checked = s?.beta === true;
+      const v = s?.current ?? "?";
+      now.textContent = t("Installed: {v}", { v: s?.currentBeta ? t("{v} (test version)", { v }) : v });
+      now.hidden = !s?.beta && !s?.currentBeta;
+    },
+  };
+}
+
 /** Info screen block. */
 export function selfUpdateBox(hub: SelfUpdateHub): HTMLElement {
   const status = h("p", { class: "muted", id: "self-update-status" });
@@ -77,14 +135,17 @@ export function selfUpdateBox(hub: SelfUpdateHub): HTMLElement {
   auto.onchange = () => hub.setEnabled(auto.checked);
   const checkBtn = h("button", { id: "self-update-check" }, t("Check now")) as HTMLButtonElement;
   checkBtn.onclick = () => void hub.checkNow();
+  const beta = betaSwitch(hub);
   const el = h("div", { id: "self-update" },
     h("p", { class: "muted" }, t("Downloads new versions of this app from GitHub; you confirm the install.")),
     h("label", { class: "row" }, auto, h("span", {}, t("Check for new versions automatically"))),
+    beta?.el ?? null,
     status, result, when, actions);
   const draw = (s: SelfUpdateState | null) => {
     if (drawn && !el.isConnected) return void off(); // the Info screen was replaced: stop drawing this copy
     drawn = true;
     status.textContent = selfUpdateText(s);
+    beta?.draw(s);
     const r = lastResultText(s);
     result.textContent = r;
     result.hidden = !r;
@@ -114,7 +175,7 @@ export function selfUpdateBanner(hub: SelfUpdateHub): HTMLElement {
     const show = s?.phase === "ready" && !!s.available && s.available !== dismissed;
     el.hidden = !show;
     if (!show) return;
-    msg.textContent = t("OpenGrand {v} is ready.", { v: s!.available! });
+    msg.textContent = t("OpenGrand {v} is ready.", { v: offered(s!) });
     later.textContent = t("Later");
     slot.replaceChildren(...[applyButton(hub, s, "self-update-banner-apply"), later].filter((x): x is HTMLButtonElement => !!x));
   };

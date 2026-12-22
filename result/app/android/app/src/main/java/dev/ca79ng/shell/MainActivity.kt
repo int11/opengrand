@@ -243,6 +243,7 @@ class MainActivity : Activity() {
         /** Online self-update (phone): state JSON ("" on the panel), check + download, open the installer */
         @JavascriptInterface fun selfUpdateState(): String = selfUpdate?.state() ?: ""
         @JavascriptInterface fun selfUpdateCheck(): Boolean = selfUpdate?.check() ?: false
+        @JavascriptInterface fun selfUpdateSetBeta(on: Boolean): Boolean = selfUpdate?.setBeta(on) ?: false
         @JavascriptInterface fun selfUpdateApply(): Boolean = selfUpdate?.apply() ?: false
 
         /** Feature 87: BLE-MIDI module DFU (Nordic) */

@@ -2,4 +2,8 @@
 <!-- Phone flavor: the online self-update (SelfUpdate.kt) reads the latest GitHub release. The panel has no network use. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <application>
+        <!-- test version or not; scripts/release_build.mjs reads it back from the built APK -->
+        <meta-data android:name="opengrand.beta" android:value="${opengrandBeta}" />
+    </application>
 </manifest>

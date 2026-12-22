@@ -12,6 +12,10 @@ android {
         targetSdk = 35
         versionCode = 16
         versionName = "1.2.2"
+        // a test version: -PopengrandBeta=true (scripts/release_build.mjs --beta); the app says so on its Info screen
+        val beta = providers.gradleProperty("opengrandBeta").orNull == "true"
+        buildConfigField("boolean", "BETA", "$beta")
+        manifestPlaceholders["opengrandBeta"] = "$beta"
     }
     // "panel": built-in LCD (system app, HOME launcher, USB-MIDI to the main board)
     // "phone": PianoRemote-style companion (BLE-MIDI / USB-MIDI)

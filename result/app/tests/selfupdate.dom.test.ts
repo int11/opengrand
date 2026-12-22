@@ -204,3 +204,96 @@ test("banner: shows when ready, 「나중에」 hides it until a newer version; 
   assert.equal(calls.apply, 0);
   hub.stop();
 });
+
+/** A shell with the test-version switch: keeps it, and reports it in the state. */
+function betaShell(initial: State, o: { refuse?: boolean } = {}) {
+  const f = fakeUpdater(initial);
+  const set: boolean[] = [];
+  const u = {
+    ...f.u,
+    setBeta: async (on: boolean) => {
+      set.push(on);
+      if (!o.refuse) f.push({ ...(await f.u.state()), beta: on });
+    },
+  };
+  return { ...f, u, set };
+}
+const boxIn = async (u: import("../src/features/selfupdate.ts").SelfUpdater) => {
+  const hub = U.startSelfUpdate(u, { ...clock(), online: () => true, events: null });
+  await tick(0);
+  const box = selfUpdateBox(hub);
+  dom.window.document.body.append(box);
+  const q = <T extends HTMLElement>(id: string) => box.querySelector<T>(`#${id}`)!;
+  const flip = (on: boolean) => {
+    q<HTMLInputElement>("self-update-beta").checked = on;
+    q("self-update-beta").dispatchEvent(new dom.window.Event("change"));
+  };
+  return { hub, box, q, flip, end: () => (box.remove(), hub.stop()) };
+};
+
+test("test versions: shown only for a shell that has the switch; off by default", async () => {
+  const old = await boxIn(fakeUpdater({ phase: "idle", current: "1.2.0" }).u);
+  assert.equal(old.q("self-update-beta"), null);
+  old.end();
+  const b = await boxIn(betaShell({ phase: "idle", current: "1.2.0", beta: false }).u);
+  assert.equal(b.q("self-update-beta-block").hidden, false);
+  assert.equal(b.q<HTMLInputElement>("self-update-beta").checked, false);
+  assert.equal(b.q("self-update-current").hidden, true);
+  b.end();
+  // a shell with the method that does not report the switch (panel, half-old): nothing to switch
+  const none = await boxIn(betaShell({ phase: "idle" }).u);
+  assert.equal(none.q("self-update-beta-block").hidden, true);
+  none.end();
+  const d = { state: async () => null, check: async () => null, apply: async () => false, openPage: async () => true, onChange: () => () => {} };
+  assert.equal(U.selfUpdater({ ca79Desktop: { shell: "electron", update: d } })?.setBeta, undefined);
+  const got: boolean[] = [];
+  await U.selfUpdater({ ca79Desktop: { shell: "electron", update: { ...d, setBeta: async (on: boolean) => void got.push(on) } } })!.setBeta!(true);
+  await U.selfUpdater({ ca79ng: { selfUpdateState: () => "{}", selfUpdateCheck: () => true, selfUpdateApply: () => true, selfUpdateSetBeta: (on: boolean) => (got.push(on), true) } })!.setBeta!(false);
+  assert.deepEqual(got, [true, false]);
+});
+
+test("test versions: turning on tells first; only the second button turns it on and checks; off acts at once", async () => {
+  const s = betaShell({ phase: "uptodate", current: "1.2.0", beta: false });
+  const b = await boxIn(s.u);
+  const box = b.q<HTMLInputElement>("self-update-beta");
+  b.flip(true);
+  assert.equal(box.checked, false);
+  assert.equal(b.q("self-update-beta-ask").hidden, false);
+  assert.match(b.q("self-update-beta-ask").textContent!, /recordings and settings.*until the next full version/);
+  assert.deepEqual(s.set, []);
+  b.q("self-update-beta-no").click();
+  assert.equal(b.q("self-update-beta-ask").hidden, true);
+  assert.deepEqual(s.set, []);
+  b.flip(true);
+  b.q("self-update-beta-yes").click();
+  await tick(0);
+  assert.deepEqual(s.set, [true]);
+  assert.equal(box.checked, true);
+  assert.equal(box.disabled, false);
+  assert.equal(s.calls.check, 1);
+  assert.equal(b.q("self-update-current").textContent, "Installed: 1.2.0");
+  s.push({ phase: "ready", current: "1.2.1", currentBeta: true, beta: true, available: "1.2.2", availableBeta: true, action: "install" });
+  assert.equal(b.q("self-update-current").textContent, "Installed: 1.2.1 (test version)");
+  assert.match(b.q("self-update-status").textContent!, /1\.2\.2 \(test version\)/);
+  b.flip(false);
+  await tick(0);
+  assert.deepEqual(s.set, [true, false]);
+  assert.equal(b.q("self-update-current").hidden, false, "still a test version: said also when off");
+  b.end();
+});
+
+test("test versions: no check when automatic checks are off; a shell that cannot store it says so", async () => {
+  U.startSelfUpdate(fakeUpdater({ phase: "idle" }).u, { ...clock(), online: () => true, events: null }).setEnabled(false);
+  const s = betaShell({ phase: "idle", beta: false });
+  const b = await boxIn(s.u);
+  assert.equal(await b.hub.setBeta(true), true);
+  assert.equal(s.calls.check, 0);
+  b.end();
+  const r = await boxIn(betaShell({ phase: "idle", beta: false }, { refuse: true }).u);
+  r.flip(true);
+  r.q("self-update-beta-yes").click();
+  await tick(0);
+  assert.equal(r.q<HTMLInputElement>("self-update-beta").checked, false);
+  assert.equal(r.q("self-update-beta-error").hidden, false);
+  r.end();
+});

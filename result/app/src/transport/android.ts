@@ -15,6 +15,7 @@
 //   ca79ng.abortDfu(): void
 //   ca79ng.selfUpdateState(): string        JSON SelfUpdateState of the online self-update ("" on the panel build)
 //   ca79ng.selfUpdateCheck(): boolean       check the latest GitHub release, download when newer; state via onSelfUpdate
+//   ca79ng.selfUpdateSetBeta(on): boolean   「시험판도 받기」: count test versions (pre-releases) too; false = not stored
 //   ca79ng.selfUpdateApply(): boolean       hand the verified APK to the system installer
 //   ca79ng.saveBegin(name, mime): string    stage a file to save, its id ("" = cannot)
 //   ca79ng.saveChunk(id, base64): boolean   append bytes (in order; several chunks for a large file)
@@ -48,6 +49,7 @@ interface NativeBridge {
   abortDfu?(): void;
   selfUpdateState?(): string;
   selfUpdateCheck?(): boolean;
+  selfUpdateSetBeta?(on: boolean): boolean;
   selfUpdateApply?(): boolean;
   // optional: shells before the native file save lack these (android/…/FileSaver.kt)
   saveBegin?(name: string, mime: string): string;
