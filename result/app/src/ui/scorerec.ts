@@ -260,7 +260,7 @@ export function scoreRecorder(deps: ScoreRecorderDeps): ScoreRecorder {
       return;
     }
     live.textContent = "";
-    await present({ rec: r, title: t("Recording {date}", { date: stamp(new Date()) }), opts: { follow: true, meter: m, origin: originFor(r, m, prefs.metronome) } });
+    await present({ rec: r, title: t("Recording {date}", { date: stamp(new Date()) }), opts: { follow: true, meter: m, origin: originFor(r, m, prefs.metronome), free: !prefs.metronome && !prefs.countIn } });
   }
 
   async function present(src: ScoreSource) {
