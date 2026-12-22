@@ -5,7 +5,7 @@
 //   node scripts/release_build.mjs [--beta] [--tag r20261125] [--out DIR] [--skip-build] [--allow-dirty]
 //                                  [--key PATH] [--sys PATH] [--skip-published]
 //
-// --beta: a test release (a GitHub pre-release). Only apps with "Also get test versions" on take it. Which one is being
+// --beta: a test release (a GitHub pre-release). Only apps with "Receive test versions too" on take it. Which one is being
 // made decides the default tag, the mark in the builds, "channel" in update.json, the notes and the printed command;
 // scripts/release_channel.mjs checks that they agree and holds the version rule.
 //
@@ -187,7 +187,7 @@ writeFileSync(join(out, "NOTES.md"), [
     ? [
         "**This is a test version.** It has been tried less than a full release, and recordings and settings may have problems.",
         "",
-        "Only apps with \"Also get test versions\" turned on (Info screen, Automatic updates) update to it. There is no way back to",
+        "Only apps with \"Receive test versions too\" turned on (Info screen, Automatic updates) update to it. There is no way back to",
         "an earlier version: the app stays on this one until a newer release. Manual install:",
       ]
     : ["Installed apps update themselves from this release (Info screen, Automatic updates). Manual install:"]),

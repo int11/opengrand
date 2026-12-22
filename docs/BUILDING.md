@@ -189,7 +189,7 @@ node scripts/release_build.mjs            # builds the APK + Windows zip, runs t
 node scripts/release_build.mjs --beta     # tag r<date>-beta; the printed command has --prerelease --latest=false
 ```
 
-- Who gets it: only apps with "Also get test versions" on (Information › Automatic updates, off by default). They take the
+- Who gets it: only apps with "Receive test versions too" on (Information › Automatic updates, off by default). They take the
   highest version among all releases, test or full, so they move on to a newer full release by themselves. All other
   apps, and every version from before this switch, ask GitHub for the latest release, which never is a pre-release.
 - Version numbers: plain numbers as always, with no "-beta" in them. Raise `versionName`, `versionCode`
