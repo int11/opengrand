@@ -125,6 +125,17 @@ function mimeType(file) {
 }
 
 /**
+ * Response headers for a file of the app. Its page has a policy of its own (index.html); this Chromium needs no eval for
+ * WebAssembly, so here that is closed as well (both policies hold).
+ */
+function headersFor(file) {
+  const type = mimeType(file);
+  const headers = { "content-type": type, "cache-control": "no-cache" };
+  if (type.startsWith("text/html")) headers["content-security-policy"] = "script-src 'self' 'wasm-unsafe-eval'";
+  return headers;
+}
+
+/**
  * Automation pick: the first device whose name matches the pattern, else null (keep waiting).
  * Devices without a name never match, so an unknown device is never picked.
  */
@@ -217,6 +228,7 @@ module.exports = {
   parseOptions,
   resolveAppFile,
   mimeType,
+  headersFor,
   autoPick,
   sortDevices,
   parseLastBluetooth,

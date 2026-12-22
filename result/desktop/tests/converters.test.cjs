@@ -66,6 +66,48 @@ test("cancel stops the program and its children", { skip: !posix }, async (t) =>
   assert.equal(s.c.cancel("j"), false);
 });
 
+/** a program that leaves a child behind which holds the output open; the child's pid is in $HOME/pid */
+const orphan = (more, detached = false) => `
+    const c = require("child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "inherit", detached: ${detached} });
+    fs.writeFileSync(process.env.HOME + "/pid", String(c.pid)); c.unref(); ${more}`;
+const orphanOf = (t, s) => {
+  const pid = +fs.readFileSync(path.join(s.tmpRoot, "..", "pid"), "utf8");
+  t.after(() => { try { process.kill(pid, "SIGKILL"); } catch { /* gone, as it should */ } });
+  return () => fs.existsSync(`/proc/${pid}/stat`) && fs.readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1][0] !== "Z";
+};
+
+test("a program that is done is done, also when something it started holds its output open", { skip: !posix, timeout: 10_000 }, async (t) => {
+  const s = setup(t, orphan(`fs.writeFileSync("a.musicxml", "a");`), { limits: { graceMs: 200 } });
+  const r = await s.c.run("j", "tool", [{ data: PDF }]);
+  const runs = orphanOf(t, s);
+  assert.equal(r.ok, true);
+  assert.equal(r.outputs.length, 1);
+  await new Promise((f) => setTimeout(f, 100));
+  assert.equal(runs(), false, "what it left running is stopped");
+  assert.deepEqual(left(s.tmpRoot), []);
+  assert.equal((await s.c.run("j2", "tool", [{ data: PDF }])).ok, true, "not busy for ever");
+  orphanOf(t, s);
+});
+
+test("cancel works after the program is gone, and when a child cannot be reached", { skip: !posix, timeout: 10_000 }, async (t) => {
+  const s = setup(t, orphan("", true), { limits: { graceMs: 400 } });
+  const job = s.c.run("j", "tool", [{ data: PDF }]);
+  await new Promise((f) => setTimeout(f, 250));
+  assert.equal(s.c.cancel("j"), true);
+  assert.equal((await job).error, "cancelled");
+  orphanOf(t, s);
+  assert.equal(s.c.cancel(), false);
+});
+
+test("more results than a score can be: none of them, rather than a score with bars missing", { skip: !posix }, async (t) => {
+  const many = setup(t, `for (let i = 0; i < 9; i++) fs.writeFileSync(i + ".musicxml", "12345");`, { limits: { outputs: 8 } });
+  assert.deepEqual(await many.c.run("j", "tool", [{ data: PDF }]), { ok: false, error: "failed", detail: "The result is too large." });
+  const big = setup(t, `for (let i = 0; i < 3; i++) fs.writeFileSync(i + ".musicxml", "12345");`, { limits: { outputTotal: 14 } });
+  assert.equal((await big.c.run("j", "tool", [{ data: PDF }])).error, "failed");
+  const fits = setup(t, `for (let i = 0; i < 3; i++) fs.writeFileSync(i + ".musicxml", "12345");`, { limits: { outputs: 3, outputTotal: 15 } });
+  assert.equal((await fits.c.run("j", "tool", [{ data: PDF }])).outputs.length, 3);
+});
+
 test("quitting the app stops the job and removes its folder right away", { skip: !posix }, async (t) => {
   const s = setup(t, `console.log("page 1"); setInterval(() => {}, 1000);`);
   const r = await s.c.run("j", "tool", [{ data: PDF }], () => {
