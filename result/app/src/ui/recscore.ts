@@ -1,5 +1,7 @@
-// A piano song (the recorder's ten songs) or a MIDI file shown as a score: 「악보로 보기」 on a song row of the Recorder
-// tab (ui/recsongs.ts → ui/recorder.ts) and 「파일 열기」 of a .mid / .midi / .kso in the score view (ui/screens/score.ts).
+// A piano song (the recorder's ten songs) or a MIDI file shown as a score: 「악보로 보기」 on a piano song's or a USB
+// file's row (ui/recsongs.ts, ui/files.ts → ui/recorder.ts) and 「파일 열기」 of a .mid / .midi / .kso in the score view
+// (ui/screens/score.ts).
+//  - a USB MIDI or KSO file is read as it is (24 04);
 //  - a piano song is fetched as the piano's own "save as SMF" (24 0A <song> 02) into a temporary file on the USB memory,
 //    read (24 04) and deleted (24 06) - the app has no other way to the song's events, so a USB memory must be in;
 //  - the song becomes the transcriber's record on its own grid (score/songrec.ts) and is written down
@@ -13,7 +15,7 @@ import { freeName } from "./audiorec.ts";
 import type { AppContext } from "./context.ts";
 import type { FileLock } from "./files.ts";
 import { KSO_TEXT } from "./midikso.ts";
-import { queueScoreSource, type ScoreSource } from "./scorerec.ts";
+import type { ScoreSource } from "./scorerec.ts";
 import { usbListState } from "./usblist.ts";
 
 /** Strings shown only in states a screen test may not reach (for the translation check). */
@@ -67,20 +69,46 @@ export function songFileScore(name: string, data: Uint8Array): ScoreSource | str
 }
 
 export interface ViewSongDeps {
-  /** one file operation at a time (shared with the Recorder tab's lists) */
+  /** one file operation at a time (shared by the piano songs and the USB files) */
   lock: FileLock;
-  /** the line that shows progress and errors (the song list's status) */
+  /** the line that shows progress and errors (the list's status) */
   out: HTMLElement;
   /** true = refused, the reason is shown (a song table that failed its check) */
   refused(): boolean;
-  /** go to the score view (Music tab → 「악보」), which takes the queued source */
-  open(): void;
+  /** show it in the score view */
+  open(src: ScoreSource): void;
 }
 
-/** 「악보로 보기」 on piano song `n` (0-based): fetch, convert, queue for the score view and go there. */
+type Progress = (got: number, length: number) => void;
+
+/** Read over the piano's file channel with the percentage in `out`, then hand the result to the score view. */
+async function viewAsScore(btn: HTMLButtonElement, d: ViewSongDeps, read: (progress: Progress) => Promise<ScoreSource>): Promise<void> {
+  const what = t("View as score");
+  d.lock.busy = true;
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  d.out.textContent = t("{op}…", { op: what });
+  try {
+    // a long song takes a minute or more over Bluetooth: show how far it is
+    const src = await read((got, length) => {
+      const text = `${t("{op}…", { op: what })} ${Math.floor((got / length) * 100)}%`;
+      if (d.out.textContent !== text) d.out.textContent = text;
+    });
+    d.out.textContent = "";
+    d.open(src);
+  } catch (e) {
+    const msg = e instanceof FileAccessError ? tl(resultText(e.code)) : (e as Error).message;
+    d.out.textContent = t("{op} failed: {e}", { op: what, e: msg });
+  } finally {
+    d.lock.busy = false;
+    btn.disabled = false;
+    btn.removeAttribute("aria-busy");
+  }
+}
+
+/** 「악보로 보기」 on piano song `n` (0-based): fetch, convert and show. */
 export async function viewSongAsScore(ctx: AppContext, n: number, btn: HTMLButtonElement, d: ViewSongDeps): Promise<void> {
   if (d.lock.busy || d.refused()) return;
-  const what = t("View as score");
   const fa = ctx.files();
   if (!fa) {
     d.out.textContent = t("Connect to the piano first.");
@@ -90,25 +118,20 @@ export async function viewSongAsScore(ctx: AppContext, n: number, btn: HTMLButto
     d.out.textContent = t("Put a USB memory into the piano to read the song.");
     return;
   }
-  d.lock.busy = true;
-  btn.disabled = true;
-  btn.setAttribute("aria-busy", "true");
-  d.out.textContent = t("{op}…", { op: what });
-  try {
-    // a long song takes a minute or more over Bluetooth: show how far it is
-    const src = await pianoSongSource(fa, n, ctx.usbFiles, (got, length) => {
-      const text = `${t("{op}…", { op: what })} ${Math.floor((got / length) * 100)}%`;
-      if (d.out.textContent !== text) d.out.textContent = text;
-    });
-    d.out.textContent = "";
-    queueScoreSource(src);
-    d.open();
-  } catch (e) {
-    const msg = e instanceof FileAccessError ? tl(resultText(e.code)) : (e as Error).message;
-    d.out.textContent = t("{op} failed: {e}", { op: what, e: msg });
-  } finally {
-    d.lock.busy = false;
-    btn.disabled = false;
-    btn.removeAttribute("aria-busy");
+  await viewAsScore(btn, d, (progress) => pianoSongSource(fa, n, ctx.usbFiles, progress));
+}
+
+/** 「악보로 보기」 on a MIDI or KSO file of the USB memory. */
+export async function viewUsbAsScore(ctx: AppContext, name: string, btn: HTMLButtonElement, d: ViewSongDeps): Promise<void> {
+  if (d.lock.busy || d.refused()) return;
+  const fa = ctx.files();
+  if (!fa) {
+    d.out.textContent = t("Connect to the piano first.");
+    return;
   }
+  await viewAsScore(btn, d, async (progress) => {
+    const src = songFileScore(name.slice(name.lastIndexOf("\\") + 1), await fa.read(name, progress));
+    if (typeof src === "string") throw new Error(src);
+    return src;
+  });
 }

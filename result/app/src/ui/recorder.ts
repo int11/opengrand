@@ -1,14 +1,14 @@
-// Recorder tab (owner 2026-11-22): the home of recordings and files - the tab that was 「USB 메모리」, with the
-// recorder that was a mode of the Music tab. Since 2026-11-23 it is laid out as a media player (owner: 「보통 곡 재생은
-// 이런 바를 쓴다」):
-//   the player bar    (screens/songctl.ts playerBar, docked under the header while the lists scroll) - what is loaded,
-//                     the position on a progress line, play / pause, previous / next, stop, Rec, part and options.
-//                     It shows the chosen piano song, or - while a USB file plays or after one was chosen in the USB
-//                     list - that file with its own position (field 2026-11-23: 「USB 재생 중」 stood over 「곡 1 ·
-//                     199마디」).
-//   the lists         [Piano songs | USB memory]: the piano's ten recorder songs as rows (number, bars or empty; a tap
-//                     chooses the song = loads it into the bar, the playing one is marked, ⋯ opens 「USB로 저장」
-//                     and delete), or the USB memory's file manager (ui/files.ts usbPane)
+// The piano's recorder and the USB memory in the Music tab (ui/screens/music.ts): one player bar over both, the ten
+// piano songs, the USB files, and what ● and a tap do. This was the Recorder tab until 2026-12; the Music tab lays the
+// pieces out (its list groups, its dock) and owns the root element, everything the piano is sent is decided here.
+//   the player bar    (screens/songctl.ts playerBar) - what is loaded, the position on a progress line, play / pause,
+//                     previous / next, stop and options. It shows the chosen piano song, or - while a USB file plays
+//                     or after one was chosen in the USB list - that file with its own position (field 2026-11-23:
+//                     「USB 재생 중」 stood over 「곡 1 · 199마디」).
+//   the lists         the piano's ten recorder songs as rows (ui/recsongs.ts: a tap chooses the song = loads it into
+//                     the bar, the playing one is marked, ⋯ opens 「USB로 저장」 and delete), and the USB memory's
+//                     files (ui/files.ts usbPane)
+//   ● Rec             the Music tab's one record button (rec())
 // Three rules (owner 2026-11-23: 「기능이 섞여서 복잡하다」):
 //   1. a tap plays, whatever and wherever it is. Piano songs and USB files are rows of one style with a badge (피아노 /
 //      MID / MP3 / WAV / KSO). A KSO - which the piano's USB player does not play - is put into an empty piano song
@@ -71,17 +71,19 @@ import { SONGS } from "../protocol/songs.ts";
 import { CONFIRM } from "./confirm2.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
-import { type FileLock, songCache, songInfoOf, usbPane } from "./files.ts";
+import { type FileLock, songCache, songInfoOf, type UsbPane, usbPane } from "./files.ts";
 import { identifyShared } from "./identify.ts";
 import { whileShown } from "./screens/common.ts";
-import { scoreViewAvailable, showScoreView, songSelectData } from "./screens/music.ts";
+import { musicScreen } from "./screens/music.ts";
+import { scoreViewAvailable, showScoreView, songSelectData } from "./builtin.ts";
+import { queueScoreSource, type ScoreSource } from "./scorerec.ts";
 import { isRecState, MUSIC_CMD, MUSIC_MODE, playerBar, type PlayerView, STATE_TEXT } from "./screens/songctl.ts";
 import { KsoError } from "../protocol/kso.ts";
 import { KSO_TEXT, midToKsoFile } from "./midikso.ts";
 import { type ListId, pianoModel, type PlayerSource, TABLE_TEXT } from "./recmodel.ts";
 import { PIANO_RC, type RecPart, recSender } from "./recsend.ts";
-import { viewSongAsScore } from "./recscore.ts";
-import { songList } from "./recsongs.ts";
+import { viewSongAsScore, viewUsbAsScore } from "./recscore.ts";
+import { type SongList, songList } from "./recsongs.ts";
 import { usbSource } from "./recusb.ts";
 import { saveSheet } from "./savesheet.ts";
 import { KINDS, kindOf } from "./songkinds.ts";
@@ -100,25 +102,54 @@ export const RECORDER_STRINGS = [
   "Stop the recording before choosing another song.", "Song {n} already has a recording. Recording again replaces it.",
   "Song {n} may already have a recording. Recording replaces it.", "Record over it", "Cancel",
   "Delete part 1", "Delete part 2", "Delete", "Delete song {n} on the piano?", "Delete part {p} of song {n} on the piano?", "Save to USB",
-  "All 10 piano songs are used. Choose the song to record over below, then press Rec.", "Replace song {n}",
+  "All 10 piano songs are used. Choose the song to record over, then press Rec.", "Replace song {n}",
   "No piano song is empty.", "The piano's songs have not been read yet (Scan reads them).",
   "Playing {name} puts it into song {n} and replaces what is there.", "{name} goes into song {n} and replaces what is there.",
   "{name} is now piano song {n}.", "Playing {name} from piano song {n}.", "Stop the recording first.", "Import", "Piano",
   ...Object.values(KSO_TEXT), "Convert to a piano song", "{n} details a piano song cannot hold were left out or rounded.",
   "Needs OpenGrand song delete: the piano's own delete does not remove the song.", "Play a key or press Play to start recording.",
   "Play a key to start recording.", ...Object.values(TABLE_TEXT), "Unknown",
-  "Previous song", "Next song", "Go to bar", "More", "Pause", "Stop", "Close",
+  "Previous song", "Next song", "Go to bar", "More", "Pause", "Stop", "Close", "Choose a song",
   PART2_TEXT, "Record into part 1", "Record into part 2",
 ];
 
-/** The list last shown and what the bar last held, per context (the tab is rebuilt on every visit and language change). */
-const shownList = new WeakMap<AppContext, ListId>();
+/** What the bar last held, per context (the tab is rebuilt on every visit and language change). */
 const shownSource = new WeakMap<AppContext, ListId>();
 /** The piano song a USB file was put into (a KSO tap), per context and session: the next tap plays that song again
  *  instead of filling another one. */
 const putInto = new WeakMap<AppContext, { session: unknown; at: Map<string, number> }>();
 
-export function recorderScreen(ctx: AppContext): HTMLElement {
+/** What the Music tab gives: the screen the pieces go into, and its word on what else plays there. */
+export interface RecorderHost {
+  /** the screen's root, made first: whatever listens here stops when it has left the page */
+  root: HTMLElement;
+  /** something the bar shows may have changed */
+  changed?(): void;
+  /** the panel's built-in player (ui/builtin.ts) stops before the piano plays or records */
+  stopOthers?(): void;
+}
+
+export interface RecorderCore {
+  /** the player bar */
+  bar: HTMLElement;
+  /** 「USB로 저장」: a dialog, to be put anywhere in the screen that is never hidden */
+  sheet: HTMLElement;
+  songs: SongList;
+  usb: UsbPane;
+  /** ● into the piano's recorder: standby, or the question that must be answered first */
+  rec(): void;
+  /** stop what plays (a USB file, a piano song) as one transport job; never while recording */
+  quiet(): Promise<void>;
+  /** a piano song plays or is paused, or a USB file plays */
+  running(): boolean;
+  /** a recording runs or waits for its first key */
+  recording(): boolean;
+  /** the bar has something to say: it plays, records, loads, asks, or gives a reason */
+  lively(): boolean;
+}
+
+export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore {
+  const el = host.root;
   const store = ctx.store;
   const partP = findParam("IntSongPart")!;
   const songP = findParam("SongSelect")!;
@@ -145,6 +176,11 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
   // pane: a burst of taps ends with the last one carried out, never two sequences interleaved (field 2026-11-27). A
   // job calls the steps (playNow, usb.stopNow, pick ...) directly, never a request.
   const tp = transport(ctx);
+  // where a song written down as a score is shown: the full-screen view, or - without one - the old score section of
+  // the Music tab. Not in the panel's bundle (__NO_SCORE__).
+  const openScore: ((src: ScoreSource) => void) | undefined = typeof __NO_SCORE__ !== "undefined" ? undefined
+    : ctx.views ? (source) => ctx.views!.openScore({ kind: "source", source })
+      : scoreViewAvailable(ctx) ? (source) => { queueScoreSource(source); showScoreView(); ctx.showTab?.("music"); } : undefined;
   const usb = usbPane(ctx, lock, {
     intoPiano: (name, andPlay) => void intoPiano(name, andPlay),
     // a USB file never plays over a piano song: the song is stopped first (field 2026-11-27 on the panel: a piano song
@@ -155,6 +191,7 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
         note.textContent = t("Stop the recording first.");
         return false;
       }
+      host.stopOthers?.();
       if (m.state === 0 || m.state === 1) {
         if (m.rec) await op(RecorderCmd.Stop);
         else {
@@ -166,6 +203,7 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
       }
       return true;
     },
+    score: openScore ? (name, btn) => void viewUsbAsScore(ctx, name, btn, { lock, out: usb.result, refused: () => false, open: openScore }) : undefined,
     onPick: () => {
       setSrc("usb");
       note.textContent = "";
@@ -184,6 +222,7 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
   const hideOver = () => {
     clearTimeout(overTimer);
     over.hidden = true;
+    host.changed?.();
   };
   const send = recSender(store, pb, m, (text) => (note.textContent = text));
   const { kawai, ensureMode, op, standby } = send;
@@ -224,6 +263,7 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
       recByMe = false;
       if (mine && m.state === 2 && typeof document !== "undefined" && el.isConnected) openSave(n, true);
     } else if (recByMe && !isRecState(m.state) && recSong < 0 && standbyAt && Date.now() - standbyAt > 10_000) recByMe = false; // a standby that never became a recording
+    host.changed?.();
   };
   /** true = refused (the reason is under the bar) */
   const refuseTable = (): boolean => {
@@ -266,6 +306,7 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
       else await usb.playNow(name);
       return;
     }
+    host.stopOthers?.();
     if (usbAnyRunning(pb)) await usb.stopNow(true);
     await ensureMode();
     if (m.rec) {
@@ -328,6 +369,7 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
         ...btns.map((b) => h("button", { class: b.cls, "data-act": b.act, onclick: () => { hideOver(); b.run(); } }, b.label)),
         h("button", { "data-act": "rec-cancel", onclick: hideOver }, t("Cancel"))));
     over.hidden = false;
+    host.changed?.();
     clearTimeout(overTimer);
     overTimer = setTimeout(hideOver, CONFIRM.ms);
   };
@@ -351,6 +393,7 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
   const startRecNow = async (overwrite = false, part: RecPart = REC_PART_NOW) => {
     hideOver();
     if (refuseTable()) return;
+    host.stopOthers?.();
     if (usbAnyRunning(pb)) await usb.stopNow(true);
     await ensureMode();
     if (refuseTable()) return;
@@ -395,7 +438,7 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
       if (m.sel === to) await startRecNow(false, p);
     }, { kind: "piano", n: to }));
     if (sel < 0) {
-      note.textContent = songs.some((s) => s) ? t("All 10 piano songs are used. Choose the song to record over below, then press Rec.") : t("Choose a song first.");
+      note.textContent = songs.some((s) => s) ? t("All 10 piano songs are used. Choose the song to record over, then press Rec.") : t("Choose a song first.");
       return;
     }
     const q = i ? "Song {n} already has a recording. Recording again replaces it." : "Song {n} may already have a recording. Recording replaces it.";
@@ -404,35 +447,30 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
   };
 
   const player = playerBar(store, "rec-panel", {
-    play: () => void play(), pause, stop, prev: () => step(-1), next: () => step(1), seek: (to) => void seek(to), rec: recTap,
+    play: () => void play(), pause, stop, prev: () => step(-1), next: () => step(1), seek: (to) => void seek(to),
     partPill: false, // the part is in the options sheet only (owner 2026-11-23)
   });
   player.foot.append(over, hint, note);
   const panel = player.el;
   // 「USB로 저장」 (rule 3) - also what opens when a recording stops (rule 2)
+  const quiet = () => tp.request(async () => {
+    if (usbAnyRunning(pb)) await usb.stopNow();
+    if (m.state === 0 || m.state === 1) {
+      if (m.rec) await op(RecorderCmd.Stop);
+      else kawai(MUSIC_CMD.Stop);
+    }
+  }, { kind: "stop" }).then(() => {});
   const saved = saveSheet(ctx, "save-sheet", {
-    lock, formats: KINDS.piano.saveTo,
-    quiet: () => tp.request(async () => {
-      if (usbAnyRunning(pb)) await usb.stopNow();
-      if (m.state === 0 || m.state === 1) {
-        if (m.rec) await op(RecorderCmd.Stop);
-        else kawai(MUSIC_CMD.Stop);
-      }
-    }, { kind: "stop" }).then(() => {}),
+    lock, formats: KINDS.piano.saveTo, quiet,
     refresh: () => usb.reload(),
     get out() { return list.status; },
   });
-  panel.append(saved.el);
 
   let attached = false;
   const timer = setInterval(() => {
     // stop polling once the screen has been replaced
     if (panel.isConnected) attached = true;
     else if (attached) return clearInterval(timer);
-    // the bar docks under the app's header, whatever its height is (one or two lines, the panel's larger buttons)
-    const head = typeof document !== "undefined" ? document.querySelector("header") : null;
-    const top = `${head ? head.offsetHeight : 0}px`;
-    if (head && el.style.getPropertyValue("--dock") !== top) el.style.setProperty("--dock", top);
     // a session gone without a word from the runner: the loading marks go too
     usb.markLoading();
     renderSongs();
@@ -443,10 +481,7 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
   const list = songList(ctx, lock, m, pb, {
     tap: (n) => void tapSong(n),
     save: (n) => openSave(n),
-    // 「악보로 보기」 (ui/recscore.ts): where the score view is - not in the panel's bundle (__NO_SCORE__)
-    score: typeof __NO_SCORE__ === "undefined" && scoreViewAvailable(ctx) ? (n, btn) => void viewSongAsScore(ctx, n, btn, {
-      lock, out: list.status, refused: refuseTable, open: () => { showScoreView(); ctx.showTab?.("music"); },
-    }) : undefined,
+    score: openScore ? (n, btn) => void viewSongAsScore(ctx, n, btn, { lock, out: list.status, refused: refuseTable, open: openScore }) : undefined,
     refuseTable,
     readNg: () => readNg(),
     restoreOf: () => ({ song: Math.max(0, stockSel()), part: store.get(partP, 0x7f)?.[0] }),
@@ -614,20 +649,6 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
   };
   const tapSong = (n: number) => tp.request(() => tapSongNow(n), { kind: "piano", n });
 
-  // ---- [Piano songs | USB memory] ----
-  let shown: ListId = shownList.get(ctx) ?? "internal";
-  const listBar = h("div", { class: "segmented", id: "rec-lists" },
-    ...([["internal", "Piano songs"], ["usb", "USB memory"]] as const).map(([id, label]) =>
-      h("button", { "data-list": id, onclick: () => { shown = id; shownList.set(ctx, id); showList(); } }, t(label))));
-  const showList = () => {
-    listBar.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.getAttribute("data-list") === shown));
-    list.pane.hidden = shown !== "internal";
-    usb.el.hidden = shown !== "usb";
-  };
-  usb.el.setAttribute("data-title", t("USB memory")); // the list's heading where both lists show (styles.css)
-  const el = h("div", { class: "screen recorder" }, panel,
-    h("section", { class: "card", id: "rec-files" }, listBar, list.pane, usb.el));
-
   // ---- the piano's word: the parameter mirror, the Music state report, the song length after a select ----
   whileShown(el, store, (k) => {
     if (k === "IntSongPart@127") player.syncPart();
@@ -758,6 +779,13 @@ export function recorderScreen(ctx: AppContext): HTMLElement {
 
   renderSongs();
   renderNow();
-  showList();
-  return el;
+  const running = () => m.state === 0 || m.state === 1 || usbAnyRunning(pb);
+  return {
+    bar: panel, sheet: saved.el, songs: list, usb, rec: recTap, quiet, running,
+    recording: () => isRecState(m.state),
+    lively: () => running() || isRecState(m.state) || !over.hidden || !!note.textContent || loadingText() !== null,
+  };
 }
+
+/** The Music tab, for main.ts until it has no Recorder tab any more. */
+export const recorderScreen = (ctx: AppContext): HTMLElement => musicScreen(ctx.store, ctx);

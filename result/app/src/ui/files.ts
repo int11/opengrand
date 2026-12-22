@@ -1,4 +1,4 @@
-// USB memory file manager - the 「USB 메모리」 list of the Recorder tab (ui/recorder.ts; features 43, 45, 68 on the
+// USB memory file manager - the 「USB 메모리」 list of the Music tab (wired by ui/recorder.ts; features 43, 45, 68 on the
 // app side; REMOTE_PROTOCOL.md §9.5): list / play / import / upload / delete / rename / format.
 // Delete and rename go by name (24 06 / 24 07), which the stock firmware and OpenGrand both
 // answer; the by-id remote parameters 32 51 3B / 3A get no reply from the stock
@@ -15,10 +15,10 @@
 // the type the last 24 08 selected, so a stop selects a file of each type and resets it; ▶ never starts a USB file
 // while another USB playback runs (it stops that first). The playing row is marked from the app's own ▶ and the
 // piano's word (32 52 1D, 32 52 08, MusicProgress 52 03); the pane's ■ always stops both players.
-// Rows (owner 2026-11-23, the player bar): a tap on a row plays the file - it is then what the Recorder tab's player
-// bar shows; ⋯ opens that file's other buttons (into the piano - KSO only -, rename, delete) under it. What a kind
+// Rows (owner 2026-11-23, the player bar): a tap on a row plays the file - it is then what the player bar
+// shows; ⋯ opens that file's other buttons (as a score - MID / KSO -, into the piano, rename, delete) under it. What a kind
 // of file can do comes from the capability table (ui/songkinds.ts): a KSO is not played by the piano's USB player,
-// so its tap - and 「피아노에 넣기」 - is the Recorder tab's (opts.intoPiano: into an empty piano song, then played
+// so its tap - and 「피아노에 넣기」 - is ui/recorder.ts's (opts.intoPiano: into an empty piano song, then played
 // there). The rarely used things - sending a file from this device, format - are in the folded 「USB 관리」.
 // The play / stop line says only what went wrong: that a file plays is the player bar's to show (field 2026-11-23:
 // 「재생: 완료」 stayed under the list while the file was still playing).
@@ -82,6 +82,10 @@ export interface UsbPane {
   play(name: string): Promise<void>;
   /** The play itself, for a transport job. */
   playNow(name: string): Promise<void>;
+  /** the pane's own line: progress and errors */
+  result: HTMLElement;
+  /** only the files whose name holds these words; "" = all. How many are shown. */
+  filter(q: string): number;
   /** Mark again the row whose tap is loading (the transport's target) - also done on every transport change. */
   markLoading(): void;
 }
@@ -95,7 +99,13 @@ export interface UsbPaneOptions {
   /** a file the piano takes into a recorder song (KSO): put it into a piano song - and play it there (a row tap) or
    *  only put it there (「피아노에 넣기」). The screen that owns the piano songs does it. */
   intoPiano?: (name: string, play: boolean) => void;
+  /** 「악보로 보기」 on a MIDI or KSO file; absent where there is no score view. `btn` is busy meanwhile */
+  score?: (name: string, btn: HTMLButtonElement) => void;
 }
+
+/** What a row says under the name: a sound file is told from notes, which can become a score. */
+const kindText = (audio: boolean, score: boolean): string =>
+  audio ? t("Audio, played by the piano") : score ? t("MIDI file, opens as a score") : t("MIDI file");
 
 /** The last path part and its extension: "DIR\SONG.MID" -> ["SONG", "MID"]. */
 export function fileParts(name: string): { base: string; ext: string } {
@@ -174,6 +184,9 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
     const k = kindOf(name);
     return k ? KINDS[k] : null;
   };
+  // the search words: the rows whose name holds all of them
+  let words: string[] = [];
+  const found = () => ctx.usbFiles.filter((n) => words.every((w) => n.toLowerCase().includes(w)));
   const render = () => {
     const files = ctx.usbFiles;
     shownKey = playKey();
@@ -184,21 +197,26 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
     if (open !== null && !files.includes(open)) open = null;
     if (chosen !== null && !files.includes(chosen)) chosen = null;
     list.replaceChildren(
-      ...files.map((name) => {
+      ...found().map((name) => {
         const isOpen = open === name;
         const on = chosen === name;
         const plays = usbPlayingName(playing, name);
         const { ext } = fileParts(name);
+        const k = kindOf(name);
+        const notes = k === "MID" || k === "KSO";
         return h(
           "div",
-          { class: "file-row", "data-file": name, "data-on": on ? "1" : undefined, "data-open": isOpen ? "1" : undefined, "data-playing": plays ? "1" : undefined, "data-loading": loadingFile() === name ? "1" : undefined },
+          { class: "file-row", "data-file": name, "data-kind": notes ? "notes" : k ? "audio" : undefined, "data-on": on ? "1" : undefined, "data-open": isOpen ? "1" : undefined, "data-playing": plays ? "1" : undefined, "data-loading": loadingFile() === name ? "1" : undefined },
           h("div", { class: "file-main" },
             h("button", { class: "file-pick", "data-act": "file-pick", "aria-pressed": String(on), title: name, onclick: () => pick(name) },
               h("span", { class: "file-ext" }, plays ? playingMark() : caps(name)?.badge ?? (ext || "–")),
               // the type is the badge; the name keeps its directory ("DIR\SONG")
-              h("span", { class: "file-name" }, ext ? name.slice(0, name.length - ext.length - 1) : name)),
+              h("span", { class: "file-txt" },
+                h("span", { class: "file-name" }, ext ? name.slice(0, name.length - ext.length - 1) : name),
+                k ? h("span", { class: "file-sub" }, kindText(!notes, !!opts.score)) : null)),
             iconButton("more", t("More"), { class: "row-more", "data-act": "file-more", "aria-expanded": String(isOpen), onclick: () => { open = isOpen ? null : name; render(); } })),
           h("div", { class: "row-acts", hidden: !isOpen },
+            notes && opts.score ? h("button", { "data-act": "usb-score", onclick: (e: Event) => opts.score!(name, e.currentTarget as HTMLButtonElement) }, t("View as score")) : null,
             // the piano takes only its own KSO into a recorder song (24 09: the stock and the OpenGrand cave answer
             // 0xF0 for MID / MP3 / WAV) - no button that can only fail (owner 2026-11-23: 「가져오기 → 곡 1」 on an mp3)
             caps(name)?.intoPiano && opts.intoPiano ? h("button", { "data-act": "import", onclick: () => opts.intoPiano!(name, false) }, t("Into the piano")) : null,
@@ -386,7 +404,12 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
           } }, t("Format the USB memory"))))),
   );
   return {
-    el, run, stop, stopNow, pick, play, playNow, markLoading,
+    el, run, stop, stopNow, pick, play, playNow, markLoading, result,
+    filter(q) {
+      words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      render();
+      return found().length;
+    },
     reload: () => load(false, true),
     selected: () => (chosen !== null && ctx.usbFiles.includes(chosen) ? chosen : null),
   };

@@ -1,4 +1,4 @@
-// Recorder tab (ui/recorder.ts): the piano's ten songs as rows - number and what the song holds, a tap chooses (and
+// Music tab (wired by ui/recorder.ts): the piano's ten songs as rows - number and what the song holds, a tap chooses (and
 // plays), ⋯ opens 「USB로 저장」 and delete - with the list's status line, the Scan button and the table warning.
 import { t } from "../i18n.ts";
 import { InternalSongs, SONGS } from "../protocol/songs.ts";
@@ -37,6 +37,8 @@ export interface SongList {
   recordedText(): string;
   /** draw the rows that changed */
   render(): void;
+  /** only the songs whose row says these words ("3", "24 bars"); "" = all. How many are shown. */
+  filter(q: string): number;
 }
 
 export function songList(ctx: AppContext, lock: FileLock, m: PianoModel, pb: UsbPlayback, d: SongListDeps): SongList {
@@ -117,6 +119,18 @@ export function songList(ctx: AppContext, lock: FileLock, m: PianoModel, pb: Usb
       isOpen && i?.hasData && !canDelete ? h("p", { class: "muted row-note" }, t("Needs OpenGrand song delete: the piano's own delete does not remove the song.")) : null,
     );
   };
+  let words: string[] = [];
+  /** The rows a search leaves (an empty song has nothing to find); how many. */
+  const showFound = (): number => {
+    let n = 0;
+    rowEls.forEach((r, k) => {
+      const say = `${t("Song {n}", { n: k + 1 })} ${m.songText(songs[k])}`.toLowerCase();
+      const hide = words.length > 0 && !(songs[k]?.hasData && words.every((w) => say.includes(w)));
+      if (r.hidden !== hide) r.hidden = hide;
+      if (!hide) n++;
+    });
+    return n;
+  };
   function render() {
     for (let n = 0; n < SONGS; n++) {
       const i = songs[n];
@@ -136,6 +150,7 @@ export function songList(ctx: AppContext, lock: FileLock, m: PianoModel, pb: Usb
         else r.removeAttribute("data-loading");
       }
     });
+    showFound();
     songsHint.hidden = !!m.rec || songs.every((i) => i);
     const why = m.tableReason();
     tableWarn.hidden = !why;
@@ -165,5 +180,9 @@ export function songList(ctx: AppContext, lock: FileLock, m: PianoModel, pb: Usb
     songsHint,
     tableWarn,
     list);
-  return { pane, status: songsStatus, recordedText, render };
+  return { pane, status: songsStatus, recordedText, render,
+    filter(q) {
+      words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      return showFound();
+    } };
 }

@@ -33,7 +33,7 @@ export function usbSource(ctx: AppContext, pb: UsbPlayback, usb: UsbPane, state:
       return {
         state: on ? 1 : 2, stateText: on ? t("USB playing") : undefined,
         // the whole name with its type; "USB" yields first when the name is long
-        title: name !== null ? name.slice(name.lastIndexOf("\\") + 1) : on ? t("USB memory") : t("Choose a song below."),
+        title: name !== null ? name.slice(name.lastIndexOf("\\") + 1) : on ? t("USB memory") : t("Choose a song"),
         sub: name !== null ? "USB" : "",
         // a file that does not play has no position; its kind says which unit will come
         unit: now ? now.unit : name !== null && playerOf(name) === "smf" ? "bar" : "ms",

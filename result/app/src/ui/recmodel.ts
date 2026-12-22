@@ -95,7 +95,7 @@ export function pianoModel(songs: (SongInfo | null)[], partNow: () => number | u
       const moving = state === 0 || state === 1;
       return {
         state,
-        title: sel < 0 ? t("Choose a song below.") : t("Song {n}", { n: sel + 1 }),
+        title: sel < 0 ? t("Choose a song") : t("Song {n}", { n: sel + 1 }),
         sub: sel < 0 ? "" : m.songText(i),
         unit: "bar",
         // stopped = at the first bar
