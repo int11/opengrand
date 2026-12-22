@@ -7,6 +7,7 @@ export interface LastScore {
   /** a library piece, a recording of this app (recordings.ts), an imported score (importstore.ts) */
   kind: "library" | "recording" | "import";
   id: string;
+  /** the key of its settings (prefsKey); a hash of its text when an older app wrote it */
   hash: string;
 }
 const KEY = "ca79ng.scoreLast";

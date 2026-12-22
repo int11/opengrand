@@ -295,6 +295,33 @@ test("BLE link: sendMany is one job on the write chain; a session without sendMa
   assert.deepEqual(plain, ["90 01 01", "90 02 01"]);
 });
 
+test("per-score settings: a piece, a recording and an import keep theirs when the score's text changes; settings from before move over once", () => {
+  const p = { rate: 0.5, transpose: 0, mute: [], a: 1, b: 3 };
+  const lib = { kind: "library", id: "og-a" } as const;
+  for (const [kind, id] of [["library", "og-a"], ["recording", "7"], ["import", "7"]] as const) {
+    localStorage.clear();
+    // kept by an older app under the text's hash
+    S.savePrefs(S.scoreHash("<v1/>"), p);
+    const key = S.prefsKey("<v1/>", { kind, id });
+    assert.deepEqual(S.loadPrefs(key), p, "moved");
+    assert.deepEqual(S.loadPrefs(S.scoreHash("<v1/>")), S.DEFAULT_PREFS, "not left behind");
+    assert.equal(S.prefsKey("<v2 title='new'/>", { kind, id }), key, "corrected file, renamed recording");
+    assert.deepEqual(S.loadPrefs(key), p);
+  }
+  // the text changed since, but the card of the last score still knows the old hash
+  localStorage.clear();
+  S.savePrefs("0badf00d", p);
+  localStorage.setItem("ca79ng.scoreLast", JSON.stringify({ ...lib, hash: "0badf00d" }));
+  assert.deepEqual(S.loadPrefs(S.prefsKey("<v2/>", { kind: "library", id: "og-b" })), S.DEFAULT_PREFS, "another piece's");
+  assert.deepEqual(S.loadPrefs(S.prefsKey("<v2/>", lib)), p);
+  // newer settings are not replaced by old ones
+  S.savePrefs(S.scoreHash("<v2/>"), { ...p, rate: 2 });
+  assert.equal(S.loadPrefs(S.prefsKey("<v2/>", lib)).rate, 0.5);
+  // a file opened without keeping it has no id
+  assert.equal(S.prefsKey("<v1/>"), S.scoreHash("<v1/>"));
+  localStorage.clear();
+});
+
 test("per-score settings: kept under the score's hash, repaired when out of range, the oldest dropped past 40", () => {
   localStorage.clear();
   const h = S.scoreHash("<score-partwise>a</score-partwise>");

@@ -24,7 +24,7 @@ import { lost, onLost, releaseLater } from "./link.ts";
 import { fvIcon, iconBtn, keepAwake, pianoRecords, reducedMotion, setIcon, setText, toast } from "./parts.ts";
 import { pickBar } from "./pickbar.ts";
 import { handName, handOf, muteFor, practice, speedText, type Hand } from "./practice.ts";
-import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, saveViewPrefs, scoreHash, type ScorePrefs } from "./prefs.ts";
+import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, prefsKey, savePrefs, saveViewPrefs, type ScorePrefs } from "./prefs.ts";
 import { fitsSpread, layoutFor, sheet } from "./sheet.ts";
 import { barLabel, barNames, barStrip } from "./strip.ts";
 import { canSendToPiano, sendToPiano } from "./topiano.ts";
@@ -756,7 +756,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
         }
         if (dead) return;
       }
-      hash = scoreHash(d.xml);
+      hash = prefsKey(d.xml, d.last);
       prefs = loadPrefs(hash);
       say(""); // the paper has its size only when it is shown
       let r: Rendered | null = null;

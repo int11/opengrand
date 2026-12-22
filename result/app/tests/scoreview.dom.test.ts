@@ -528,6 +528,7 @@ test("what the piano plays ends first; a second tap meanwhile takes the play bac
   _setEngineLoaderForTests(async () => fakeEngine(s.log));
   await open(2);
   assert.equal(s.q("#fv-bar").textContent, "Bar 12");
+  assert.equal(loadLast()!.hash, last.hash);
   s.act("play");
   await tick(1100);
   assert.ok(!playing());

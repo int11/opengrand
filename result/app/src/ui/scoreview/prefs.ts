@@ -1,6 +1,7 @@
 // What the score view keeps in this device's storage: practice settings per score, and its own settings for all scores.
 import { PAGE_TURN_MODES, type PageTurnMode } from "../../score/pageturn.ts";
 import { RATE_MAX, RATE_MIN } from "../../score/player.ts";
+import { type LastScore, loadLast } from "../../state/lastscore.ts";
 import { readJson, writeJson } from "../../state/settings.ts";
 
 export const ZOOM_MIN = 0.5;
@@ -11,7 +12,7 @@ export function mmss(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-/** FNV-1a of the score text: the key its practice settings are kept under. */
+/** FNV-1a of the score text. */
 export function scoreHash(xml: string): string {
   let x = 0x811c9dc5;
   for (let i = 0; i < xml.length; i++) {
@@ -29,9 +30,9 @@ const PREFS_KEY = "ca79ng.scorePrefs";
 const PREFS_MAX = 40;
 export const DEFAULT_PREFS: ScorePrefs = { rate: 1, transpose: 0, mute: [], a: null, b: null };
 
-export function loadPrefs(hash: string): ScorePrefs {
+export function loadPrefs(key: string): ScorePrefs {
   const all = readJson<Record<string, Partial<ScorePrefs>>>(PREFS_KEY, {});
-  const p = { ...DEFAULT_PREFS, ...(all[hash] ?? {}) };
+  const p = { ...DEFAULT_PREFS, ...(all[key] ?? {}) };
   const num = (v: unknown, d: number) => (typeof v === "number" && isFinite(v) ? v : d);
   const bar = (v: unknown) => (typeof v === "number" && v >= 0 && Number.isInteger(v) ? v : null);
   return {
@@ -44,10 +45,29 @@ export function loadPrefs(hash: string): ScorePrefs {
   };
 }
 
-export function savePrefs(hash: string, p: ScorePrefs): void {
-  if (!hash) return;
+/** The key a score's settings are kept under: what it is (`what`), so that they stay when its text changes - a library
+ *  piece corrected in an update, a recording that got another name. A file opened without keeping it has only its text.
+ *  Settings kept under the text's hash, as every score's once were, move to the new key the first time. */
+export function prefsKey(xml: string, what?: { kind: LastScore["kind"]; id: string }): string {
+  const hash = scoreHash(xml);
+  if (!what) return hash;
+  const key = `${what.kind}:${what.id}`;
   const all = readJson<Record<string, ScorePrefs>>(PREFS_KEY, {});
-  all[hash] = { ...p, used: Date.now() };
+  if (all[key]) return key;
+  const last = loadLast(); // it may know the hash of a text that has changed since
+  const old = [hash, last?.kind === what.kind && last.id === what.id ? last.hash : ""].find((k) => k && all[k]);
+  if (old) {
+    all[key] = all[old];
+    delete all[old];
+    writeJson(PREFS_KEY, all);
+  }
+  return key;
+}
+
+export function savePrefs(key: string, p: ScorePrefs): void {
+  if (!key) return;
+  const all = readJson<Record<string, ScorePrefs>>(PREFS_KEY, {});
+  all[key] = { ...p, used: Date.now() };
   const keys = Object.keys(all);
   if (keys.length > PREFS_MAX) {
     keys.sort((x, y) => (all[x].used ?? 0) - (all[y].used ?? 0));
