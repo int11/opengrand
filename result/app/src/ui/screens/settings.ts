@@ -18,7 +18,7 @@ function appSelect<V extends string | number>(label: string, options: [V, string
   const sel = h("select", {}, ...options.map(([v, l]) => h("option", { value: String(v) }, l))) as HTMLSelectElement;
   sel.value = String(value);
   sel.addEventListener("change", () => onChange(options.find(([v]) => String(v) === sel.value)![0]));
-  return h("label", { class: "row" }, h("span", {}, label), sel);
+  return h("label", { class: "row app-own" }, h("span", {}, label), sel);
 }
 
 /** A panel-local setting seen from a phone/PC: no control, no value that could pass for the panel's. */

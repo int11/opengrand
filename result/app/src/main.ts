@@ -34,6 +34,8 @@ import { BtPort } from "./protocol/btport.ts";
 import { NgClient } from "./protocol/ngext.ts";
 import { PORT_BLE, PORT_PANEL, coBoundBadge } from "./ui/cobound.ts";
 import { wakeOnConnect } from "./ui/power.ts";
+import { connectGate, type ConnectGate } from "./ui/connectgate.ts";
+import { addUxStrings } from "./ui/ux.strings.ts";
 import { powerButton } from "./ui/powerbtn.ts";
 import { watchActivate, type UiLoaderApi } from "./ui/activatewatch.ts";
 import { tabIcon } from "./ui/tabicons.ts";
@@ -120,6 +122,12 @@ let current: TabId = ctx.settings.startTab;
 let drawnUnsynced = false;
 // the shown tab's lifetime (ui/scope.ts): its control bindings, listeners and timers go when show() replaces it
 let screenScope: Scope | null = null;
+// the piano's controls are off while no piano answers (ui/connectgate.ts); not on the panel
+let gate: ConnectGate | null = null;
+if (typeof __NO_SCORE__ === "undefined" && !kwmShell && !embedded) {
+  addUxStrings();
+  gate = connectGate(() => conn.connectButton());
+}
 
 // ---- connection: one state machine (src/state/connection.ts); header, button and banner draw only its state ----
 const LAST_LINK = "ca79ng.lastLink";
@@ -212,6 +220,7 @@ function renderConn(s: ConnState = conn.state): void {
 }
 conn.onChange((s) => {
   renderConn(s);
+  gate?.set(s);
   if (s.phase !== "idle") reconnectNote.hidden = true;
 });
 watchConnects(conn, {
@@ -239,6 +248,7 @@ function renderChrome(): void {
   logBtn.textContent = t("Close MIDI log");
   renderConn();
   takeover.render(conn.state);
+  gate?.set(conn.state);
   standbyText.textContent = t("The piano is in standby.");
   wakeBtn.textContent = t("Wake");
 }
@@ -251,7 +261,8 @@ function show(id: TabId): void {
   screenScope?.dispose();
   screenScope = scope;
   // the Music tab draws its own heading (library / songs / files switch)
-  main.replaceChildren(...(id === "music" ? [] : [h("h1", { class: "screen-title" }, t(TAB_TITLES[id]))]), el);
+  main.replaceChildren(...(id === "music" ? [] : [h("h1", { class: "screen-title" }, t(TAB_TITLES[id]))]), ...(gate ? [gate.el] : []), el);
+  gate?.screen(id, el);
   let on: HTMLElement | null = null;
   tabbar.querySelectorAll<HTMLElement>("button[data-tab]").forEach((b) => {
     const cur = b.dataset.tab === id;

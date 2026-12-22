@@ -65,9 +65,48 @@ test("a full view makes the tabs inert and leaves the notices usable; closing it
   assert.ok(!doc.body.classList.contains("fullview-open"));
 });
 
+test("no piano: its controls are off with a line that connects, looking around works; a piano turns them on again", async () => {
+  const { connectGate } = await import("../src/ui/connectgate.ts");
+  ctx.showTab("sound");
+  const main = doc.querySelector("main")!;
+  const gate = main.querySelector<HTMLElement>(".connect-gate")!;
+  assert.ok(!gate.hidden);
+  assert.match(gate.textContent!, /피아노에 연결하면/);
+  const sound = () => [...main.querySelectorAll<HTMLButtonElement>(".item[data-sound]")];
+  assert.ok(sound().length > 3 && sound().every((b) => b.disabled));
+  const cat = [...main.querySelectorAll<HTMLButtonElement>(".chips .chip")][1];
+  assert.ok(!cat.disabled);
+  const first = sound()[0].textContent;
+  cat.click();
+  await tick(5);
+  assert.notEqual(sound()[0].textContent, first, "another category can be looked at");
+  assert.ok(sound().every((b) => b.disabled), "a list filled later is off too");
+  ctx.showTab("metronome");
+  assert.ok([...main.querySelectorAll<HTMLButtonElement>("button:not([data-act=gate-connect]),select,input")].every((b) => b.disabled));
+  ctx.showTab("settings");
+  assert.ok(!main.querySelector<HTMLSelectElement>("#app-settings select")!.disabled, "the app's own settings stay");
+  assert.ok(main.querySelector<HTMLInputElement>("#tuning-transpose input")!.disabled);
+  ctx.showTab("music");
+  assert.ok(gate.hidden, "Music says it itself");
+
+  const state = (phase: string, over = {}) => ({ phase, link: "CA79", model: "", version: "", error: "", ...over }) as never;
+  const g = connectGate(() => {});
+  const el = doc.createElement("div");
+  el.innerHTML = "<button id=a></button><button id=b disabled></button>";
+  g.screen("metronome", el);
+  const [a, b] = [...el.querySelectorAll("button")];
+  g.set(state("ready"));
+  assert.deepEqual([a.disabled, b.disabled, g.el.hidden], [false, true, true], "at once, and only what the gate turned off");
+  g.set(state("retaking", { rejoin: true }));
+  assert.ok(!a.disabled, "a re-sync of a live piano leaves the control alone");
+  g.set(state("lost"));
+  assert.deepEqual([a.disabled, g.el.hidden], [true, true], "the lost notice has the button");
+});
+
 test("the panel bundle carries neither the full views nor their host", async () => {
   const { buildApp } = await import("../scripts/bundlecore.ts");
   const js = (await buildApp("0.0.0")).filter((f) => f.path.endsWith(".js")).map((f) => f.data.toString()).join("\n");
   assert.ok(js.length > 100_000, "the app bundle is there");
   assert.ok(!js.includes("fullview-open"));
+  assert.ok(!js.includes("gate-connect"));
 });
