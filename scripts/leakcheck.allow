@@ -16,6 +16,11 @@ b77c79f44d7d43cbf368d1320a7c14dc7e8297fe906c15788b1c849232a5b859
 7db1ca13e44add47b917101d5362a098d7f5ab3628ce860e7ab84105f0e22231
 52cc4979d40914ea64f5d1e0e3626a2f68dfd048f2f67cdd366a30b949554f78
 
+# Engines the web build ships as they are in their npm packages (scripts/release_scan.py UPSTREAM): verovio 6.4.1
+# dist/verovio-module.mjs, onnxruntime-web 1.31.1 dist/ort-wasm-simd-threaded.wasm - digests of public files.
+50939c8976c90992c9e20521424d9128066daa0b219ca86bad1578f2dc6eb013
+4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d
+
 # Public test vectors
 # sha256("abc") - FIPS 180-2 example (Android UpdateManagerTest)
 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad

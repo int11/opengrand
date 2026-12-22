@@ -88,3 +88,7 @@ dialog.mu-import { max-width: 560px; max-height: 88vh; overflow-y: auto; }
 @media (hover: hover) and (pointer: fine) { .mu-import-drop { display: block; } }
 /* no piano: the line above says so, and no sound is being read */
 .connect-gate:not([hidden]) ~ * .current-sound { display: none; }
+
+/* ---- open-source licenses (ui/licenses.ts) ---- */
+dialog.lic { max-width: 760px; max-height: 88vh; overflow-y: auto; }
+dialog.lic pre { margin: 12px 0 0; font-size: var(--fs-cap); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }

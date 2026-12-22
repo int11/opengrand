@@ -25,13 +25,19 @@ result/
 │   ├── tests/      호스트 테스트 (make -C firmware check)
 │   └── tools/      mkupd.py · updcheck(업데이트 컨테이너), 라운드 트립용 호스트 라이브러리
 ├── stockfw/    스톡 이미지 확장: cave/(ARM 소스 · 링커 스크립트 · 고정 blob) · tools/(이미지 빌드 · 패처 · OTA 패커 · 에뮬레이터 라운드 트립)
-├── app/        TypeScript 원격 앱 (폰 · 브라우저 · 내장 패널)
+├── app/        TypeScript 원격 앱 (폰 · 태블릿 · 브라우저 · 데스크톱 · 내장 패널)
 │   ├── src/protocol  SysEx · 세션 · 코덱 · BLE-MIDI · OpenGrand 확장
 │   ├── src/transport WebMIDI · Web Bluetooth · Android 브리지 · 데스크톱 · WebSocket(시뮬레이터)
-│   ├── src/ui        화면
+│   ├── src/state     설정 · 연결 상태 · 저장한 녹음과 가져온 악보
+│   ├── src/score     악보: Verovio 엔진 · 재생 · 녹음 · 연주를 악보로 옮기기 · MusicXML/SMF 쓰기 · 곡 모음 목록
+│   ├── src/import    가져오기: 피아노 음원(ONNX 모델) · PDF와 그림 악보(데스크톱의 변환기)
+│   ├── src/ui        화면 (screens/ = 탭, scoreview/ = 전체 화면 악보 · 녹음)
+│   ├── styles/       스타일 시트 · scripts/ 빌드 · 개발 서버
+│   ├── score-library/ 곡 모음(.mxl) · 첫 마디 그림 · index.json · SOURCES.md(출처와 라이선스) · score-samples/ 자작 견본
+│   ├── audio-models/ 음원 모델과 고지
 │   ├── panelui/      내장 패널용 UI 번들 로더
 │   └── android/      Kotlin 셸 (panel / phone 플레이버)
-└── desktop/    Windows 데스크톱 셸 (Electron — app/dist를 서버 없이 띄움)
+└── desktop/    Windows 데스크톱 셸 (Electron — app/dist를 서버 없이 띄움 · 사용자가 설치한 악보 변환기 실행)
 ```
 
 ## 자주 쓰는 명령 (`result/` 기준)
@@ -44,7 +50,7 @@ printf 'midi panel F0 40 7F 7E 08 02 01 01 F7\nkey 60 90 500\nwait 800\nstatus\n
   | firmware/build/ca79ng_sim --wav /tmp/out.wav
 
 cd app && npm ci && npm test && npm run dev    # http://localhost:8079/?sim = 브라우저 UI ↔ 실시간 펌웨어 시뮬레이터
-cd desktop && npm ci && npm run desktop        # Electron 개발 실행; npm run dist:win = 휴대용 exe
+cd desktop && npm ci && npm run desktop        # Electron 개발 실행; npm run dist:win = 휴대용 exe + zip
 ```
 
 프로토콜 표를 바꾸려면 `protocol/spec/ca79.json`을 고치고 저장소 최상위에서 `make gen` (생성물은 손으로 고치지 않는다; `make gen-check`).

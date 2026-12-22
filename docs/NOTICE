@@ -43,10 +43,23 @@ Included in this repository:
   Minuet in G major, BWV Anh. 114 (result/app/score-samples/minuet_g.musicxml) - the music is in the
       public domain; this MusicXML encoding was written for OpenGrand and is dedicated to the public
       domain (CC0 1.0).
-  Score library (result/app/score-library/mutopia/*.mxl) - MusicXML converted from Mutopia Project
-      editions: public domain, or Creative Commons Attribution-ShareAlike 2.5/3.0/4.0 by their
-      typesetters. The CC BY-SA files stay under CC BY-SA (modified by the conversion), separately
-      from the GPL code; each file's credit is in result/app/score-library/NOTICE and SOURCES.md.
+  Score library (result/app/score-library/) - 780 pieces as compressed MusicXML, and a picture of the
+      first bars of each (incipits/<id>.svg, drawn from that MusicXML with Verovio). A picture is under
+      the same license as its piece. Each piece's credit is in NOTICE there and its source in SOURCES.md:
+        Mutopia Project, 476 pieces: public domain, Creative Commons Attribution 3.0, or
+            Attribution-ShareAlike 2.5 / 3.0 / 4.0, as its typesetter chose.
+        Fryderyk Chopin Institute (NIFC), first editions of Chopin, 122 pieces: CC BY 4.0.
+        Beyer, Op. 101, 153 pieces: public domain.
+        OpenTiles, 28 pieces: CC0 1.0. Written for OpenGrand, 1 piece: CC0 1.0.
+      The CC BY and CC BY-SA files were modified (converted to MusicXML). They stay under their own
+      licenses and are not covered by the GPL of the code around them.
+  Basic Pitch model (result/app/audio-models/basic-pitch.onnx) - Apache License 2.0, Copyright 2022
+      Spotify AB. License and notice files next to it. The note decoding in
+      result/app/src/import/audionmp.ts follows Basic Pitch's note_creation.py (same license).
+  Feature extractor and decoder in result/app/src/import/audiotk.ts follow Transkun - MIT, Copyright (c)
+      2021 Yujia Yan. Text in result/app/audio-models/NOTICE.txt. The Transkun model itself is not included.
+  License texts of other parts (docs/licenses/): Apache-2.0.txt, verovio-parts.txt,
+      onnxruntime-parts.txt, android-parts.txt.
 
 Fetched at build time - remote app and desktop shell (npm):
   TypeScript            Apache License 2.0 - Microsoft Corporation
@@ -60,15 +73,23 @@ Fetched at build time - remote app and desktop shell (npm):
                         be replaced by another build of Verovio. The build puts the LGPL-3.0 text
                         (score-engine.LICENSE.txt) and the package's package.json next to it; its
                         source is at the repository above. The npm package carries no license file
-                        of its own - its package.json names LGPL-3.0-only.
+                        of its own - its package.json names LGPL-3.0-only. The parts and music
+                        fonts it contains: docs/licenses/verovio-parts.txt.
+  ONNX Runtime Web 1.31.1   MIT - Microsoft Corporation. Shipped in the built app: the loader inside
+                        dist/audio-worker-<hash>.js and dist/audio-ort-<hash>.wasm. License text:
+                        result/app/audio-models/NOTICE.txt; the parts it contains:
+                        docs/licenses/onnxruntime-parts.txt.
   playwright-core       Apache License 2.0 - Microsoft Corporation
   @types/node, @types/jsdom   MIT
   Electron              MIT - GitHub Inc., OpenJS Foundation and Electron contributors
-                        (bundles Chromium and Node.js under their respective licenses)
+                        (bundles Chromium and Node.js under their respective licenses; the desktop
+                        zip has LICENSE.electron.txt and LICENSES.chromium.html at its top)
   electron-builder      MIT
 
 Fetched at build time - Android shell (Gradle):
   AndroidX Core, AndroidX WebKit   Apache License 2.0 - The Android Open Source Project
+  Libraries these bring along (Kotlin, kotlinx.coroutines, Gson, other AndroidX parts)
+                        Apache License 2.0 - full list in docs/licenses/android-parts.txt
   Nordic Semiconductor Android DFU Library (no.nordicsemi.android:dfu)
                         BSD 3-Clause - Nordic Semiconductor ASA
   JUnit 4 (tests)       Eclipse Public License 1.0
@@ -79,6 +100,12 @@ Fetched at build time - image build tools (uv, Python):
   Keystone Engine       GPL v2 (used as a separate build-time tool; not part of any output)
   Unicorn Engine        GPL v2 (used as a separate test-time tool; not part of any output)
 
+Separate programs the desktop app can start (installed by the user, not included, not linked):
+  homr                  AGPL-3.0 - https://github.com/liebharc/homr
+  Audiveris             AGPL-3.0 - https://github.com/Audiveris/audiveris
+  The desktop app runs the installed program on a PDF or picture the user chose and reads the MusicXML
+  file it writes (result/desktop/src/converters.cjs).
+
 Toolchain (downloaded by the user, not redistributed):
   Arm GNU Toolchain 13.3.Rel1 - GCC (GPL v3 with GCC Runtime Library Exception), GNU Binutils
   (GPL v3), newlib (BSD-style licenses).
@@ -86,3 +113,18 @@ Toolchain (downloaded by the user, not redistributed):
 Protocol identifiers used for interoperability (not copyrightable code):
   BLE-MIDI service and characteristic UUIDs (MIDI Association / Apple), standard MIDI and Kawai
   SysEx message formats as observed for compatibility.
+
+
+WHERE THESE NOTICES ARE IN A BUILD
+----------------------------------
+Web app, Android app and desktop app: the folder licenses/ of the web build (this file, the GPL and the
+additional permission, docs/licenses/*), next to score-library/NOTICE, score-library/SOURCES.md and
+audio-models/NOTICE.txt. The app shows them under Information > Open-source licenses. In the APK the web
+build is assets/www/, in the desktop zip resources/app/. scripts/release_scan.py rejects an archive
+without them.
+
+The piano panel: its bundle (result/app/scripts/bundlecore.ts, result/app/panelui/) contains OpenGrand's own
+GPL code and the public domain field code named above, and no other third-party library
+(result/app/tests/licenses.dom.test.ts checks it). It has no score view, no score library and no audio
+models. It is not part of a release: each user builds it from this repository, which carries LICENSE and this
+file. Whoever passes a built panel bundle on has to pass these files on with it.

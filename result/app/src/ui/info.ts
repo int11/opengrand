@@ -22,6 +22,7 @@ import {
 import { type UpdateCheck, checkApkUpdate, installApkUpdate } from "../features/update.ts";
 import { selfUpdateHub } from "../features/selfupdate.ts";
 import { selfUpdateBox } from "./selfupdatebox.ts";
+import { licensesRow } from "./licenses.ts";
 import { t } from "../i18n.ts";
 import { shellInfo } from "../transport/android.ts";
 import type { AppContext } from "./context.ts";
@@ -30,6 +31,7 @@ import { currentScope, leftDocument, onDispose } from "./scope.ts";
 import type { PianoSession } from "../protocol/session.ts";
 
 declare const __APP_VERSION__: string | undefined;
+declare const __NO_SCORE__: boolean | undefined;
 export const APP_VERSION: string = typeof __APP_VERSION__ === "string" ? __APP_VERSION__ : "dev";
 
 // Layout (user 2026-11-02; owner 2026-11-14): one card per job — 정보(OpenGrand 포함) ·
@@ -763,6 +765,7 @@ export function infoScreen(ctx: AppContext): HTMLElement {
       row(t("Firmware version"), id?.version ?? "–", "fw-version"),
       row(t("BLE module version"), h("span", { class: "inline" }, bleOut, h("button", { onclick: () => void checkBle(), disabled: !s }, t("Check")))),
       stackRow(t("OpenGrand"), ngOut, h("button", { id: "ng-check", onclick: () => void ngCheck(), disabled: !s }, t("Check"))),
+      typeof __NO_SCORE__ === "undefined" ? licensesRow() : null,
     ),
     otaBox,
     // remote panel UI update: from a phone / PC only (the panel cannot send to itself)
