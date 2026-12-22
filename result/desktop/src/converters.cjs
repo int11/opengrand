@@ -22,7 +22,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const PREFIX = "opengrand-conv-";
-const LIMITS = { files: 60, fileBytes: 100 << 20, totalBytes: 300 << 20, outputBytes: 64 << 20, idleMs: 15 * 60_000, totalMs: 120 * 60_000 };
+const LIMITS = { files: 60, fileBytes: 100 << 20, totalBytes: 300 << 20, outputs: 60, outputBytes: 64 << 20, outputTotal: 128 << 20, graceMs: 3000, idleMs: 15 * 60_000, totalMs: 120 * 60_000 };
 
 const starts = (...sig) => (b) => sig.every((v, i) => v === null || b[i] === v);
 const TYPES = {
@@ -124,10 +124,12 @@ function checkInputs(conv, files, limits = LIMITS) {
   return { files: out };
 }
 
-/** Stops the program and everything it started (`wait`: before returning, when the app is about to be gone). */
+/** Stops the program and everything it started (`wait`: before returning, when the app is about to be gone). What it
+ *  started may outlive it: its process group can still be stopped then; Windows has no way to find those any more. */
 function killTree(child, platform, wait = false) {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+  if (!child.pid) return;
   if (platform === "win32") {
+    if (child.exitCode !== null || child.signalCode !== null) return;
     const cmd = [path.join(process.env.SystemRoot || "C:\\Windows", "System32", "taskkill.exe"), ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" }];
     if (wait) childProcess.spawnSync(...cmd);
     else childProcess.spawn(...cmd).on("error", () => child.kill());
@@ -135,7 +137,7 @@ function killTree(child, platform, wait = false) {
     try {
       process.kill(-child.pid, "SIGKILL"); // its own process group (detached below)
     } catch {
-      child.kill("SIGKILL");
+      child.kill("SIGKILL"); // nobody left in the group, or the program has not got one yet
     }
   }
 }
@@ -165,14 +167,23 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
     return Object.entries(converters).map(([id, c]) => ({ id, kind: c.kind, accept: [...c.accept], found: !!findProgram(c, env, platform) }));
   }
 
-  /** The results in page order. Symbolic links and odd sizes are left alone. */
+  /** The results in page order, or null when they are more than a score can be: a part of them would be a score with
+   *  bars missing. Symbolic links and empty files are left alone. */
   async function collect(dir, conv) {
-    const names = (await fs.promises.readdir(dir)).filter((n) => conv.output.test(n)).sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
-    const out = [];
-    for (const name of names) {
-      const st = await fs.promises.lstat(path.join(dir, name));
-      if (st.isFile() && st.size && st.size <= limits.outputBytes) out.push({ name, data: new Uint8Array(await fs.promises.readFile(path.join(dir, name))) });
+    const names = [];
+    for await (const e of await fs.promises.opendir(dir)) {
+      if (e.isFile() && conv.output.test(e.name) && names.push(e.name) > limits.outputs) return null;
     }
+    names.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    const found = [];
+    let total = 0;
+    for (const name of names) {
+      const { size } = await fs.promises.lstat(path.join(dir, name));
+      if (size > limits.outputBytes || (total += size) > limits.outputTotal) return null;
+      if (size) found.push(name);
+    }
+    const out = [];
+    for (const name of found) out.push({ name, data: new Uint8Array(await fs.promises.readFile(path.join(dir, name))) });
     return out;
   }
 
@@ -210,7 +221,23 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
           stdio: ["ignore", "pipe", "pipe"],
         });
         const state = { files: names.length };
-        const kill = (why, wait) => ((me.stop ??= why), killTree(child, platform, wait));
+        // The program is over when it exits. "close" waits for its output to end as well, and something it started may
+        // hold that open for ever: after a moment that is stopped and no longer waited for. The same after a kill.
+        let last = null;
+        const finish = (settle, v) => {
+          for (const x of [idle, whole, last]) clearTimeout(x);
+          me.kill = null;
+          if (platform !== "win32") killTree(child, platform); // what it left running would go on in a folder that is gone
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+          settle(v);
+        };
+        const soon = () => (last ??= setTimeout(() => finish(resolve, child.exitCode), limits.graceMs));
+        const kill = (why, wait) => {
+          me.stop ??= why;
+          killTree(child, platform, wait);
+          soon();
+        };
         me.kill = kill;
         let idle = setTimeout(kill, limits.idleMs, "timeout");
         const whole = setTimeout(kill, limits.totalMs, "timeout");
@@ -226,16 +253,16 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
           s.setEncoding("utf8");
           s.on("data", (d) => {
             clearTimeout(idle);
-            idle = setTimeout(kill, limits.idleMs, "timeout");
+            if (!last) idle = setTimeout(kill, limits.idleMs, "timeout");
             const lines = (rest + d).split(/[\r\n]+/);
             rest = lines.pop().slice(-4096);
             lines.forEach(line);
           });
           s.on("end", () => line(rest));
         }
-        const end = (fn) => (v) => (clearTimeout(idle), clearTimeout(whole), fn(v));
-        child.on("error", end(reject));
-        child.on("close", end(resolve));
+        child.on("error", (e) => finish(reject, e));
+        child.on("exit", soon);
+        child.on("close", (code) => finish(resolve, code));
         try {
           if (child.pid) os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); // the piano link goes first
         } catch {
@@ -244,6 +271,7 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
       });
       if (me.stop) return fail(me.stop);
       const outputs = await collect(dir, conv);
+      if (!outputs) return fail("failed", "The result is too large.");
       // a result counts even with an exit code: Audiveris reports trouble on one page that way
       if (outputs.length) return { ok: true, outputs, exitCode: code };
       return fail(code ? "failed" : "nooutput", scrub(tail, dir, env));

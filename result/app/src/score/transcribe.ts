@@ -44,6 +44,22 @@ export interface TranscribeOptions {
   /** nobody played to the given tempo (no metronome was running): `meter` counts for its time signature only, tempo and
    * bar 1 are looked for */
   free?: boolean;
+  /** more bars than this are not written: ScoreTooLongError (default MAX_BARS) */
+  maxBars?: number;
+}
+
+/** Two hours of 4/4 at 200 bpm, 100 minutes of a quick waltz. Verovio draws 6000 bars in 1 s on a desktop PC; a file of
+ *  50 bytes can ask for millions (two notes a year apart). */
+export const MAX_BARS = 6000;
+/** No tempo that is looked for has bars longer than this (ms). */
+const SLOWEST_BAR = 12_000;
+
+/** The recording lasts too long for a score, mostly silence: see MAX_BARS. */
+export class ScoreTooLongError extends Error {
+  constructor() {
+    super("the score would be too long");
+    this.name = "ScoreTooLongError";
+  }
 }
 
 export interface QChord {
@@ -162,7 +178,8 @@ export function estimateTempo(notes: PerfNote[]): { meter: Meter; origin: number
   }
   const strength = (m: number) => {
     let on = 0, all = 0, cOn = 0, cAll = 0;
-    const last = Math.max(0, ...w.keys());
+    let last = 0;
+    for (const b of w.keys()) last = Math.max(last, b);
     for (let b = 0; b <= last; b++) {
       const v = w.get(b) ?? 0;
       all += v; cAll++;
@@ -388,6 +405,14 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   let origin = o.origin ?? (meter ? rec.countIn : undefined);
   const free = !meter || origin === undefined || !!o.free;
   const steps = typeof o.grid === "number" ? o.grid : 0;
+  // too long for a score: seen before the work where the tempo is given, or for any tempo (and again below)
+  const maxBars = o.maxBars ?? MAX_BARS;
+  let from = Infinity, to = -Infinity;
+  for (const n of rec.notes) { from = Math.min(from, n.on); to = Math.max(to, n.off); }
+  if (o.pedal ?? true) for (const p of rec.pedals) to = Math.max(to, p.t);
+  if (!free) from = Math.min(from, origin!);
+  const slowest = free ? SLOWEST_BAR : (240_000 / meter!.bpm) * (meter!.beats / meter!.beatType);
+  if (to - from > slowest * maxBars) throw new ScoreTooLongError();
 
   // onsets: ornaments folded, chords and rolled chords together
   const notes = foldOrnaments(rec.notes.filter((n) => n.off >= n.on));
@@ -431,6 +456,8 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
     if (o.follow === false) time.tickAt = (t) => ((t - origin!) / qms) * DIV;
   }
   const beat = time.ternary ? 18 : DIV;
+  const measureTicks = (DIV * 4 * mt.beats) / mt.beatType;
+  if (groups.length && time.tickAt(to) - Math.min(0, time.ticks[0]) > maxBars * measureTicks) throw new ScoreTooLongError();
   const subOf = (tick: number) => time.subs.get(Math.floor(tick / beat + 1e-9)) ?? 1;
 
   // notes at each tick; the same key twice at one tick is one note
@@ -448,7 +475,6 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   const hands = splitHands(columns.map((c) => c.map((n) => n.pitch)), 24, columns.map((c) => ({ t: Math.min(...c.map((n) => n.on)), off: c.map((n) => n.off) })));
 
   // voices and lengths
-  const measureTicks = (DIV * 4 * mt.beats) / mt.beatType;
   const downs = damperChanges(rec.pedals);
   const pedalled = (t: number) => {
     let lo = 0, hi = downs.length;

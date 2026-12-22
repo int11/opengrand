@@ -138,8 +138,17 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
     const add: SheetFile[] = [];
     // a file manager hands several pages over in any order: by name, numbers as numbers
     const sorted = Array.from(list ?? []).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    for (const f of sorted) add.push({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
-    if (add.length && !gone && !stop) { files.push(...add); pick(); }
+    const bad: string[] = [];
+    for (const f of sorted) {
+      try {
+        add.push({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+      } catch {
+        bad.push(f.name); // moved, or in a cloud folder that is offline
+      }
+    }
+    if (!(add.length || bad.length) || gone || stop) return;
+    files.push(...add);
+    pick(bad.length ? `${bad.join(", ")}: ${t("This file could not be opened.")}` : "");
   };
   const pick = (message = "", detail = "") => {
     const input = h("input", { type: "file", id: "omr-file", class: "omr-input", accept: ACCEPT, multiple: true, onchange: (e: Event) => void take((e.target as HTMLInputElement).files) });

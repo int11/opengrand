@@ -95,7 +95,7 @@ async function titleOf(name: string, data: Uint8Array): Promise<string> {
     try {
       return scoreTitle(await readScoreFile(data)) || plain;
     } catch (e) {
-      throw e instanceof ScoreFileError ? new Error(t("This file is not a MusicXML score.")) : e;
+      throw e instanceof ScoreFileError ? new Error(e.code === "big" ? t("This score is too large to open.") : t("This file is not a MusicXML score.")) : e;
     }
   }
   const s = songFileScore(name, data);
@@ -261,7 +261,9 @@ function build(ctx: AppContext): Sheet {
         bad.push(`${g.title}: ${(e as Error)?.message || e}`);
       }
     }
-    say([kept === 1 ? t("The score is now in Sheet music.") : kept ? t("{n} scores are now in Sheet music.", { n: kept }) : "", ...bad, ...more].filter(Boolean).join("\n"), !bad.length && !more.length);
+    const ok = !bad.length && !more.length;
+    more.unshift(...[kept === 1 ? t("The score is now in Sheet music.") : kept ? t("{n} scores are now in Sheet music.", { n: kept }) : "", ...bad].filter(Boolean));
+    say(more.join("\n"), ok);
   };
 
   const mount = (by: Importer) => {

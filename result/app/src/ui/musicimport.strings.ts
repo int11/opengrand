@@ -22,6 +22,10 @@ export const IMPORT_ROWS: readonly (readonly [string, string, string])[] = [
   ["This device has no room left for the score.", "この端末に楽譜を保存する空きがありません。", "이 기기에 악보를 저장할 공간이 없습니다."],
   ["from bar {n}", "{n} 小節目から", "{n}마디부터 이어서"],
   ["Writing the score…", "楽譜にしています…", "악보로 바꾸는 중…"],
+  ["This file lasts too long to be written as a score. It may hold a very long silence.", "このファイルは長すぎて楽譜にできません。とても長い無音が入っているかもしれません。", "이 파일은 너무 길어서 악보로 만들 수 없습니다. 아주 긴 침묵이 들어 있을 수 있습니다."],
+  ["This score is too large to open.", "この楽譜は大きすぎて開けません。", "이 악보는 너무 커서 열 수 없습니다."],
+  ["This file could not be opened.", "このファイルを開けませんでした。", "이 파일을 열지 못했습니다."],
+  ["This audio file does not say how long it is, and it is too large to try. Save it as MP3 or WAV first.", "この音声ファイルは長さが分からず、大きすぎて試せません。先に MP3 か WAV で保存し直してください。", "이 음원 파일은 길이를 알 수 없고, 그냥 열기에는 너무 큽니다. 먼저 MP3나 WAV로 저장해 주세요."],
   ["The score is no longer there.", "この楽譜はもうありません。", "이 악보는 이제 없습니다."],
 ];
 

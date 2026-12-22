@@ -17,10 +17,13 @@ const WASM_URL: string = typeof __AUDIO_WASM__ === "string" ? __AUDIO_WASM__ : "
 
 /** The browser decodes the whole file at once, 10 MB (mono) to 40 MB (44.1 kHz stereo, resampled) a minute. */
 export const MAX_MINUTES = 20;
+/** A file that does not say how long it is may be this big: MAX_MINUTES of ordinary music (160 kbit/s). */
+const MAX_UNKNOWN_BYTES = MAX_MINUTES * 60 * 20_000;
 /** Fewer notes than this is not a piano piece. */
 const MIN_NOTES = 4;
 
-/** Strings a screen test may not reach (for the translation check). */
+/** Strings a screen test may not reach (for the translation check). The one on an unknown length is in
+ *  ui/musicimport.strings.ts: not in the panel's table. */
 export const AUDIO_STRINGS = [
   "This audio file could not be read.", "The audio is longer than {n} minutes.", "No piano notes were heard.",
   "The transcription model could not be loaded.", "The transcription stopped: {e}", "Transcribed from audio",
@@ -55,7 +58,7 @@ export interface AudioBackend {
   /** seconds, or null when the file does not say */
   duration(file: Blob): Promise<number | null>;
   /** mono samples */
-  decode(file: Blob, rate: number): Promise<Float32Array>;
+  decode(file: Blob, rate: number, signal?: AbortSignal): Promise<Float32Array>;
   models(): Promise<unknown>;
   worker: (() => Worker) | null;
 }
@@ -73,12 +76,23 @@ const browser: AudioBackend = {
       };
       const timer = setTimeout(end, 5000, null);
       a.preload = "metadata";
-      a.onloadedmetadata = () => end(Number.isFinite(a.duration) ? a.duration : null);
+      const told = () => {
+        if (Number.isFinite(a.duration)) end(a.duration);
+      };
+      a.onloadedmetadata = () => {
+        told();
+        // written while it was recorded: the length is known once the end has been looked for
+        if (a.duration === Infinity) a.currentTime = 1e7;
+      };
+      a.ondurationchange = told;
       a.onerror = () => end(null);
       a.src = url;
     }),
-  async decode(file, rate) {
-    const b = await new OfflineAudioContext(1, 1, rate).decodeAudioData(await file.arrayBuffer());
+  async decode(file, rate, signal) {
+    const data = await file.arrayBuffer();
+    signal?.throwIfAborted();
+    const b = await new OfflineAudioContext(1, 1, rate).decodeAudioData(data);
+    signal?.throwIfAborted();
     const x = b.getChannelData(0);
     const n = b.numberOfChannels;
     for (let c = 1; c < n; c++) {
@@ -95,6 +109,9 @@ let backend = browser;
 export function _setAudioBackendForTests(b: AudioBackend | null): void {
   backend = b ?? browser;
 }
+
+/** The browser cannot stop decoding: after a cancel the next file waits for it, or two would share the memory. */
+let decoding: Promise<unknown> = Promise.resolve();
 
 const aborted = () => new DOMException("cancelled", "AbortError");
 
@@ -134,11 +151,17 @@ export async function transcribeAudio(file: File, o: AudioOptions = {}): Promise
   signal?.throwIfAborted();
   step("decode", 0);
   const tooLong = () => new Error(t("The audio is longer than {n} minutes.", { n: MAX_MINUTES }));
-  if (((await orAbort(backend.duration(file), signal)) ?? 0) > MAX_MINUTES * 60) throw tooLong();
+  // before decoding: hours of music would fill the memory
+  const says = await orAbort(backend.duration(file), signal);
+  if ((says ?? 0) > MAX_MINUTES * 60) throw tooLong();
+  if (says === null && file.size > MAX_UNKNOWN_BYTES) throw new Error(t("This audio file does not say how long it is, and it is too large to try. Save it as MP3 or WAV first."));
   const model = o.model ?? (await orAbort(audioModel(), signal));
   const { rate } = AUDIO_MODELS[model];
+  await orAbort(decoding, signal);
+  const decoded = backend.decode(file, rate, signal);
+  decoding = decoded.catch(() => {});
   const pcm = await orAbort(
-    backend.decode(file, rate).catch(() => {
+    decoded.catch(() => {
       throw new Error(t("This audio file could not be read."));
     }),
     signal,

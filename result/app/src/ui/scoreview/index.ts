@@ -2,7 +2,8 @@
 // createFullViews(ctx) into ctx.views.
 import { getLang, t } from "../../i18n.ts";
 import { RECENT_KEY, fetchCatalog, fetchPiece, loadIds, pushRecent, saveIds } from "../../score/library.ts";
-import { ScoreFileError, readScoreFile, scoreTitle } from "../../score/mxl.ts";
+import { ScoreFileError, checkScore, readScoreFile, scoreTitle } from "../../score/mxl.ts";
+import { ScoreTooLongError } from "../../score/transcribe.ts";
 import type { LastScore } from "../../state/lastscore.ts";
 import { recordings } from "../../state/recordings.ts";
 import type { AppContext } from "../context.ts";
@@ -21,6 +22,14 @@ async function fromSource(src: ScoreSource, busy: () => void): Promise<ScoreDoc>
   return { xml: w.xml, title: w.title, written: w, keep: recordings() ? async () => !!(await keepTake(w).catch(() => null)) : undefined };
 }
 
+/** What `e` says to the reader. */
+function whyNot(e: unknown): string {
+  if (e instanceof Say) return e.message;
+  if (e instanceof ScoreTooLongError) return t("This file lasts too long to be written as a score. It may hold a very long silence.");
+  if (e instanceof ScoreFileError) return e.code === "big" ? t("This score is too large to open.") : t("This file is not a MusicXML score.");
+  return t("This score could not be read.");
+}
+
 /** `busy`: it takes a while, the score is being written down */
 async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
   const last = (kind: LastScore["kind"], id: string | undefined) => (id === undefined ? undefined : { kind, id });
@@ -31,6 +40,7 @@ async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
   if (o.kind === "recording") {
     const r = await recordings()?.get(o.id);
     if (!r) throw new Say(t("This recording is no longer here."));
+    checkScore(r.xml);
     return { xml: r.xml, title: r.info.title, written: { title: r.info.title, xml: r.xml, smf: r.smf }, bar: o.bar, last: last("recording", o.id) };
   }
   if (o.kind === "file") {
@@ -75,7 +85,7 @@ export function createFullViews(ctx: AppContext): FullViews {
       void read(o, () => { if (v.open) v.say(t("Writing the score…")); }).then((doc) => (v.open ? v.show(doc) : undefined)).catch((e) => {
         if (!v.open) return;
         console.warn("[score]", e);
-        v.say(e instanceof Say ? e.message : e instanceof ScoreFileError ? t("This file is not a MusicXML score.") : t("This score could not be read."), true);
+        v.say(whyNot(e), true);
       });
     },
     openRecord() {

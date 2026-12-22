@@ -184,3 +184,48 @@ test("panel: a failure is shown where the file is picked; Japanese and Korean ha
   assert.deepEqual(i18n.untranslated("ko"), []);
   assert.deepEqual(i18n.untranslated("ja"), []);
 });
+
+test("a big file that does not say how long it is is not decoded", async () => {
+  seconds = null;
+  const big = Object.assign(file(), {});
+  Object.defineProperty(big, "size", { value: 25_000_000 });
+  await assert.rejects(A.transcribeAudio(big), /does not say how long it is/);
+  assert.deepEqual(rates, []);
+  const p = A.transcribeAudio(file());
+  (await worker()).say(HEARD);
+  await p; // a small one is
+});
+
+test("after a cancel the next file waits until the browser is done decoding the first", async () => {
+  let ready = () => {};
+  let at = 0, most = 0;
+  const signals: (AbortSignal | undefined)[] = [];
+  A._setAudioBackendForTests({
+    duration: async () => 3,
+    decode: async (_f, rate, signal) => {
+      signals.push(signal);
+      most = Math.max(most, ++at);
+      await new Promise<void>((f) => (ready = f));
+      at--;
+      return new Float32Array(rate * 3);
+    },
+    models: async () => models,
+    worker: () => new FakeWorker() as unknown as Worker,
+  });
+  const ctl = new AbortController();
+  const first = A.transcribeAudio(file(), { signal: ctl.signal });
+  await tick(5);
+  ctl.abort();
+  await assert.rejects(first, { name: "AbortError" }); // at once for the user
+  assert.ok(signals[0]?.aborted);
+  const second = A.transcribeAudio(file("b.mp3"));
+  await tick(5);
+  assert.equal(signals.length, 1);
+  ready();
+  await tick(5);
+  assert.equal(signals.length, 2);
+  ready();
+  (await worker()).say(HEARD);
+  assert.equal((await second).title, "b");
+  assert.equal(most, 1);
+});
