@@ -10,7 +10,7 @@
     "app:build": "npm --prefix ../app run build",
     "desktop": "npm run app:build && node scripts/run.mjs",
     "desktop:auto": "npm run app:build && node scripts/run.mjs --cdp=9222 --automation --query=log",
-    "test": "node --test tests/policy.test.cjs tests/updater.test.cjs",
+    "test": "node --test tests/policy.test.cjs tests/updater.test.cjs tests/converters.test.cjs",
     "smoke": "npm run app:build && node tests/smoke.mjs",
     "dist:win": "npm run app:build && electron-builder --win portable zip dir --x64 --publish never",
     "install:win": "node scripts/install-win.mjs"
