@@ -76,6 +76,7 @@ function noteLines(ws: OmrWarning[]): string[] {
     if (w.kind === "one-staff") out.push(t("Only one staff was found, so both hands are not told apart."));
     if (w.kind === "page") out.push(t("Nothing was read on page {n}. Its bars are missing.", { n: w.page ?? 0 }));
     if (w.kind === "piece") out.push(t("Another piece or movement seems to start at bar {n}.", { n: w.number ?? 1 }));
+    if (w.kind === "aside") out.push(t("A small extra staff with another version of a few bars was left out."));
     if (w.kind === "parts") out.push(t("More than one instrument was found."));
   }
   if (bars("triplets")) out.push(t("Read as triplets or other tuplets to fit the bar: {bars}", { bars: bars("triplets") }));

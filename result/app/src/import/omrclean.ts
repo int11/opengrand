@@ -27,6 +27,8 @@ export type OmrWarningKind =
   | "time-added" | "time-changed"
   /** the whole score is on one staff / has more parts than a piano */
   | "one-staff" | "parts"
+  /** a small staff with another version of a few bars was left out */
+  | "aside"
   /** the results have no notes at all */
   | "empty";
 
@@ -191,7 +193,31 @@ function joinHands(doc: Document): void {
   }
 }
 
-/** The bars of the later results behind those of the first; a part one of them does not have gets empty bars. */
+/** Paper sometimes prints another version of a few bars on a small staff over the piano (ossia). Read as a part of its
+ *  own it would sound together with the piano. A voice line has notes in most bars of the piece, such a staff in few. */
+function dropAside(docs: Document[]): boolean {
+  let bars = 0, sounding = 0;
+  const aside: Element[] = [];
+  for (const d of docs) {
+    const ps = kids(d.documentElement, "part"), piano = ps.find((p) => staves(p) > 1);
+    bars += kids(piano ?? ps[0] ?? d.documentElement, "measure").length;
+    for (const p of ps) if (staves(p) < 2) {
+      if (!piano) return false;
+      aside.push(p);
+      sounding += kids(p, "measure").filter((m) => m.querySelector("note > pitch")).length;
+    }
+  }
+  if (!aside.length || sounding * 4 >= bars) return false;
+  for (const p of aside) {
+    const list = kid(p.parentNode as Element, "part-list");
+    for (const e of list ? kids(list, "score-part") : []) if (e.getAttribute("id") === p.getAttribute("id")) e.remove();
+    p.remove();
+  }
+  return sounding > 0;
+}
+
+/** The bars of the later results behind those of the first, the piano behind the piano also where a page has another
+ *  part over it; a part one of them does not have gets empty bars. */
 function joinPages(docs: Document[]): void {
   const first = docs[0].documentElement;
   for (const doc of docs.slice(1)) {
@@ -205,16 +231,20 @@ function joinPages(docs: Document[]): void {
       key.appendChild(make(at, "fifths", "0"));
       put(at, key, ["time", "staves", "part-symbol", "instruments", "clef", "staff-details", "transpose", "directive", "measure-style"]);
     }
-    const have = kids(first, "part"), next = kids(doc.documentElement, "part");
-    const n = Math.max(0, ...next.map((p) => kids(p, "measure").length));
+    const have = kids(first, "part"), all = kids(doc.documentElement, "part"), left = [...all];
+    const take = (ok: (p: Element) => boolean) => { const i = left.findIndex(ok); return i < 0 ? undefined : left.splice(i, 1)[0]; };
+    // a page with a single part continues the only part there is, whatever its staves
+    const next = have.map((h) => (have.length === 1 && all.length === 1 ? take(() => true) : take((p) => staves(p) > 1 === staves(h) > 1)));
+    const n = Math.max(0, ...all.map((p) => kids(p, "measure").length));
     have.forEach((p, i) => {
-      for (let k = 0; k < n; k++) p.appendChild(next[i] ? docs[0].importNode(kids(next[i], "measure")[k] ?? make(p, "measure"), true) : make(p, "measure"));
+      for (let k = 0; k < n; k++) p.appendChild(next[i] ? docs[0].importNode(kids(next[i]!, "measure")[k] ?? make(p, "measure"), true) : make(p, "measure"));
     });
     // parts only this page has: their notes would be lost silently, so they come along after empty bars
-    next.slice(have.length).forEach((p, i) => {
+    left.forEach((p, i) => {
       const id = `P${have.length + i + 1}`, el = make(first, "part", undefined, { id });
       for (let k = kids(have[0], "measure").length - n; k > 0; k--) el.appendChild(make(first, "measure"));
-      for (const m of kids(p, "measure")) el.appendChild(docs[0].importNode(m, true));
+      const ms = kids(p, "measure");
+      for (let k = 0; k < n; k++) el.appendChild(ms[k] ? docs[0].importNode(ms[k], true) : make(first, "measure"));
       first.appendChild(el);
       const sp = make(first, "score-part", undefined, { id });
       sp.appendChild(make(first, "part-name", ""));
@@ -269,7 +299,7 @@ function agreedLen(m: Element): number {
 }
 
 /** The signature in force in every bar; missing and contradicted ones are replaced in the document. */
-function meters(ms: Element[], D: number, warn: (w: OmrWarning) => void): Meter[] {
+function meters(ms: Element[], D: number, warn: (w: OmrWarning) => void, tops: ReadonlySet<number>): Meter[] {
   const free: Meter = { beats: 0, type: 4, el: null };
   const starts: { at: number; mt: Meter }[] = [];
   ms.forEach((m, i) => {
@@ -277,7 +307,10 @@ function meters(ms: Element[], D: number, warn: (w: OmrWarning) => void): Meter[
       const el = kid(at, "time");
       if (!el) continue;
       const mt = readMeter(el), old = starts[starts.length - 1]?.mt;
-      if (old && old.beats === mt.beats && old.type === mt.type) el.remove();
+      // paper prints none at the top of a page that goes on; a reader that sees one page only makes one up from the
+      // notes and cannot tell 3/4 from 6/8
+      const madeUp = !!old && tops.has(i) && !ended(ms[i - 1]) && meterLen(old, D) === meterLen(mt, D);
+      if (old && ((old.beats === mt.beats && old.type === mt.type) || madeUp)) el.remove();
       else starts.push({ at: i, mt });
     }
   });
@@ -778,6 +811,7 @@ export function cleanScore(xmls: string[], title = "", pages?: readonly number[]
   const D = sameDivisions(docs);
   if (pages) docs.forEach((d, i) => markPlaces(d, pages[i]));
   docs.forEach(joinHands);
+  if (dropAside(docs)) warn({ kind: "aside" });
   /** the first bars of the results */
   const starts = new Set<number>();
   docs.reduce((n, d) => { starts.add(n); return n + Math.max(0, ...kids(d.documentElement, "part").map((p) => kids(p, "measure").length)); }, 0);
@@ -796,7 +830,7 @@ export function cleanScore(xmls: string[], title = "", pages?: readonly number[]
     let at = kid(ms[0], "attributes");
     if (!at) ms[0].insertBefore((at = make(ms[0], "attributes")), kid(ms[0], "print")?.nextSibling ?? ms[0].firstChild);
     at.insertBefore(make(at, "divisions", String(D)), at.firstChild);
-    checkBars(ms, meters(ms, D, warn), D, warn);
+    checkBars(ms, meters(ms, D, warn, starts), D, warn);
     checkDoubles(ms, warn);
     checkOctaves(ms, warn);
     const up = ms[0].getAttribute("implicit") === "yes" ? 0 : 1;

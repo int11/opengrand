@@ -22,6 +22,7 @@ const ROWS: readonly (readonly [string, string, string])[] = [
   ["The time signature at bar {n} did not fit the bars. Changed to {s}.", "{n}小節目の拍子記号が小節の長さと合わないため {s} に変えました。", "{n}마디의 박자표가 마디 길이와 맞지 않아 {s}로 바꿨습니다."],
   ["Only one staff was found, so both hands are not told apart.", "五線が1段だけなので、両手を区別できません。", "오선이 한 줄뿐이라 두 손을 구분하지 못했습니다."],
   ["More than one instrument was found.", "複数の楽器パートが見つかりました。", "악기가 둘 이상 나왔습니다."],
+  ["A small extra staff with another version of a few bars was left out.", "一部の小節の別の弾き方を示す小さな段は省きました。", "몇 마디의 다른 연주법을 적은 작은 오선은 뺐습니다."],
   ["Read as triplets or other tuplets to fit the bar: {bars}", "小節に合うよう連符として読んだ小節: {bars}", "길이가 맞도록 셋잇단음표 같은 잇단음표로 읽은 마디: {bars}"],
   ["Nothing was read on page {n}. Its bars are missing.", "{n}ページ目は読み取れませんでした。その小節は抜けています。", "{n}쪽은 읽지 못했습니다. 그 쪽의 마디가 빠져 있습니다."],
   ["Another piece or movement seems to start at bar {n}.", "{n}小節目から別の曲か楽章が始まるようです。", "{n}마디부터 다른 곡이나 악장이 시작하는 것 같습니다."],

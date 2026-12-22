@@ -151,6 +151,32 @@ test("one staff, more parts, no notes", () => {
   assert.throws(() => cleanScore([]));
 });
 
+test("a small staff with another version of a few bars is left out; a voice line stays, piano behind piano", () => {
+  const rest = note(16, { rest: true }), one = attr({ time: "4/4" });
+  const page = doc([A44 + full, full, full, full, full]);
+  const ossia = doc([one + rest, note(16, { p: "B5" }), rest], [A44 + full, full, full, full, full]);
+  let r = cleanScore([page, ossia]);
+  assert.deepEqual(said(r), ["aside"]);
+  assert.equal(parse(r.xml).querySelectorAll("part, score-part").length, 2);
+  assert.equal(bars(r.xml).length, 10);
+  assert.ok(!r.xml.includes("<step>B</step>"));
+  assert.ok(bars(r.xml).every((m) => m.querySelectorAll("note").length === 2), "the piano goes on");
+  const song = doc([one + note(16, { p: "B5" }), note(16, { p: "B5" }), note(16, { p: "B5" }), note(16, { p: "B5" })], [A44 + full, full, full, full]);
+  r = cleanScore([doc([A44 + full, full]), song]);
+  assert.deepEqual(said(r), ["parts"]);
+  const [piano, voice] = [...parse(r.xml).querySelectorAll("part")].map((p) => [...p.querySelectorAll("measure")].map((m) => m.querySelectorAll("note").length));
+  assert.deepEqual(piano, [2, 2, 2, 2, 2, 2]);
+  assert.deepEqual(voice.map((n) => Math.min(n, 1)), [0, 0, 1, 1, 1, 1]);
+});
+
+test("3/4 at the top of a page after 6/8 is the reader's guess; after a final bar line it is a new piece's", () => {
+  const q = note(12, { staff: 1 }) + back(12) + note(12, { staff: 2 }), at = (time: string) => attr({ time, staves: 2 });
+  const end = `<barline location="right"><bar-style>light-heavy</bar-style></barline>`;
+  const beats = (xml: string) => [...parse(xml).querySelectorAll("beats")].map((e) => e.textContent);
+  assert.deepEqual(beats(cleanScore([doc([at("6/8") + q, q]), doc([at("3/4") + q, q])]).xml), ["6"]);
+  assert.deepEqual(beats(cleanScore([doc([at("6/8") + q, q + end]), doc([at("3/4") + q, q])]).xml), ["6", "3"]);
+});
+
 // ---- what real scans brought up ----
 const R = { staff: 1 }, L = { staff: 2, p: "C3" };
 /** beamed notes of the upper staff */
