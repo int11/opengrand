@@ -35,7 +35,8 @@ function loadRecPrefs(): RecPrefs {
   const v = readJson<Partial<RecPrefs>>(REC_KEY, {});
   const m = METERS.find(([b, bt]) => b === v.beats && bt === v.beatType) ?? [4, 4];
   const bpm = Math.round(Number(v.bpm)) || 100;
-  return { metronome: v.metronome !== false, countIn: v.countIn !== false, bpm: Math.max(BPM_MIN, Math.min(BPM_MAX, bpm)), beats: m[0], beatType: m[1] };
+  // off unless chosen: a player's own time is not the metronome's (owner 2026-12-23)
+  return { metronome: v.metronome === true, countIn: v.countIn === true, bpm: Math.max(BPM_MIN, Math.min(BPM_MAX, bpm)), beats: m[0], beatType: m[1] };
 }
 
 interface Result {
@@ -131,8 +132,9 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     } }, text);
     return b;
   };
+  const tempoRow = h("div", { class: "fv-rectempo" }, tempo.el, h("div", { class: "slider fv-slide" }, slide));
   const opts = h("div", { class: "fv-recopts" },
-    h("div", { class: "fv-rectempo" }, tempo.el, h("div", { class: "slider fv-slide" }, slide)),
+    tempoRow,
     h("div", { class: "fv-recpills" }, meterSel, pill("metronome", "rec-metronome", t("Metronome")), pill("countIn", "rec-countin", t("Count-in"))));
   const shutter = h("button", { type: "button", class: "fv-shut", "data-act": "rec-shutter", onclick: () => (cap ? stop() : start()) });
   const foot = h("div", { class: "fv-recfoot" }, opts, shutter, h("span"));
@@ -150,6 +152,8 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     const [, text, connect] = hint.children as unknown as HTMLElement[];
     const off = lost(ctx);
     if (connect.hidden !== (!off || !ctx.connect)) connect.hidden = !connect.hidden;
+    const free = !prefs.metronome && !prefs.countIn; // no tempo is given then: it is looked for in the playing
+    if (tempoRow.hidden !== free) tempoRow.hidden = free;
     setText(text, off ? t("Connect to the piano to record.") : prefs.countIn ? t("It starts after one bar of count-in.") : t("Bar 1 starts with your first note."));
   };
   const watchPiano = setInterval(drawHint, 500);

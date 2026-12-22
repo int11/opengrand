@@ -64,8 +64,14 @@ test("count-in and metronome clicks, notes written down and shown, the clicks co
   assert.match(s.q('[data-out="rec-tempo"]').textContent!, /100/, "100 and 4/4 when nothing was chosen before");
   const meter = s.q<HTMLSelectElement>('[data-act="rec-meter"]');
   assert.equal(meter.value, "4/4");
-  assert.equal(s.q('[data-act="rec-metronome"]').getAttribute("aria-pressed"), "true");
-  assert.equal(s.q('[data-act="rec-countin"]').getAttribute("aria-pressed"), "true");
+  const tempoRow = s.q(".fv-rectempo");
+  assert.ok(tempoRow.hidden, "free playing: no tempo to set");
+  for (const a of ["rec-metronome", "rec-countin"]) {
+    assert.equal(s.q(`[data-act="${a}"]`).getAttribute("aria-pressed"), "false", "off when nothing was chosen before");
+    s.act(a);
+    assert.equal(s.q(`[data-act="${a}"]`).getAttribute("aria-pressed"), "true");
+  }
+  assert.ok(!tempoRow.hidden);
   // 240 in 2/4: a beat is 250 ms, the count-in bar 500 ms
   meter.value = "2/4";
   meter.dispatchEvent(new W.Event("change", { bubbles: true }));
