@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 import { emitPwa, serviceWorker } from "../scripts/pwa.ts";
 import { registerServiceWorker, swAllowed } from "../src/pwa.ts";
@@ -333,4 +333,27 @@ test("the page runs no script but its own files", () => {
   assert.deepEqual(rules.get("default-src"), ["'self'"]);
   assert.doesNotMatch(html, /<script(?![^>]*src=)|\son\w+=/);
   assert.ok(html.indexOf("Content-Security-Policy") < html.indexOf("<link"), "before anything is loaded");
+  assert.deepEqual(rules.get("connect-src"), ["'self'", "data:", "blob:"], "no local ports in what is shipped");
+});
+
+test("the development server alone lets the page reach the simulator", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "dev-"));
+  const app = join(import.meta.dirname, "..");
+  const page = readFileSync(join(app, "index.html"), "utf8");
+  writeFileSync(join(dir, "index.html"), page);
+  const server = spawn(process.execPath, ["scripts/dev-server.ts"], { cwd: app, env: { ...process.env, PORT: "0", CA79_DIST: dir }, stdio: ["ignore", "pipe", "inherit"] });
+  try {
+    const url = await new Promise<string>((done, fail) => {
+      server.on("exit", () => fail(new Error("the server stopped")));
+      server.stdout.on("data", (b: Buffer) => { const m = /http:\/\/localhost:\d+/.exec(String(b)); if (m) done(m[0]); });
+    });
+    for (const path of ["/", "/index.html?sim"]) {
+      const html = await (await fetch(url + path)).text();
+      assert.match(html, /connect-src 'self' data: blob: ws:\/\/localhost:\* ws:\/\/127\.0\.0\.1:\*;/);
+      assert.equal(html.replace(" ws://localhost:* ws://127.0.0.1:*", ""), page, "nothing else changes");
+    }
+  } finally {
+    server.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
