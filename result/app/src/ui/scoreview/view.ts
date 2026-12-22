@@ -16,9 +16,12 @@ import {
 import { type LastScore, saveLast } from "../../state/lastscore.ts";
 import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
+import type { BarCheck } from "../fullviews.ts";
+import { checkBar } from "./checkbar.ts";
 import { exportFile, exportNames, type Written } from "./exports.ts";
 import { mountView, openLayer, type Layer, type Mounted } from "./layers.ts";
 import { fvIcon, iconBtn, keepAwake, pianoRecords, reducedMotion, setIcon, setText, toast } from "./parts.ts";
+import { pickBar } from "./pickbar.ts";
 import { handName, handOf, muteFor, practice, speedText, type Hand } from "./practice.ts";
 import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, saveViewPrefs, scoreHash, type ScorePrefs } from "./prefs.ts";
 import { fitsSpread, layoutFor, sheet } from "./sheet.ts";
@@ -39,6 +42,8 @@ export interface ScoreDoc {
   keep?: () => Promise<boolean>;
   /** start at this drawn bar (0-based) */
   bar?: number;
+  /** the bars to look at (a converted PDF or photo) */
+  check?: BarCheck[];
   /** what the Music tab's card offers to go on with */
   last?: Omit<LastScore, "hash">;
 }
@@ -105,7 +110,6 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   const top = h("div", { class: "fv-top" },
     iconBtn("back", t("Back"), "back", () => me.close()),
     h("div", { class: "fv-names" }, topTitle, topBar), share, star, menuBox);
-
   const strip = barStrip({
     seek: (i, done) => {
       if (!marks) return;
@@ -120,12 +124,28 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     const order: Hand[] = ["both", "right", "left"];
     setMute(muteFor(order[(order.indexOf(handOf(prefs.mute)) + 1) % 3]));
   }, fvIcon("hands"), handText);
+  const picks = pickBar({
+    bars: () => marks?.measures ?? [],
+    names: () => names,
+    at: () => cur,
+    first: (id) => pic.setLoop(id ? new Set([id]) : null),
+    done: (a, b) => setLoop(a, b, true),
+    toggled: (on) => {
+      loopBtn.classList.toggle("on", on);
+      if (!on) return void loopBtn.focus({ preventScroll: true });
+      player.pause();
+      prac.toggle(false);
+    },
+  });
+  const checks = checkBar((bar) => {
+    const m = marks?.measures.find((x) => x.bar === bar);
+    if (m) player.seek(m.t);
+  }, () => { pic.setCheck(null); root.classList.remove("checking"); });
+  top.append(checks.el);
   const loopBtn = pill("loop", () => {
+    if (picks.on) return picks.stop();
     if (prefs.a !== null && prefs.b !== null) return clearLoop();
-    const n = marks?.measures.length ?? 0;
-    if (!n) return;
-    const a = Math.max(0, Math.min(n - 1, cur));
-    setLoop(a, Math.min(n - 1, a + 7), true);
+    picks.start();
   }, fvIcon("repeat"), h("span", {}, t("Repeat")));
   const tempoText = h("span");
   const tempoBtn = pill("tempo", () => prac.toggle(), tempoText);
@@ -137,7 +157,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     iconBtn("prev", t("Previous bar"), "prev", () => stepBar(-1)),
     iconBtn("next", t("Next bar"), "next", () => stepBar(1)),
   ];
-  const bottom = h("div", { class: "fv-bottom" }, strip.el,
+  const bottom = h("div", { class: "fv-bottom" }, picks.el, strip.el,
     h("div", { class: "fv-ctl" },
       h("div", { class: "fv-l" }, hand, loopBtn),
       h("div", { class: "fv-tr" }, goBtns[0], goBtns[1], playBtn, goBtns[2]),
@@ -231,6 +251,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     if (player.state === "playing") return player.pause();
     if (!marks) return;
     turner.cancel();
+    picks.stop();
     if (pianoRecords(ctx)) return;
     if (!session()) toast(t("Not connected: the score plays without sound."));
     prac.toggle(false);
@@ -540,6 +561,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     }
     const id = marks && pic.barAt(e.clientX, e.clientY, e.target);
     const i = id ? firstPass.get(id) : undefined;
+    if (picks.on) return void (id && picks.tap(id));
     if (i === undefined) return showBars(!shown());
     // a bar played twice: the pass being looked at stays when it is the same bar's neighbour in time
     const near = marks!.measures.reduce((best, m, k) => (m.id === id && Math.abs(k - cur) < Math.abs(best - cur) && cur > 0 && marks!.measures[cur].pass === m.pass ? k : best), i);
@@ -717,6 +739,9 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       paper.scrollTop = 0;
       draw(r.pages);
       applyLoop();
+      checks.set(d.check ?? [], d.bar);
+      root.classList.toggle("checking", !!d.check?.length);
+      pic.setCheck(d.check?.length ? new Set(d.check.flatMap((c) => marks!.measures.find((m) => m.bar === c.bar)?.id ?? [])) : null);
       share.hidden = !d.written;
       drawStar();
       drawTimes(true);

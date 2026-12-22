@@ -44,7 +44,6 @@ export function barLabel(m: { bar: number; pass: number } | undefined, names: re
 export function barStrip(o: StripOptions): Strip {
   let bars: Marks["measures"] = [];
   let names: readonly string[] = [];
-  const nameOf = (i: number) => names[bars[i]?.bar] ?? bars[i]?.bar + 1;
   let cells: HTMLElement[] = [];
   let pos = -1;
   let loop: { a: number; b: number } | null = null;
@@ -123,7 +122,7 @@ export function barStrip(o: StripOptions): Strip {
   track.addEventListener("pointercancel", end);
 
   function drawNote() {
-    setText(note, loop ? t("Repeating bars {a}–{b}. Drag the ends to change.", { a: nameOf(loop.a), b: nameOf(loop.b) })
+    setText(note, loop ? t("Repeating {a} to {b}. Drag the ends to change.", { a: barLabel(bars[loop.a], names), b: barLabel(bars[loop.b], names) })
       : repeats ? t("Darker cells are the second time through.") : "");
   }
 

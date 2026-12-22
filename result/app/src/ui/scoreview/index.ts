@@ -1,6 +1,6 @@
 // The full views over the tabs (ui/fullviews.ts): the score view and the recording view. main.ts puts
 // createFullViews(ctx) into ctx.views.
-import { t } from "../../i18n.ts";
+import { getLang, t } from "../../i18n.ts";
 import { RECENT_KEY, fetchCatalog, fetchPiece, loadIds, pushRecent, saveIds } from "../../score/library.ts";
 import { ScoreFileError, readScoreFile, scoreTitle } from "../../score/mxl.ts";
 import type { LastScore } from "../../state/lastscore.ts";
@@ -41,14 +41,15 @@ async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
       return { ...(await fromSource(o.title ? { ...s, title: o.title } : s, busy)), ...from };
     }
     const xml = await readScoreFile(o.data);
-    return { xml, title: o.title || scoreTitle(xml) || o.name.replace(/\.[^.]+$/, ""), ...from };
+    return { xml, title: o.title || scoreTitle(xml) || o.name.replace(/\.[^.]+$/, ""), check: o.check, ...from };
   }
   const get = (u: string) => fetch(u);
   const piece = (await fetchCatalog(get)).find((p) => p.id === o.id);
   if (!piece) throw new Say(t("This piece is not in the library."));
   const xml = await fetchPiece(piece, get);
   saveIds(RECENT_KEY, pushRecent(loadIds(RECENT_KEY), piece.id));
-  return { xml, title: piece.title, composer: piece.composer, attribution: piece.attribution, piece: piece.id, bar: o.bar, last: last("library", piece.id) };
+  const ko = getLang() === "ko"; // as in the list of pieces
+  return { xml, title: (ko && piece.titleKo) || piece.title, composer: (ko && piece.composerKo) || piece.composer, attribution: piece.attribution, piece: piece.id, bar: o.bar, last: last("library", piece.id) };
 }
 
 const nameOf = (o: ScoreOpen): string => (o.kind === "source" ? o.source.title : o.kind === "file" ? o.title || o.name : t("Sheet music"));

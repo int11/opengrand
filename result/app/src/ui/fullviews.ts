@@ -3,6 +3,9 @@
 // there is no score view (the panel's bundle, __NO_SCORE__).
 import type { ScoreSource } from "./scorerec.ts";
 
+/** A drawn bar (0-based) that was probably read wrong from a picture, under its printed number (import/omrclean.ts). */
+export interface BarCheck { bar: number; number: number | string; why: "long" | "short" | "key" | "pitch" }
+
 /** `bar`: start there (0-based index of the drawn bar) */
 export type ScoreOpen =
   /** a piece of the library (score/library.ts id) */
@@ -12,8 +15,9 @@ export type ScoreOpen =
   /** a song written down elsewhere: a piano song, a MIDI file on the USB memory. `kept`: its id among the imported
    *  scores (state/importstore.ts), when it is one */
   | { kind: "source"; source: ScoreSource; bar?: number; kept?: string }
-  /** a file the user picked: MusicXML, MXL, MIDI, KSO. `title`: the name it has in the list, over the file's own */
-  | { kind: "file"; name: string; data: Uint8Array; title?: string; bar?: number; kept?: string };
+  /** a file the user picked: MusicXML, MXL, MIDI, KSO. `title`: the name it has in the list, over the file's own.
+   *  `check`: its bars to look at (a converted PDF or photo) */
+  | { kind: "file"; name: string; data: Uint8Array; title?: string; bar?: number; kept?: string; check?: BarCheck[] };
 
 export interface FullViews {
   openScore(o: ScoreOpen): void;

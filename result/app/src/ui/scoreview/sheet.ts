@@ -23,6 +23,8 @@ export interface Sheet {
   silence(): void;
   setMuted(staves: readonly number[]): void;
   setLoop(ids: ReadonlySet<string> | null): void;
+  /** a frame around these drawn bars: to be looked at */
+  setCheck(ids: ReadonlySet<string> | null): void;
   /** the drawn bar at a point of the screen */
   barAt(x: number, y: number, target: EventTarget | null): string | null;
 }
@@ -62,6 +64,9 @@ export function sheet(): Sheet {
   let muted: readonly number[] = [];
   let looped: ReadonlySet<string> | null = null;
 
+  let checked: ReadonlySet<string> | null = null;
+  let frames: HTMLElement[] = [];
+
   const s: Sheet = {
     el,
     pages: [],
@@ -74,6 +79,7 @@ export function sheet(): Sheet {
       notes = new Map();
       measures = new Map();
       shades = [];
+      frames = [];
       sounding.clear();
       marks = null;
       bar = null;
@@ -107,6 +113,7 @@ export function sheet(): Sheet {
       }
       s.setMuted(muted);
       s.setLoop(looped);
+      s.setCheck(checked);
       if (keep) s.setBar(keep);
     },
     show(first, count) {
@@ -188,6 +195,19 @@ export function sheet(): Sheet {
         else { put(); cur = { box: b, right: b.x + b.w }; }
       }
       put();
+    },
+    setCheck(ids) {
+      checked = ids;
+      for (const x of frames) x.remove();
+      frames = [];
+      for (const id of ids ?? []) {
+        const b = s.boxes.get(id);
+        if (!b) continue;
+        const d = h("div", { class: "fv-look", "aria-hidden": "true" });
+        d.style.cssText = `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
+        s.pages[b.page].append(d);
+        frames.push(d);
+      }
     },
     barAt(x, y, target) {
       const g = (target as Element | null)?.closest?.("g.measure");

@@ -50,6 +50,17 @@
 .fv button.fv-play .fv-ico { width: calc(30 * var(--u)); height: calc(30 * var(--u)); }
 .fv-thin { position: absolute; z-index: 1; left: 0; bottom: 0; width: 100%; height: 5px; background: var(--fteal); transform: scaleX(0); transform-origin: 0 50%; pointer-events: none; }
 
+/* choosing the bars to repeat (over the timeline), the bars to check (under the title) */
+.fv-pick, .fv-check { display: flex; align-items: center; gap: calc(6 * var(--u)); }
+.fv-pick[hidden], .fv-check[hidden] { display: none; }
+.fv-pick { flex-wrap: wrap; margin-bottom: calc(12 * var(--u)); }
+.fv-picktext { flex: 1 1 calc(200 * var(--u)); font-weight: 600; }
+.fv-top { flex-wrap: wrap; }
+.fv-check { flex: 1 0 100%; padding-left: calc(12 * var(--u)); border-radius: calc(10 * var(--u)); background: #3a2c00; color: #ffe08a; }
+.fv-checktext { flex: 1; min-width: 0; font-variant-numeric: tabular-nums; }
+.fv-look { position: absolute; border-radius: 6px; box-shadow: inset 0 0 0 2px #b97a00; background: rgba(255, 190, 40, .14); pointer-events: none; }
+.checking .fv-sheet { padding-top: calc(140 * var(--u)); }
+
 /* ---- the bar line ---- */
 .fv-strip { position: relative; height: calc(34 * var(--u)); touch-action: none; cursor: pointer; border-radius: calc(4 * var(--u)); }
 .fv-strip::before { content: ""; position: absolute; left: 0; right: 0; top: calc(-6 * var(--u)); bottom: calc(-6 * var(--u)); }

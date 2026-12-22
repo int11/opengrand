@@ -176,10 +176,12 @@ test("repeat: on from the current bar, the ends move by slider, the range is mar
   assert.deepEqual(ends().map((i) => i.getAttribute("aria-label")), ["Position", "Repeat from", "Repeat to"]);
   assert.ok(ends()[1].disabled);
   s.act("loop");
+  assert.equal(s.q('[data-act="loop"]').getAttribute("aria-pressed"), "false", "the bars are asked for first");
+  s.act("pick-quick");
   assert.equal(s.q('[data-act="loop"]').getAttribute("aria-pressed"), "true");
   assert.ok(!ends()[1].disabled);
   input(ends()[2], "0");
-  assert.match(s.q(".fv-tn").textContent!, /1.1/);
+  assert.match(s.q(".fv-tn").textContent!, /Bar 1 to Bar 1/);
   assert.deepEqual(inLoop(), [0]);
   const k = s.sent.length;
   s.act("play");
@@ -199,6 +201,54 @@ test("repeat: on from the current bar, the ends move by slider, the range is mar
   assert.ok(ends()[1].disabled);
 });
 
+test("repeat: the bars are tapped on the paper, in either order; a tap does not seek meanwhile; Escape and Cancel take it back", async () => {
+  const s = await setup();
+  await s.open();
+  const bar = () => s.q("#fv-bar").textContent;
+  s.act("loop");
+  assert.ok(!s.q(".fv-pick").hidden);
+  assert.match(s.q(".fv-picktext").textContent!, /first bar/);
+  s.tap("m3");
+  assert.match(s.q(".fv-picktext").textContent!, /Bar 3/);
+  assert.equal(bar(), "Bar 1", "no seek");
+  s.tap("m2");
+  assert.ok(s.q(".fv-pick").hidden);
+  assert.deepEqual(inLoop(), [1, 2]);
+  s.act("loop"); // off
+  assert.equal(s.q('[data-act="loop"]').getAttribute("aria-pressed"), "false");
+  s.act("loop");
+  s.tap("m2");
+  key(document, "Escape");
+  await tick(15);
+  assert.ok(s.q(".fv-pick").hidden);
+  assert.ok(top(), "the score stays open");
+  assert.equal(s.q('[data-act="loop"]').getAttribute("aria-pressed"), "false");
+  s.act("loop");
+  s.act("pick-cancel");
+  assert.ok(s.q(".fv-pick").hidden);
+  s.tap("m2");
+  assert.equal(bar(), "Bar 2", "a tap seeks again");
+});
+
+test("bars to check: stepped through on the score, with the reason; put away", async () => {
+  const s = await setup();
+  const data = new TextEncoder().encode(xmlOf("Read from a PDF"));
+  s.views.openScore({ kind: "file", name: "x.musicxml", data, check: [{ bar: 1, number: 2, why: "long" }, { bar: 2, number: 3, why: "short" }] });
+  await tick(30);
+  assert.ok(!s.q(".fv-check").hidden);
+  assert.match(s.q(".fv-checktext").textContent!, /2 bars to check/);
+  s.act("check-next");
+  assert.match(s.q(".fv-checktext").textContent!, /1\/2 · Bar 2/);
+  assert.equal(s.q("#fv-bar").textContent, "Bar 2");
+  s.act("check-prev");
+  assert.match(s.q(".fv-checktext").textContent!, /2\/2 · Bar 3/);
+  assert.equal(s.q("#fv-bar").textContent, "Bar 3");
+  s.act("check-hide");
+  assert.ok(s.q(".fv-check").hidden);
+  await s.open();
+  assert.ok(s.q(".fv-check").hidden, "a score without them has none");
+});
+
 test("dragging: the strip seeks, an end of the repeat follows the pointer", async () => {
   const s = await setup();
   await s.open();
@@ -209,6 +259,7 @@ test("dragging: the strip seeks, an end of the repeat follows the pointer", asyn
   at("pointerup", 150);
   assert.equal(s.q("#fv-bar").textContent, "Bar 2");
   s.act("loop"); // bars 2-3
+  s.act("pick-quick");
   assert.deepEqual(inLoop(), [1, 2]);
   at("pointerdown", 298);
   at("pointermove", 240);
@@ -362,6 +413,7 @@ test("tempo, key, hand and repeat come back with the same score; Korean", async 
   s.act("practice-close");
   s.tap("m2");
   s.act("loop");
+  s.act("pick-quick");
   s.act("back");
   await tick(20);
   i18n.setLang("ko");
@@ -416,6 +468,7 @@ test("a repeat in the score: a cell per bar played, the second pass marked and n
   // a range over both passes; its drawn bars are shaded
   s.act("first");
   s.act("loop");
+  s.act("pick-quick");
   assert.deepEqual(inLoop(), [0, 1, 2, 3, 4]);
   assert.equal(top().querySelectorAll(".fv-shade").length, 1, "one stretch on the one line");
 });
