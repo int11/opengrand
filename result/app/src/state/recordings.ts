@@ -27,7 +27,9 @@ export interface RawRecording {
   /** it is still being played, or the app ended while it was: who is recording (ui/scoreview/keep.ts recover) */
   live?: string;
 }
-export interface RecordingData { info: RecordingInfo; /** MusicXML */ xml: string; /** the recording itself (SMF), lossless */ smf: Uint8Array }
+/** A score the user corrected (score/edit.ts): `xml` is shown, `of` is the text it was made from, to go back to. */
+export interface Corrected { xml: string; of: string }
+export interface RecordingData { info: RecordingInfo; /** MusicXML */ xml: string; /** the recording itself (SMF), lossless */ smf: Uint8Array; corrected?: Corrected }
 
 export interface RecordingStore {
   /** newest first */
@@ -38,6 +40,9 @@ export interface RecordingStore {
   remove(id: string): Promise<void>;
   /** Other contents under the same id; rejects when it is gone. A store without it is given only finished recordings. */
   update?(id: string, r: { info: Omit<RecordingInfo, "id">; xml: string; smf: Uint8Array }): Promise<void>;
+  /** Keep the corrected score beside the written one (null: none any more); rejects when it is gone. update() ends it: it
+   *  was made from the score that was there before. */
+  correct?(id: string, c: Corrected | null): Promise<void>;
   /** the list changed; returns the unsubscribe */
   onChange(fn: () => void): () => void;
 }

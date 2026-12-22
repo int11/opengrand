@@ -5,6 +5,7 @@
 // needs a performance (SMF) for each entry, which a MusicXML file has not.
 import { t } from "../i18n.ts";
 import type { ScoreOpen } from "../ui/fullviews.ts";
+import type { Corrected } from "./recordings.ts";
 import { browserIdb, type KeptInfo, type KeptStore, keptStore } from "./idbkept.ts";
 
 export interface ImportInfo extends KeptInfo {
@@ -13,7 +14,7 @@ export interface ImportInfo extends KeptInfo {
   /** its first bars, an SVG (ui/importpictures.ts); "" when they cannot be drawn, unset while nobody tried */
   picture?: string;
 }
-export interface ImportData { open: Extract<ScoreOpen, { kind: "file" | "source" }> }
+export interface ImportData { open: Extract<ScoreOpen, { kind: "file" | "source" }>; /** the user's corrections: shown instead */ corrected?: Corrected }
 export type ImportStore = KeptStore<ImportInfo, ImportData>;
 
 /** The store on `idb` (tests pass their own; null = the browser has none). */
