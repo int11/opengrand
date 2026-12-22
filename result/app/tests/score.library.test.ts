@@ -254,3 +254,12 @@ test("every library file renders in the real engine: measures and notes drawn (r
     assert.ok(ons.length <= played.length, `${p.id}: ${ons.length} note ons for ${played.length} played notes`);
   }
 });
+
+test("the starters are in the library, once each, easy ones first: the first eight are level 1 to 3", () => {
+  const all = new Map(L.parseCatalog(JSON.parse(readFileSync(join(import.meta.dirname, "..", "score-library", "index.json"), "utf8"))).map((p) => [p.id, p]));
+  assert.equal(new Set(L.STARTERS).size, L.STARTERS.length);
+  for (const id of L.STARTERS) assert.ok(all.has(id), id);
+  const first = L.STARTERS.slice(0, 8).map((id) => all.get(id)!.difficulty);
+  assert.deepEqual(first, [...first].sort());
+  assert.ok(first[0] === 1 && first[7] <= 3);
+});

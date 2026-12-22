@@ -63,7 +63,7 @@ async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
   const xml = await fetchPiece(piece, get);
   saveIds(RECENT_KEY, pushRecent(loadIds(RECENT_KEY), piece.id));
   const ko = getLang() === "ko"; // as in the list of pieces
-  return { xml, title: (ko && piece.titleKo) || piece.title, composer: (ko && piece.composerKo) || piece.composer, attribution: piece.attribution, piece: piece.id, bar: o.bar, last: last("library", piece.id) };
+  return { xml, title: (ko && piece.titleKo) || piece.title, composer: (ko && piece.composerKo) || piece.composer, about: [piece.collection, piece.number].filter(Boolean).join(" · "), attribution: piece.attribution, piece: piece.id, bar: o.bar, last: last("library", piece.id) };
 }
 
 const nameOf = (o: ScoreOpen): string => (o.kind === "source" ? o.source.title : o.kind === "file" ? o.title || o.name : t("Sheet music"));

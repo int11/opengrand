@@ -36,6 +36,8 @@ export interface ScoreDoc {
   title: string;
   composer?: string;
   /** the credit line its license asks for */
+  /** the collection a library piece is from and its number there; at the end of the sheet, before the attribution */
+  about?: string;
   attribution?: string;
   /** library id (the star) */
   piece?: string;
@@ -772,7 +774,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       doc = d;
       setText(head, d.title);
       setText(by, d.composer ?? "");
-      credit.replaceChildren(...[d.attribution, t("Engraving: Verovio (LGPL-3.0).")].filter(Boolean).map((x) => h("span", {}, x)));
+      credit.replaceChildren(...[d.about, d.attribution, t("Engraving: Verovio (LGPL-3.0).")].filter(Boolean).map((x) => h("span", {}, x)));
       take(r);
       prefs.mute = prefs.mute.filter((x) => x < staves);
       if (prefs.mute.length >= staves) prefs.mute = [];

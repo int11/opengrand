@@ -173,6 +173,21 @@ export const FAVORITES_KEY = "ca79ng.scoreFavorites";
 export const RECENT_KEY = "ca79ng.scoreRecent";
 export const RECENT_MAX = 20;
 
+/**
+ * What the short list offers after the last pieces and the favorites, instead of the start of the alphabet (Bach's
+ * notebook for everybody). Chosen by hand from the library, two rules: a tune most people have heard, and level 3 or
+ * easier (only the last ones are level 4). The first eight - what a new user sees - go from level 1 to level 3, so both a
+ * beginner and someone who used to play find one; the others take the places of pieces already listed above.
+ */
+export const STARTERS: readonly string[] = [
+  "opentiles-ode-to-joy-full", "og-minuet-g", "opentiles-canon-in-d", // level 1
+  "mutopia-bwv846-1", "mutopia-schumann-op68-10", "mutopia-schumann-op15-07", // 2: Prelude in C, The Happy Farmer, Träumerei
+  "mutopia-beethoven-woo59", "mutopia-satie-gymnopedie-1", // 3: Für Elise, Gymnopédie No. 1
+  "opentiles-twinkle-twinkle", "opentiles-amazing-grace", "mutopia-clementi-op36-1-1", "mutopia-burgmuller-op100-02",
+  "mutopia-tchaikovsky-op39-05", "mutopia-chopin-op28-07", "mutopia-mozart-k545-1", "mutopia-chopin-op28-04",
+  "mutopia-beethoven-op27-2-1", "mutopia-debussy-l75-3", "mutopia-chopin-op9-2", "mutopia-joplin-entertainer", // 4
+];
+
 /** `ids` with `id` added (at the front) or removed. */
 export function toggleId(ids: readonly string[], id: string): string[] {
   return ids.includes(id) ? ids.filter((x) => x !== id) : [id, ...ids];
