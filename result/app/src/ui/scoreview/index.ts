@@ -8,6 +8,7 @@ import type { LastScore } from "../../state/lastscore.ts";
 import { recordings } from "../../state/recordings.ts";
 import type { AppContext } from "../context.ts";
 import type { FullViews, ScoreOpen } from "../fullviews.ts";
+import { scoreFileProblem } from "../musicimport.strings.ts";
 import { songFileScore } from "../recscore.ts";
 import type { ScoreSource } from "../scorerec.ts";
 import { recover } from "./keep.ts";
@@ -23,14 +24,14 @@ class Say extends Error {}
 
 async function fromSource(src: ScoreSource, busy: () => void): Promise<ScoreDoc> {
   const w = await writeDownAsync(src, busy);
-  return { xml: w.xml, title: w.title, written: w, keep: recordings() ? async () => !!(await keepTake(w).catch(() => null)) : undefined };
+  return { xml: checkScore(w.xml), title: w.title, written: w, keep: recordings() ? async () => !!(await keepTake(w).catch(() => null)) : undefined };
 }
 
 /** What `e` says to the reader. */
 function whyNot(e: unknown): string {
   if (e instanceof Say) return e.message;
   if (e instanceof ScoreTooLongError) return t("This file lasts too long to be written as a score. It may hold a very long silence.");
-  if (e instanceof ScoreFileError) return e.code === "big" ? t("This score is too large to open.") : t("This file is not a MusicXML score.");
+  if (e instanceof ScoreFileError) return scoreFileProblem(e);
   return t("This score could not be read.");
 }
 
