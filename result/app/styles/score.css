@@ -188,7 +188,7 @@
 /* ---- tapping the beats of a take ---- */
 .fv-taps .fv-hello, .fv-taps [hidden] { display: none; }
 .fv-tapset { grid-row: 2 / -1; align-self: center; justify-self: center; width: 100%; max-width: calc(620 * var(--u)); max-height: 100%; overflow: auto; padding: calc(12 * var(--u)) calc(20 * var(--u)) calc(26 * var(--u) + env(safe-area-inset-bottom, 0px)); }
-.fv-tapset h2 { font-size: calc(28 * var(--u)); line-height: 1.2; word-break: keep-all; }
+.fv-tapset h2 { font-size: calc(26 * var(--u)); line-height: 1.2; word-break: keep-all; }
 .fv-tapset .fv-hint { padding-bottom: calc(12 * var(--u)); }
 .fv-tapset .fv-seg { flex-wrap: wrap; }
 .fv-tapset .fv-acts { margin-top: calc(20 * var(--u)); }
@@ -210,7 +210,7 @@
 }
 /* a phone on its side: the paper beside what to do with it, the number no taller than the pad */
 @media (max-height: 500px) and (orientation: landscape) {
-  .fv-pad .fv-count { font-size: 90px; }
+  .fv-pad .fv-count { font-size: calc(56 * var(--u)); }
   .fv-tapfoot { padding-bottom: calc(10 * var(--u)); }
   .fv-tapset { padding-top: 0; padding-bottom: calc(12 * var(--u)); }
   .fv-tapset h2 { font-size: calc(20 * var(--u)); }
