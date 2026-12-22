@@ -185,7 +185,7 @@ export function pickTempo(t: Truth, id: string): number {
   return Math.round(Math.min(240, Math.max(40, q)));
 }
 
-export interface Take { rec: Recording; /** truth note of each recorded note (index), -1 = wrong or extra; ornament notes point at their main note */ of: number[]; main: boolean[]; meter: Meter; /** what was played: the piece, with the beats a late or repeating player put in */ truth: Truth }
+export interface Take { rec: Recording; /** truth note of each recorded note (index), -1 = wrong or extra; ornament notes point at their main note */ of: number[]; main: boolean[]; meter: Meter; /** what was played: the piece, with the beats a late or repeating player put in */ truth: Truth; /** ms at a place of the piece (quarters), where nothing but the beat counts */ beatAt: (q: number) => number }
 
 /** The piece with `by` quarters put in before `from`; `again` = the notes of [from - by, from) once more in them. */
 function putIn(t: Truth, from: number, by: number, again: boolean): Truth {
@@ -332,7 +332,7 @@ export function play(piece: Truth, id: string, sc: Scenario, seed = 1, tempo?: n
   const rec = recordingOf(ev, sc.metronome ? { meter, countIn: lead + (offset ? (barLen - offset) * click : 0) } : {});
   const by = new Map(keep.map((p) => [`${p.midi}@${p.on}`, p]));
   const src = rec.notes.map((n) => by.get(`${n.pitch}@${n.on}`));
-  return { rec, of: src.map((p) => p?.of ?? -1), main: src.map((p) => p?.main ?? false), meter, truth: t };
+  return { rec, of: src.map((p) => p?.of ?? -1), main: src.map((p) => p?.main ?? false), meter, truth: t, beatAt: (q) => lead + at(q) + (drift[Math.max(0, Math.floor(q))] ?? 0) + tripAt(q) };
 }
 
 function diatonicUp(midi: number, fifths: number): number {

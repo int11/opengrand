@@ -20,6 +20,7 @@ import type { Meter, PerfNote, PerfPedal, Recording } from "./capture.ts";
 import { keyName, keyOf, keySections, type Key } from "./key.ts";
 import { DIV, noteValues, onTriplet } from "./notevalues.ts";
 import { foldOrnaments, type FoldedNote, type OrnamentMark } from "./ornaments.ts";
+import { readTaps, tickOf, type TapBeats } from "./taps.ts";
 import { splitVoices, writtenEnd, type VoiceOnset } from "./voices.ts";
 
 export { DIV };
@@ -44,6 +45,15 @@ export interface TranscribeOptions {
   /** nobody played to the given tempo (no metronome was running): `meter` counts for its time signature only, tempo and
    * bar 1 are looked for */
   free?: boolean;
+  /** beats tapped by the player after the take (ms, as they came in: late, uneven, some missing; taps.ts); they take the
+   * place of tempo and bar 1, `meter` counts for its time signature only */
+  beatTimes?: number[];
+  /** ticks from tap to tap (default: the beat) */
+  beatUnit?: number;
+  /** the tap that is beat 1 of a bar (default 0, the first) */
+  downbeat?: number;
+  /** the taps are counted as they are: none was missed, none doubled */
+  beatExact?: boolean;
   /** more bars than this are not written: ScoreTooLongError (default MAX_BARS) */
   maxBars?: number;
 }
@@ -99,6 +109,10 @@ export interface Transcription {
   /** where each recorded note is written: index in rec.notes, tick of the chord, staff (0 = right). Notes that are part
    * of an ornament are not listed. */
   placed?: { note: number; tick: number; staff: 0 | 1 }[];
+  /** the tempo that was played, beat by beat (quarters a minute), where the beats were tapped */
+  tempos?: { tick: number; bpm: number }[];
+  /** what the taps were read as */
+  taps?: { delay: number; added: number; removed: number };
   report: TranscribeReport;
 }
 
@@ -399,6 +413,13 @@ function timing(groups: Group[], r: { pos: number[]; modes: Map<number, number> 
   return { ticks, tickAt, subs: r.modes, ternary };
 }
 
+/** The tempo of each beat that was tapped. */
+function playedTempos({ times, step, down }: TapBeats, beat: number): { tick: number; bpm: number }[] {
+  const n = beat / step, out: { tick: number; bpm: number }[] = [];
+  for (let i = down % n; i + n < times.length; i += n) out.push({ tick: (i - down) * step, bpm: Math.round((600000 * beat) / DIV / (times[i + n] - times[i])) / 10 });
+  return out;
+}
+
 /** A foot that is down again this soon only changed the pedal (ms). */
 const PEDAL_CHANGE_MS = 350;
 
@@ -406,7 +427,17 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   const given = o.meter ?? rec.meter;
   let meter = given;
   let origin = o.origin ?? (meter ? rec.countIn : undefined);
-  const free = !meter || origin === undefined || !!o.free;
+  const tapped = [...o.beatTimes ?? []].sort((a, b) => a - b);
+  // fewer than two, or all at once: no beat in them
+  const taps = given && rec.notes.length && tapped.length > 1 && tapped[tapped.length - 1] - tapped[0] > 60 * (tapped.length - 1) ? tapped : null;
+  const compound = (m: Meter) => m.beatType === 8 && m.beats % 3 === 0;
+  if (taps) {
+    // the tempo in between; exact below, when the taps are read
+    const beat = compound(given!) ? 18 : DIV, d = taps.slice(1).map((t, i) => t - taps[i]).sort((a, b) => a - b);
+    meter = { ...given!, bpm: Math.min(400, Math.max(10, (60000 * (o.beatUnit ?? beat)) / DIV / Math.max(1, d[d.length >> 1]))) };
+    origin = Math.min(...rec.notes.map((n) => n.on), taps[0]);
+  }
+  const free = !taps && (!meter || origin === undefined || !!o.free);
   const steps = typeof o.grid === "number" ? o.grid : 0;
   // too long for a score: seen before the work where the tempo is given, or for any tempo (and again below)
   const maxBars = o.maxBars ?? MAX_BARS;
@@ -421,7 +452,6 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   const notes = foldOrnaments(rec.notes.filter((n) => n.off >= n.on), free ? undefined : 15000 / meter!.bpm);
   const widest = !free ? (60000 / meter!.bpm) * (steps ? 0.5 / steps : 0.125) : Infinity;
   const groups = joinRolled(groupOnsets(notes, Math.min(o.chordMs ?? 40, widest)));
-  const compound = (m: Meter) => m.beatType === 8 && m.beats % 3 === 0;
 
   let time: Timing;
   const F = onsetFeatures(groups);
@@ -442,9 +472,16 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
       origin = e.origin;
     }
   }
+  const told = taps && readTaps(groups, { times: taps, unit: o.beatUnit ?? (compound(meter!) ? 18 : DIV), down: o.downbeat ?? 0, beat: compound(meter!) ? 18 : DIV, exact: o.beatExact });
+  if (told) {
+    const b = compound(meter!) ? 18 : DIV;
+    meter = { ...meter!, bpm: Math.round((600000 * b) / DIV / told.period) / 10 };
+    origin = told.times[Math.max(0, Math.min(told.times.length - 1, told.down))];
+    found = { ticks: told.ticks, tickAt: tickOf(told.times, told.down, told.step), subs: told.subs, ternary: b === 18 };
+  }
   const mt = meter!;
   const qms = 60000 / mt.bpm;
-  if (steps) {
+  if (steps && !told) {
     // a fixed grid
     const fixed = (t: number) => (t - origin!) / qms;
     const q = o.follow === false ? fixed : followTempo(groups.map((g) => g.t), qms, origin!).q;
@@ -509,7 +546,7 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
     for (let b = Math.floor(from / beat + 1e-9); b * beat < to; b++) {
       let m = time.subs.get(b) ?? 1;
       m = time.ternary ? Math.max(m, 3) : m === 1 ? 2 : m;
-      if (steps) m = steps;
+      if (steps && !told) m = steps;
       for (let k = 1; k <= m; k++) { const e = b * beat + (k * beat) / m; if (e > from + 1e-9 && e < to - 1e-9) out.push(e); }
     }
     if (to !== Infinity) out.push(to);
@@ -651,6 +688,10 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
     tripletBeats,
     pedals,
     placed,
+    ...(told ? {
+      tempos: playedTempos(told, beat).map((x) => ({ ...x, tick: x.tick + shift })).filter((x) => x.tick >= -pickup),
+      taps: { delay: Math.round(told.delay), added: told.added, removed: told.removed },
+    } : {}),
     report: {
       tempoEstimated: free,
       bpm: mt.bpm,

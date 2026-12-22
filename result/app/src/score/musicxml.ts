@@ -95,6 +95,24 @@ export function transcriptionToMusicXml(tr: Transcription, o: { title?: string }
     if (p.tick >= bars[pb].start && p.tick <= bars[pb].start + bars[pb].len) barPedals[pb].push(p);
   }
 
+  // beats that were tapped: the tempo that was played, bar by bar (Verovio keeps one tempo a bar). The first bar has the
+  // mark, the average of the piece
+  let playing = Math.round(meter.bpm * 10) / 10, ti = 0;
+  const barTempo = (bar: (typeof bars)[number]): number | null => {
+    const ts = tr.tempos ?? [], end = bar.start + bar.len;
+    while (ti + 1 < ts.length && ts[ti + 1].tick <= bar.start) ti++;
+    let took = 0;
+    for (let i = ti, at = bar.start; i < ts.length && at < end; i++) {
+      const to = i + 1 < ts.length ? Math.min(end, ts[i + 1].tick) : end;
+      took += Math.max(0, to - at) / ts[i].bpm;
+      at = Math.max(at, to);
+    }
+    if (!took) return null;
+    const bpm = Math.round(Math.min(400, Math.max(10, bar.len / took)) * 10) / 10;
+    if (Math.abs(bpm / playing - 1) < 0.01) return null;
+    return (playing = bpm);
+  };
+
   let sig = signatureAlters(key.fifths);
   const lines: string[] = [];
   const L = (s: string) => lines.push(s);
@@ -209,6 +227,10 @@ export function transcriptionToMusicXml(tr: Transcription, o: { title?: string }
         `<time><beats>${meter.beats}</beats><beat-type>${meter.beatType}</beat-type></time><staves>2</staves>` +
         '<clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign><line>4</line></clef></attributes>');
       L(`      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit>${beat === DIV ? "" : "<beat-unit-dot/>"}<per-minute>${Math.round((meter.bpm * DIV) / beat)}</per-minute></metronome></direction-type><staff>1</staff><sound tempo="${Math.round(meter.bpm * 100) / 100}"/></direction>`);
+    }
+    else {
+      const bpm = barTempo(bar);
+      if (bpm) L(`      <sound tempo="${bpm}"/>`);
     }
     for (const st of [0, 1]) {
       // accidentals hold for the staff: later voices see what the earlier ones wrote at that time or before
