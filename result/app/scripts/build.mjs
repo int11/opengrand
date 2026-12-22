@@ -46,6 +46,8 @@ for (const f of readdirSync("score-samples")) copyFileSync(join("score-samples",
 // the score library (src/score/library.ts): its list and files are fetched when opened, not bundled
 rmSync(join(DIST, "score-library"), { recursive: true, force: true });
 cpSync("score-library", join(DIST, "score-library"), { recursive: true });
+// asked for by its content, so that a list kept by an earlier version (service worker, browser cache) is not taken for it
+const catalog = `score-library/index.json?v=${createHash("sha256").update(readFileSync("score-library/index.json")).digest("hex").slice(0, 10)}`;
 // what everything in dist/ is licensed under (src/ui/licenses.ts shows these files; the list of parts is docs/NOTICE)
 rmSync(join(DIST, "licenses"), { recursive: true, force: true });
 cpSync("../../docs/licenses", join(DIST, "licenses"), { recursive: true });
@@ -100,7 +102,7 @@ const res = await build({
   entryNames: "app-[hash]",
   metafile: true,
   logLevel: "info",
-  define: { __APP_VERSION__: JSON.stringify(pkg.version), __SCORE_ENGINE__: JSON.stringify(`./${engineJs}`), __SCORE_WORKER__: JSON.stringify(`./${writeJs}`), __AUDIO_WORKER__: JSON.stringify(`./${workerJs}`), __AUDIO_WASM__: JSON.stringify(`./${ortWasm}`) },
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), __CATALOG_URL__: JSON.stringify(catalog), __SCORE_ENGINE__: JSON.stringify(`./${engineJs}`), __SCORE_WORKER__: JSON.stringify(`./${writeJs}`), __AUDIO_WORKER__: JSON.stringify(`./${workerJs}`), __AUDIO_WASM__: JSON.stringify(`./${ortWasm}`) },
 });
 const appJs = basename(Object.keys(res.metafile.outputs).find((f) => f.endsWith(".js")));
 
@@ -115,5 +117,5 @@ for (const [from, to] of [['href="styles.css"', `href="${cssName}"`], ['src="app
 }
 writeFileSync(join(DIST, "index.html"), html);
 
-const pwa = emitPwa(DIST, { version: pkg.version, assets: ["index.html", appJs, cssName], later: [engineJs, vrvJs, writeJs] });
+const pwa = emitPwa(DIST, { version: pkg.version, assets: ["index.html", appJs, cssName], later: [engineJs, vrvJs, writeJs, catalog] });
 console.log(`dist: index.html ${appJs} ${cssName} ${engineJs} ${pwa.join(" ")}`);

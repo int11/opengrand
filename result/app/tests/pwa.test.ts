@@ -59,15 +59,27 @@ const SCOPE = "https://pwa.test/app/";
 type Res = { ok: boolean; status: number; body: string; clone(): Res };
 const res = (body: string, status = 200): Res => ({ ok: status < 300, status, body, clone() { return this; } });
 
+type Req = { url: string; cache?: string };
+/** Of Request, what the worker uses. */
+class FakeRequest {
+  url: string;
+  cache: string;
+  constructor(url: string, init: { cache?: string } = {}) {
+    this.url = url;
+    this.cache = init.cache ?? "default";
+  }
+}
+
 class FakeCache {
   m = new Map<string, string>();
-  load: (url: string) => Promise<Res>;
-  constructor(load: (url: string) => Promise<Res> = async (u) => res(`net:${u}`)) {
+  load: (req: string | Req) => Promise<Res>;
+  constructor(load: (req: string | Req) => Promise<Res> = async (u) => res(`net:${typeof u === "string" ? u : u.url}`)) {
     this.load = load;
   }
-  async addAll(urls: string[]) {
-    for (const u of urls) {
-      const r = await this.load(u);
+  async addAll(reqs: (string | Req)[]) {
+    for (const q of reqs) {
+      const u = typeof q === "string" ? q : q.url;
+      const r = await this.load(q);
       if (!r.ok) throw new TypeError(`addAll: ${u} ${r.status}`); // Cache.addAll fails as a whole
       this.m.set(u, r.body);
     }
@@ -75,8 +87,10 @@ class FakeCache {
   async put(req: string | { url: string }, res: { body: string }) {
     this.m.set(typeof req === "string" ? req : req.url, res.body);
   }
-  async match(req: string | { url: string }) {
-    const b = this.m.get(typeof req === "string" ? req : req.url);
+  async match(req: string | { url: string }, opt: { ignoreSearch?: boolean } = {}) {
+    const u = typeof req === "string" ? req : req.url;
+    const k = opt.ignoreSearch ? [...this.m.keys()].find((x) => x.split("?")[0] === u.split("?")[0]) : u;
+    const b = k === undefined ? undefined : this.m.get(k);
     return b === undefined ? undefined : { ok: true, body: b, clone() { return this; } };
   }
 }
@@ -84,13 +98,16 @@ class FakeCache {
 /**
  * Run a service worker source in a sandbox. `net.mode`: "online" (the server answers through
  * `serve`), "offline" (fetch rejects, as with the dev server stopped), "hang" (never answers),
- * "error" (the server answers 404).
+ * "error" (the server answers 404). `http`: what the browser's own cache still holds as fresh - given to every fetch that
+ * does not say otherwise.
  */
-function loadSw(src: string, serve: (url: string) => Res = (u) => res(`net:${u}`), stores = new Map<string, FakeCache>()) {
+function loadSw(src: string, serve: (url: string) => Res = (u) => res(`net:${u}`), stores = new Map<string, FakeCache>(), http = new Map<string, string>()) {
   const handlers: Record<string, (e: unknown) => void> = {};
   const net = { online: true, mode: "online" as "online" | "offline" | "hang" | "error", calls: [] as string[], windows: 0 };
-  const fakeFetch = (req: { url: string } | string): Promise<Res> => {
+  const fakeFetch = (req: Req | string, init: { cache?: string } = {}): Promise<Res> => {
     const url = typeof req === "string" ? req : req.url;
+    const how = init.cache ?? (typeof req === "string" ? undefined : req.cache) ?? "default";
+    if (how === "default" && http.has(url)) return Promise.resolve(res(http.get(url)!));
     net.calls.push(url);
     const mode = net.online ? net.mode : "offline";
     if (mode === "offline") return Promise.reject(new TypeError("Failed to fetch"));
@@ -112,7 +129,7 @@ function loadSw(src: string, serve: (url: string) => Res = (u) => res(`net:${u}`
   };
   // timers run fast: the page timeout (4 s) is exercised without waiting for it
   const fastTimer = (f: () => void, ms: number) => setTimeout(f, Math.min(ms, 20));
-  runInNewContext(src, { self, caches, fetch: fakeFetch, URL, console: { warn: () => {} }, setTimeout: fastTimer, clearTimeout, Response: { error: () => ({ ok: false, body: "error" }) } });
+  runInNewContext(src, { self, caches, fetch: fakeFetch, URL, Request: FakeRequest, console: { warn: () => {} }, setTimeout: fastTimer, clearTimeout, Response: { error: () => ({ ok: false, body: "error" }) } });
   const run = async (type: string, extra: object = {}) => {
     const p: Promise<unknown>[] = [];
     let responded: Promise<{ body: string }> | undefined;
@@ -208,6 +225,48 @@ test("service worker: an answer that cannot be kept (full disk) is still an answ
   assert.equal((await sw.get("./", "navigate"))?.body, `net:${SCOPE}`);
 });
 
+test("service worker: an install does not take the last build's page out of the browser's own cache", async () => {
+  // two releases within the max-age the server gives (GitHub Pages: 10 minutes)
+  const http = new Map([["index.html", "old page"], ["", "old page"], ["score-library/index.json?v=2", "old list"]].map(([k, v]) => [SCOPE + k, v]));
+  const sw = loadSw(serviceWorker("1.0.0-b", ["./", "index.html"], ["score-library/index.json?v=2"]), () => res("new"), undefined, http);
+  await sw.run("install");
+  assert.deepEqual([...sw.stores.get("ca79ng-1.0.0-b")!.m.values()], ["new", "new", "new"]);
+  await sw.get("./", "navigate");
+  assert.equal(sw.stores.get("ca79ng-1.0.0-b")!.m.get(SCOPE + "index.html"), "new", "opening the app does not put it back either");
+});
+
+test("service worker: opened offline after an update, the app still has the list and the scores opened before", async () => {
+  const old = loadSw(serviceWorker("1.0.0-a", ["index.html"], ["score-library/index.json?v=1"]));
+  await old.run("install");
+  await old.run("activate");
+  await old.get("score-library/a.mxl");
+  const now = loadSw(serviceWorker("1.0.0-b", ["index.html"], ["score-library/index.json?v=2"]), undefined, old.stores);
+  now.net.windows = 1; // updated while the app was open
+  await now.run("install");
+  await now.run("activate");
+  now.net.windows = 0;
+  for (const mode of ["offline", "error", "hang"] as const) {
+    now.net.mode = mode;
+    assert.equal((await now.get("./", "navigate"))?.body, `net:${SCOPE}index.html`);
+    assert.equal((await now.get("score-library/index.json?v=2"))?.body, `net:${SCOPE}score-library/index.json?v=2`);
+    assert.equal(now.stores.size, 2, mode);
+  }
+  now.net.mode = "offline";
+  assert.equal((await now.get("score-library/a.mxl"))?.body, `net:${SCOPE}score-library/a.mxl`);
+  now.net.mode = "online";
+  await now.get("./", "navigate");
+  assert.equal(now.stores.size, 1, "the old files go once the server answered");
+});
+
+test("service worker: a new list that could not be fetched offline is answered by the one before", async () => {
+  const old = loadSw(serviceWorker("1.0.0-a", ["index.html"], ["score-library/index.json?v=1"]));
+  await old.run("install");
+  const now = loadSw(serviceWorker("1.0.0-b", ["index.html"], ["score-library/index.json?v=2"]), (u) => (u.includes("v=2") ? res("busy", 503) : res("page")), old.stores);
+  await now.run("install");
+  now.net.mode = "offline";
+  assert.equal((await now.get("score-library/index.json?v=2"))?.body, `net:${SCOPE}score-library/index.json?v=1`);
+});
+
 test("a changed file whose name stays the same makes a new version, and that version fetches it again", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pwa-"));
   try {
@@ -258,6 +317,10 @@ test("the real build opens offline: every file index.html and the manifest load 
     const need = [...new Set([...refs, ...manifest.icons.map((i) => i.src)])];
     assert.ok(need.some((u) => /^app-\w+\.js$/.test(u)) && need.some((u) => /^styles-\w+\.css$/.test(u)), need.join(" "));
     for (const u of need) assert.equal((await sw.get(u))?.body, file(u), `${u} offline`);
+    // the list of scores is asked for by its content: a worker of an earlier version has no answer of its own to it
+    const list = /score-library\/index\.json\?v=[0-9a-f]{10}/.exec(file(need.find((u) => /^app-/.test(u))!))?.[0];
+    assert.ok(list, "the app asks for the list of this build");
+    assert.equal((await sw.get(list))?.body, file("score-library/index.json"), "the list offline");
     assert.deepEqual(sw.net.calls, [SCOPE], "only the page tried the network (and fell back)");
   };
   return run().finally(() => rmSync(dir, { recursive: true, force: true }));

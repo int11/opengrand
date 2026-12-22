@@ -7,8 +7,9 @@
 // recent storage (localStorage, every access guarded - private windows and the panel can throw).
 import { readScoreFile } from "./mxl.ts";
 
-/** The list file, relative to the app page. */
-export const CATALOG_URL = "score-library/index.json";
+declare const __CATALOG_URL__: string | undefined;
+/** The list file, relative to the app page (a build adds ?v=<its content>: scripts/build.mjs). */
+export const CATALOG_URL: string = typeof __CATALOG_URL__ === "string" ? __CATALOG_URL__ : "score-library/index.json";
 
 export interface LibraryPiece {
   /** stable id (favorites and recent keep it): "<source>-<short name>", e.g. "mutopia-bwv772" */
