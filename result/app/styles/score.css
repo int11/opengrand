@@ -146,7 +146,7 @@
 .fv button.fv-main { padding: 0 calc(26 * var(--u)); background: #fff; color: #000; font-weight: 600; }
 
 /* ---- small window, message ---- */
-.fv.fv-ask { background: none; display: grid; place-items: center; }
+.fv.fv-ask { background: none; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
 .fv-ask .fv-scrim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0, 0, 0, .6); }
 .fv-card { position: relative; width: calc(420 * var(--u)); max-width: calc(100% - 24px); max-height: calc(100% - 24px); overflow: auto; padding: calc(12 * var(--u)) calc(20 * var(--u)) calc(20 * var(--u)); border-radius: calc(16 * var(--u)); background: var(--fs1); }
 .fv-songs { display: grid; gap: calc(6 * var(--u)); margin-top: calc(14 * var(--u)); }
@@ -162,6 +162,7 @@
   .fv-scrim { pointer-events: auto; }
   .fv-pracbox .fv-scrim { display: block; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0, 0, 0, .4); }
   .fv-prac { right: 0; bottom: 0; width: 100%; max-width: none; max-height: 82%; border-radius: calc(18 * var(--u)) calc(18 * var(--u)) 0 0; padding-bottom: calc(20 * var(--u) + env(safe-area-inset-bottom, 0px)); }
+  .fv-prac select { max-width: none; width: 100%; }
   .fv-l .fv-pill, .fv-r .fv-pill { padding: 0 calc(10 * var(--u)); }
   .fv-recfoot { grid-template-columns: minmax(0, 1fr); justify-items: center; }
   .fv-recfoot > span { display: none; }

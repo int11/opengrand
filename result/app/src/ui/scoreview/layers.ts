@@ -103,7 +103,8 @@ export function mountView(root: HTMLElement, closed: () => void): Mounted {
     if (layer.top && x instanceof Element && under.some((u) => u.contains(x))) root.focus();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented || !layer.top) return;
+    // the view on top answers, for its own menu or window as well: the last layer opened closes first
+    if (e.key !== "Escape" || e.defaultPrevented || !layer.open || [...document.querySelectorAll("html > .fv")].pop() !== root) return;
     e.preventDefault();
     e.stopPropagation();
     stackTop()?.();
