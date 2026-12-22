@@ -3,6 +3,7 @@
 //   const p = sheetImport({ onOpen: (f) => ctx.views?.openScore({ kind: "file", name: f.name, data: f.data }) });
 //   box.append(p.el);   ... p.dispose() when the box goes (stops a running reader)
 // Where no reader can run it says why and what to do instead.
+import "./omr.strings.ts";
 import { t } from "../i18n.ts";
 import { clear, h } from "../ui/dom.ts";
 import { saveBytes } from "../ui/savefile.ts";
