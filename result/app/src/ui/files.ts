@@ -30,7 +30,7 @@ import { findParam } from "../protocol/codecs.ts";
 import { t, tl } from "../i18n.ts";
 import type { AppContext } from "./context.ts";
 import { confirmTap } from "./confirm2.ts";
-import { h } from "./dom.ts";
+import { h, keepFocus } from "./dom.ts";
 import { loadUsbList, usbListGone, usbListStale, usbListState } from "./usblist.ts";
 import { iconButton, playingMark } from "./screens/songctl.ts";
 import { KINDS, kindOf } from "./songkinds.ts";
@@ -200,7 +200,8 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
     rename(name, nameIn.value.trim());
   } }, nameIn, h("button", { type: "submit", "data-act": "rename-save" }, t("Save")));
   const found = () => ctx.usbFiles.filter((n) => words.every((w) => n.toLowerCase().includes(w)));
-  const render = () => {
+  const render = () => keepFocus(list, "data-file", draw);
+  const draw = () => {
     const files = ctx.usbFiles;
     shownKey = playKey();
     if (!files.length) {

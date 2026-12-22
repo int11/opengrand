@@ -4,7 +4,7 @@ import { t } from "../i18n.ts";
 import { InternalSongs, SONGS } from "../protocol/songs.ts";
 import { confirmTap } from "./confirm2.ts";
 import type { AppContext } from "./context.ts";
-import { h } from "./dom.ts";
+import { h, keepFocus } from "./dom.ts";
 import type { FileLock } from "./files.ts";
 import type { PianoModel } from "./recmodel.ts";
 import { iconButton, playingMark } from "./screens/songctl.ts";
@@ -35,6 +35,8 @@ export interface SongList {
   status: HTMLElement;
   /** 「n of 10 songs recorded」, or why the song table is not known */
   recordedText(): string;
+  /** read the ten songs from the piano (it selects each one on the stock) */
+  scan(): Promise<void>;
   /** draw the rows that changed */
   render(): void;
   /** only the songs whose row says these words ("3", "24 bars"); "" = all. How many are shown. */
@@ -132,6 +134,9 @@ export function songList(ctx: AppContext, lock: FileLock, m: PianoModel, pb: Usb
     return n;
   };
   function render() {
+    keepFocus(list, "data-song", draw);
+  }
+  function draw() {
     for (let n = 0; n < SONGS; n++) {
       const i = songs[n];
       const key = [n === m.sel, playsNow(n), openSong === n, m.canDelete, i ? `${i.hasData}|${i.bars}|${i.parts}` : m.rec && m.tableReason() ? "x" : "?"].join("/");
@@ -151,8 +156,12 @@ export function songList(ctx: AppContext, lock: FileLock, m: PianoModel, pb: Usb
       }
     });
     showFound();
-    songsHint.hidden = !!m.rec || songs.every((i) => i);
     const why = m.tableReason();
+    // nothing known yet: one button instead of ten rows that say so
+    const unread = !why && !songs.some((i) => i);
+    list.hidden = scanBtn.hidden = unread;
+    readBtn.hidden = !unread;
+    songsHint.hidden = !!m.rec || songs.every((i) => i);
     tableWarn.hidden = !why;
     if (why && tableWarn.textContent !== why) tableWarn.textContent = why;
   }
@@ -173,14 +182,17 @@ export function songList(ctx: AppContext, lock: FileLock, m: PianoModel, pb: Usb
     });
     if (ok) songsStatus.textContent = recordedText();
   };
+  const scanBtn = h("button", { "data-act": "songs-scan", onclick: () => void scanSongs() }, `↻ ${t("Scan")}`);
+  const readBtn = h("button", { class: "primary", "data-act": "songs-read", hidden: true, onclick: () => void scanSongs() }, t("Read the piano's songs"));
   const pane = h("div", { class: "pane", id: "songs-pane", "data-title": t("Piano songs") },
     h("div", { class: "pane-head" },
       songsStatus,
-      h("div", { class: "pane-btns" }, h("button", { "data-act": "songs-scan", onclick: () => void scanSongs() }, `↻ ${t("Scan")}`))),
+      h("div", { class: "pane-btns" }, scanBtn)),
     songsHint,
+    readBtn,
     tableWarn,
     list);
-  return { pane, status: songsStatus, recordedText, render,
+  return { pane, status: songsStatus, recordedText, render, scan: scanSongs,
     filter(q) {
       words = q.toLowerCase().split(/\s+/).filter(Boolean);
       return showFound();

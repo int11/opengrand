@@ -387,3 +387,26 @@ test("what the piano plays ends before the recording starts", async () => {
   await tick(5);
   assert.equal(state(), "rec");
 });
+
+test("not connected: said before anything is played, with a way to connect; once connected the hint is about playing", async () => {
+  prefs({});
+  const o = { offline: true };
+  const s = await setup(o);
+  let asked = 0;
+  s.ctx.connect = () => void asked++;
+  s.views.openRecord();
+  const hello = () => s.q(".fv-hello span").textContent;
+  assert.equal(hello(), "Connect to the piano to record.");
+  const b = s.q('[data-act="rec-connect"]');
+  assert.equal(b.hidden, false);
+  b.click();
+  assert.equal(asked, 1);
+  s.act("rec-shutter");
+  assert.equal(state(), "setup", "nothing is recorded");
+  (document.querySelector(".fv-toast button") as HTMLElement).click();
+  assert.equal(asked, 2, "the notice has the button too");
+  o.offline = false;
+  await tick(600);
+  assert.equal(b.hidden, true);
+  assert.equal(hello(), "Bar 1 starts with your first note.");
+});

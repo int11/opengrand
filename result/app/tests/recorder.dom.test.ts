@@ -250,9 +250,7 @@ test("recording panel on OpenGrand (feat2 0x10): state line, selected song, op 0
   assert.deepEqual(s.asked.at(-1), [0x1e, 0x02, 4, 0, 2]);
   assert.equal(selected(el), "Song 3Empty");
   assert.equal(songRow(el, 3).querySelector('[data-act="song-more"]'), null, "an empty song has nothing to export or delete");
-  panelBtn(el, "play").click();
-  await wait();
-  assert.equal(el.querySelector("#rec-note")!.textContent, "Nothing recorded in this song.");
+  assert.equal((panelBtn(el, "play") as HTMLButtonElement).disabled, true, "nothing to play");
   // an unsolicited notice: the panel selected song 2 and recording waits there
   s.push(frame([0x00, 0x00, ...ng.pack7(statusRaw(3, 1))]));
   await wait(5);
@@ -340,7 +338,10 @@ test("recording panel on the stock: Rec needs a song, asks before recording over
   // the piano's song is not known yet: nothing is recorded blindly
   panelBtn(el, "rec").click();
   await tick(10);
-  assert.equal(el.querySelector("#rec-note")!.textContent, "Choose a song first.");
+  const first = el.querySelector("#rec-overwrite") as HTMLElement;
+  assert.match(first.textContent!, /have not been read yet/);
+  assert.ok(first.querySelector('[data-act="rec-read"]'), "the songs can be read from here");
+  assert.equal(first.querySelector('[data-act="rec-confirm"]'), null, "no song to record over yet");
   assert.ok(!sent.includes(music(3)));
   // choose song 4: MusicMode 2 once, SongSelect; the stock answers with its length (MaxTime 10 52 18, both parts on)
   store.fromWire({ fn: 0x10, v1: 0x52, v2: 0x01, part: 0x7f, data: [0x7f] });
@@ -871,4 +872,29 @@ test("song tempo reads a share of the song's own tempo (op status bytes 10-11) o
   await tick(10);
   assert.equal(el2.querySelector("#rec-panel-options output")!.textContent, "♩=96");
   el2.remove();
+});
+
+test("the stock does not answer Play: said after a while, and the bar does not stay on playing; its report ends the wait", async (t) => {
+  const { el, music, sent, notify, store } = await stock();
+  store.fromWire({ fn: 0x10, v1: 0x52, v2: 0x01, part: 0x7f, data: [0x7f] });
+  (songRow(el, 4).querySelector('[data-act="song-pick"]') as HTMLElement).click();
+  await tick(20);
+  notify([0x52, 0x18, 0x7f, 0, 0, 9, 0, 0, 0]);
+  await tick(5);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const turn = async () => { for (let i = 0; i < 30; i++) { t.mock.timers.tick(10); await new Promise((r) => setImmediate(r)); } };
+  panelBtn(el, "play").click();
+  await turn();
+  assert.ok(sent.includes(music(1)));
+  assert.equal(el.querySelector("#rec-note")!.textContent, "");
+  t.mock.timers.tick(4000);
+  assert.equal(el.querySelector("#rec-note")!.textContent, "No answer from the piano.");
+  assert.equal(stateText(el), "Stopped");
+  // answered this time
+  panelBtn(el, "play").click();
+  await turn();
+  notify([0x52, 0x08, 0x7f, 1]);
+  await turn();
+  t.mock.timers.tick(5000);
+  assert.equal(el.querySelector("#rec-note")!.textContent, "");
 });

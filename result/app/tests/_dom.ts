@@ -18,7 +18,6 @@ g.cancelAnimationFrame = (h: number) => clearTimeout(h);
 // no native dialogs: destructive actions use the in-page two-step confirm (src/ui/confirm2.ts, field 2026-11-15 — a
 // native Electron confirm stayed on the user's screen after a test tool accepted the page's one over CDP)
 g.confirm = () => { throw new Error("native confirm() used — use confirmTap (src/ui/confirm2.ts)"); };
-g.prompt = (_m: string, d?: string) => d ?? "";
 const realSetInterval = globalThis.setInterval;
 g.setInterval = ((f: () => void, ms: number) => realSetInterval(f, ms).unref()) as unknown;
 after(() => dom.window.close());

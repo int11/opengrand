@@ -31,6 +31,8 @@ export interface AppContext {
   usbFiles: string[];
   /** the app entry's pieces the Settings tab's 「앱 · 화면」 card works (main.ts); absent in screen tests */
   app?: AppHooks;
+  /** start connecting to the piano (the header's button); absent on the panel and in screen tests */
+  connect?(): void;
   /** open a tab by its id (main.ts); absent in screen tests */
   showTab?(id: string): void;
   /** the full-screen score and recording views; unset where there is no score view (the panel) */

@@ -89,6 +89,7 @@ test("a piano song row's 「View as score」 fetches the song and opens it in th
   row.querySelector<HTMLButtonElement>('[data-act="song-more"]')!.click();
   const btn = s.rec.querySelector<HTMLButtonElement>('.song-row[data-song="3"] [data-act="rec-song-score"]')!;
   assert.equal(btn.textContent, "View as score");
+  btn.focus();
   btn.click();
   assert.equal(btn.disabled, true, "busy while the song is fetched");
   assert.equal(s.rec.querySelector("#songs-status")!.textContent, "View as score…");
@@ -109,6 +110,7 @@ test("a piano song row's 「View as score」 fetches the song and opens it in th
   // closed: the tab is as it was, and the button works again
   await closeViews();
   assert.equal(btn.disabled, false);
+  assert.equal(document.activeElement, btn, "and the focus is back on it");
   assert.ok(s.rec.isConnected);
 });
 

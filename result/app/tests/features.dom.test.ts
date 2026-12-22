@@ -64,6 +64,12 @@ test("sound tab: star a sound, see it under Favorites; selecting fills Recent", 
   // user sound: save current registration, then it is listed
   byText(el, "button.chip", "User").click();
   byText(el, "button", "Save current as user sound").click();
+  const nameIn = document.querySelector<HTMLInputElement>("dialog.sheet input")!;
+  assert.equal(nameIn.value, "User 1");
+  nameIn.value = "Evening";
+  (document.querySelector('[data-act="name-save"]') as HTMLElement).click();
+  assert.equal(document.querySelector("dialog.sheet"), null);
+  assert.equal(ctx.library.user[0].name, "Evening");
   assert.equal(ctx.library.user.length, 1);
   assert.equal(ctx.library.user[0].parts[0].sound.name, name);
   el.remove();

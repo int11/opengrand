@@ -103,6 +103,8 @@ export function pianoModel(songs: (SongInfo | null)[], partNow: () => number | u
         total,
         seekable: KINDS.piano.seek && !!rec && !recording && sel >= 0 && state !== null,
         main: state === 1 || state === 4 || state === 6 ? (KINDS.piano.pause ? "pause" : "stop") : "play",
+        // the piano's own table says there is nothing in it
+        mainOff: !!rec && !!i && !i.hasData && (state === null || state === 2),
         prev: !recording && sel > 0, next: !recording && sel < SONGS - 1,
         part: KINDS.piano.parts,
         tempoBase: rec && sel >= 0 ? m.tempoOrig : null,

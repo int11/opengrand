@@ -94,6 +94,8 @@ export interface PlayerView {
   seekable: boolean;
   /** what the main button does now */
   main: "play" | "pause" | "stop";
+  /** it would do nothing (an empty song) */
+  mainOff?: boolean;
   prev: boolean;
   next: boolean;
   /** the part means something for what is loaded (a piano song; not a USB file) - default true */
@@ -315,6 +317,7 @@ export function playerBar(store: ParamStore, id: string, acts: PlayerActions): P
         const d = store.get(tempoP, 0x7f), out = tempoRow.querySelector("output");
         if (d && out) out.textContent = songTempoText(bpm.decode(d), tempoBase);
       }
+      main.disabled = !!v.mainOff;
       prev.disabled = !v.prev;
       next.disabled = !v.next;
       if (partMeant !== (v.part ?? true)) {

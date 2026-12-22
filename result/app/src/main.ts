@@ -126,7 +126,8 @@ let screenScope: Scope | null = null;
 let gate: ConnectGate | null = null;
 if (typeof __NO_SCORE__ === "undefined" && !kwmShell && !embedded) {
   addUxStrings();
-  gate = connectGate(() => conn.connectButton());
+  ctx.connect = () => conn.connectButton();
+  gate = connectGate(ctx.connect);
 }
 
 // ---- connection: one state machine (src/state/connection.ts); header, button and banner draw only its state ----

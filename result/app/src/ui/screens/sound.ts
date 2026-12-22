@@ -27,6 +27,7 @@ import { SOUNDS, VT_PRESETS } from "../../protocol/params.gen.ts";
 import type { SoundRef } from "../../state/settings.ts";
 import type { ParamStore } from "../../state/store.ts";
 import type { AppContext } from "../context.ts";
+import { askName } from "../askname.ts";
 import { control } from "../controls.ts";
 import { h, section } from "../dom.ts";
 import { ctxFor, PART, PART_LABEL, selectSound, soundParam, whileShown } from "./common.ts";
@@ -93,7 +94,7 @@ export function soundScreen(store: ParamStore, ctx?: AppContext): HTMLElement {
         "div",
         { class: "sound-item" },
         h("button", { class: "item", "data-user": u.name, onclick: () => void applyUserSound(store, u) }, u.name),
-        h("button", { class: "star", title: t("Delete"), onclick: () => { lib.removeUser(u.name); showCat("@user"); } }, "✕"),
+        h("button", { class: "star", title: t("Delete"), "aria-label": `${t("Delete")}: ${u.name}`, onclick: () => { lib.removeUser(u.name); showCat("@user"); } }, "✕"),
       ),
     );
     if (!items.length) items.push(h("p", { class: "muted" }, t("No user sounds saved.")));
@@ -102,12 +103,13 @@ export function soundScreen(store: ParamStore, ctx?: AppContext): HTMLElement {
   };
   // stock Piano tab (8) Menu → Save this sound: the registration goes to the User category, which then opens
   const saveUser = () => {
-    const def = t("User {n}", { n: lib.user.length + 1 });
-    const name = typeof prompt === "function" ? prompt(t("Name for this user sound"), def) : def;
-    if (!name) return;
-    lib.saveUser(captureUserSound(store, name));
-    saved.textContent = t("Saved as user sound “{name}”.", { name });
-    showCat("@user");
+    let n = lib.user.length + 1;
+    while (lib.user.some((u) => u.name === t("User {n}", { n }))) n++; // the same name would replace that sound
+    askName(t("Name for this user sound"), t("User {n}", { n }), (name) => {
+      lib.saveUser(captureUserSound(store, name));
+      saved.textContent = t("Saved as user sound “{name}”.", { name });
+      showCat("@user");
+    });
   };
 
   const catBar = h(

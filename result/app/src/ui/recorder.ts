@@ -112,6 +112,9 @@ export const RECORDER_STRINGS = [
   PART2_TEXT, "Record into part 1", "Record into part 2",
 ];
 
+/** How long the piano may take to report what a Music command did. */
+const ANSWER_MS = 4000;
+
 /** What the bar last held, per context (the tab is rebuilt on every visit and language change). */
 const shownSource = new WeakMap<AppContext, ListId>();
 /** The piano song a USB file was put into (a KSO tap), per context and session: the next tap plays that song again
@@ -226,6 +229,20 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     over.hidden = true;
     host.changed?.();
   };
+  // the Kawai Music commands have no answer of their own (op 0x1E has): the piano reports what it does, or it did nothing
+  let answerTimer: ReturnType<typeof setTimeout> | undefined;
+  const answered = () => clearTimeout(answerTimer);
+  const expectAnswer = () => {
+    answered();
+    if (note.textContent === t("No answer from the piano.")) note.textContent = "";
+    answerTimer = setTimeout(() => {
+      if (!el.isConnected) return;
+      if (m.state === 1) m.state = 2; // it was only taken as playing
+      note.textContent = t("No answer from the piano.");
+      renderSongs();
+      renderNow();
+    }, ANSWER_MS);
+  };
   const send = recSender(store, pb, m, (text) => (note.textContent = text));
   const { kawai, ensureMode, op, standby } = send;
   // the bar's two sources: the piano song (⏮ ⏭ = the neighbouring song number) and the USB file
@@ -313,7 +330,10 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     await ensureMode();
     if (m.rec) {
       if (!(await op(RecorderCmd.Play))) return;
-    } else kawai(MUSIC_CMD.Play);
+    } else {
+      kawai(MUSIC_CMD.Play);
+      expectAnswer();
+    }
     // taken as playing until the piano says otherwise (its Music report or song notice follows): the next request's
     // stop must not miss a song whose report is still on the way (field 2026-11-27 fast taps: piano song, then a USB
     // file at once - the song played on under the file)
@@ -335,6 +355,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   const opNow = () => !!m.rec && (!isRecState(m.state) || m.recCtl);
   const pause = () => {
     hideOver();
+    answered();
     void tp.request(async () => {
       if (opNow()) await op(RecorderCmd.Pause);
       else kawai(MUSIC_CMD.Pause);
@@ -342,6 +363,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   };
   const stop = () => {
     hideOver();
+    answered();
     // the USB players: whatever runs, and - with a USB file in the bar - also what this app does not know of
     void tp.request(async () => {
       if (usbView()) return usb.stopNow();
@@ -404,6 +426,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     recByMe = true;
     standbyAt = Date.now();
     standby(overwrite, part);
+    if (!m.recCtl) expectAnswer();
   };
   const startRec = (overwrite = false, part: RecPart = REC_PART_NOW) =>
     tp.request(() => startRecNow(overwrite, part), m.sel >= 0 ? { kind: "piano", n: m.sel } : undefined);
@@ -439,8 +462,16 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       }
       if (m.sel === to) await startRecNow(false, p);
     }, { kind: "piano", n: to }));
+    // which songs are empty is not known: reading them comes first, recording over the chosen one stays possible
+    if (!songs.some((s) => s)) {
+      ask([t("The piano's songs have not been read yet (Scan reads them)."), sel < 0 ? "" : t("Song {n} may already have a recording. Recording replaces it.", { n: sel + 1 })].filter(Boolean).join(" "), [
+        { label: t("Read the piano's songs"), act: "rec-read", cls: "primary", run: () => void list.scan() },
+        ...(sel < 0 ? [] : [{ label: `● ${t("Record over it")}`, act: "rec-confirm", cls: "danger", run: () => partGuard(sel, (p) => void startRec(true, p)) }]),
+      ]);
+      return;
+    }
     if (sel < 0) {
-      note.textContent = songs.some((s) => s) ? t("All 10 piano songs are used. Choose the song to record over, then press Rec.") : t("Choose a song first.");
+      note.textContent = t("All 10 piano songs are used. Choose the song to record over, then press Rec.");
       return;
     }
     const q = i ? "Song {n} already has a recording. Recording again replaces it." : "Song {n} may already have a recording. Recording replaces it.";
@@ -669,6 +700,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     if (el.isConnected) seen = true;
     else if (seen) return void offMsg(); // the screen was replaced
     if (msg.v1 !== 0x52) return;
+    if (msg.v2 === 0x08 || msg.v2 === 0x03) answered(); // Music, MusicProgress
     // field 2026-11-23: right after a USB stop the bar said 「재생 중 · 곡 2 · 13/13마디」 for a second or two - the USB
     // player's last words taken as the piano song's. While MusicMode is 3 or a USB stop runs they are not ours.
     if (pb.stopping || pb.recording) return;
@@ -755,6 +787,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       else if (on) return void off(); // the screen was replaced
       const n = parseRecorderNotice(msg);
       if (!n || !m.rec) return;
+      answered();
       if (n.status) onStatus(n.status);
       if (n.songs) fillFromNg(n.songs);
       if (n.event && n.event.cmd === RecorderCmd.Select) for (const w of [...selectWaiters]) w();

@@ -105,6 +105,8 @@ async function viewAsScore(btn: HTMLButtonElement, d: ViewSongDeps, read: (progr
       return;
     }
     d.out.textContent = "";
+    btn.disabled = false;
+    if (document.activeElement === document.body) btn.focus({ preventScroll: true }); // busy took the focus: closing the score gives it back here
     d.open(src);
   } catch (e) {
     const msg = e instanceof FileAccessError ? tl(resultText(e.code)) : (e as Error).message;

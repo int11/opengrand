@@ -80,7 +80,8 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   // ---- before and while recording ----
   const title = h("strong", { class: "fv-tt", role: "status" });
   const count = h("div", { class: "fv-count", "aria-hidden": "true" });
-  const hint = h("div", { class: "fv-hello" }, h("b", {}, t("Play and it becomes a score")), h("span"));
+  const hint = h("div", { class: "fv-hello" }, h("b", {}, t("Play and it becomes a score")), h("span"),
+    h("button", { type: "button", class: "fv-main", "data-act": "rec-connect", hidden: true, onclick: () => ctx.connect?.() }, t("Connect")));
   const mid = h("div", { class: "fv-mid" }, live.el, hint, count);
   const tempo = stepper({ down: t("Slower"), up: t("Faster") }, "rec-tempo", (d) => setBpm(prefs.bpm + d));
   const slide = h("input", { type: "range", min: String(BPM_MIN), max: String(BPM_MAX), step: "1", "aria-label": t("Tempo"), "data-act": "rec-tempo-slide",
@@ -116,7 +117,13 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     tempo.up.disabled = prefs.bpm >= BPM_MAX;
     savePrefs();
   }
-  const drawHint = () => setText(hint.lastElementChild as HTMLElement, prefs.countIn ? t("It starts after one bar of count-in.") : t("Bar 1 starts with your first note."));
+  const drawHint = () => {
+    const [, text, connect] = hint.children as unknown as HTMLElement[];
+    const off = !session();
+    if (connect.hidden !== (!off || !ctx.connect)) connect.hidden = !connect.hidden;
+    setText(text, off ? t("Connect to the piano to record.") : prefs.countIn ? t("It starts after one bar of count-in.") : t("Bar 1 starts with your first note."));
+  };
+  const watchPiano = setInterval(drawHint, 500);
 
   // ---- the result ----
   const pic = sheet();
@@ -189,7 +196,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   };
   function start() {
     if (cap || starting) return;
-    if (!session()) return toast(t("Connect to the piano to record."));
+    if (!session()) return toast(t("Connect to the piano to record."), 5000, ctx.connect && { label: t("Connect"), run: ctx.connect });
     if (pianoRecords(ctx)) return;
     // a piano song or a USB file still playing ends first, or it would be under the playing
     const quiet = ctx.hush?.();
@@ -364,6 +371,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     keepOnLeave();
     dead = true;
     if (timer) clearInterval(timer);
+    clearInterval(watchPiano);
     live.stop();
     awake.dispose();
     ro?.disconnect();

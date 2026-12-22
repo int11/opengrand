@@ -123,9 +123,13 @@ test("scan: 10 rows from the stock's answers, then the piano's song and part are
   // the piano had song 3 selected, Part 2 playing
   store.fromWire({ fn: 0x10, v1: 0x52, v2: 0x00, part: 0x7f, data: [0, 0, 2] });
   store.fromWire({ fn: 0x10, v1: 0x52, v2: 0x01, part: 0x7f, data: [1] });
-  assert.equal(info(el, 1), "not scanned");
-  (el.querySelector('[data-act="songs-scan"]') as HTMLElement).click();
+  // nothing read yet: one button, not ten rows that say so
+  const read = el.querySelector('[data-act="songs-read"]') as HTMLElement;
+  const again = el.querySelector('[data-act="songs-scan"]') as HTMLElement;
+  assert.deepEqual([read.hidden, again.hidden, (row(el, 1).parentElement as HTMLElement).hidden], [false, true, true]);
+  read.click();
   await tick(400);
+  assert.deepEqual([read.hidden, again.hidden, (row(el, 1).parentElement as HTMLElement).hidden], [true, false, false]);
   assert.equal(st.ruled, 0, "every answer was replayed from the emulator capture");
   assert.ok(st.replayed > 10);
   assert.equal(info(el, 1), "3 bars");

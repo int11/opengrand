@@ -16,6 +16,16 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
   return el;
 }
 
+/** Draw a list of rows (told apart by `attr`) again without losing the focused button: the same one of the same row. */
+export function keepFocus(list: HTMLElement, attr: string, draw: () => void): void {
+  const a = document.activeElement as HTMLElement | null;
+  const row = a && list.contains(a) ? a.closest(`[${attr}]`)?.getAttribute(attr) : null;
+  draw();
+  if (row == null || a!.isConnected) return;
+  const now = [...list.querySelectorAll(`[${attr}]`)].find((r) => r.getAttribute(attr) === row);
+  now?.querySelector<HTMLElement>(`[data-act="${a!.getAttribute("data-act")}"]`)?.focus({ preventScroll: true });
+}
+
 export function clear(el: Element): void {
   while (el.firstChild) el.firstChild.remove();
 }

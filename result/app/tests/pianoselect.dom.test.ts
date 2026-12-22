@@ -133,6 +133,7 @@ test("Save this sound: the registration with effects and VT goes to the Sound ta
   const piano = S.soundScreen(store, ctx);
   document.body.append(piano);
   byText(piano, "button", "Save this sound").click();
+  (document.querySelector('[data-act="name-save"]') as HTMLElement).click(); // the filled-in name
   assert.equal(ctx.library.user.length, 1);
   const u = ctx.library.user[0];
   assert.equal(u.parts[0].sound.name, "EX | Concert");
