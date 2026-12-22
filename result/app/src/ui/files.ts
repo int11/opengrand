@@ -339,6 +339,8 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
   const stop = () => tp.request(() => stopNow(false), { kind: "stop" }).then(() => {});
 
   const rename = (name: string, to: string) => {
+    // typed without its ending, as the list shows it: the piano would no longer know the kind of file
+    if (to && !/\.\w+$/.test(to)) to += /\.\w+$/.exec(name)?.[0] ?? "";
     if (!to || to === name) return;
     const dir = name.includes("\\") ? name.slice(0, name.lastIndexOf("\\") + 1) : "";
     void run(t("Rename"), () => ctx.files()!.rename(name, to.includes("\\") ? to : dir + to));

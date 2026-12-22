@@ -248,8 +248,9 @@ test("USB file manager lists files, deletes / renames by name, formats, reports 
   };
   await renameTo("C.MID");
   await renameTo("  ");
+  await renameTo("C");
   assert.equal(sent.length, before, "the same name, no name: nothing is sent");
-  await renameTo("Z.MID");
+  await renameTo("Z"); // the ending stays
   await tick(40);
   assert.ok(sent.includes("acked: end of list"), "24 1F acknowledged (the stock unbinds otherwise)");
   assert.ok(sent.includes("F0 40 7F 24 08 02 07 F7"), "rename by name (24 07), which the stock answers");
