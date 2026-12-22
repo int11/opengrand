@@ -215,10 +215,10 @@ test("closed while it plays: the piano is silent after it, and later keys do not
   assert.equal(struck(s.notes(from)), n);
 });
 
-test("a score changed by hand: said before it is replaced, and no longer marked after", async () => {
+test("a score corrected by hand: said before it is replaced, and it is what the old score shows", async () => {
   const id = await kept();
-  const r = await get(id);
-  await recordings()!.update!(id, { info: { ...r.info, edited: true }, xml: r.xml, smf: r.smf });
+  const store = recordings()!;
+  setRecordingStore({ ...store, get: async (i) => { const r = await store.get(i); return r && { ...r, corrected: { xml: r.xml.replace("<step>C<", "<step>A<"), of: r.xml } }; } });
   const s = await setup();
   s.views.openTaps(id);
   await until(() => views() > 0);
@@ -226,9 +226,10 @@ test("a score changed by hand: said before it is replaced, and no longer marked 
   s.act("tap-only");
   await until(() => state() === "done");
   assert.ok(!out("tap-edited").hidden);
-  s.act("tap-keep");
-  await until(() => views() === 0);
-  assert.ok(!(await get(id)).info.edited);
+  await tick(30);
+  pick(top(), "tap-which", "old");
+  await tick(30);
+  assert.equal(s.log.xml.at(-1), (await recordings()!.get(id))!.corrected!.xml);
 });
 
 test("the row of a recording and the result of a new one lead here", async () => {

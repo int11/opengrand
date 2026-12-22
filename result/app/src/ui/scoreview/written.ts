@@ -142,7 +142,7 @@ export async function storedSource(id: string): Promise<{ src: ScoreSource; old:
   if (!r) return null;
   const src = sourceOf(r);
   const time = /<beats>(\d+)<\/beats>\s*<beat-type>(\d+)</.exec(r.xml);
-  return { src, old: r.xml ? { title: r.info.title, xml: r.xml, smf: r.smf } : null, meter: time ? { beats: +time[1], beatType: +time[2] } : src.opts.meter ?? { beats: 4, beatType: 4 }, edited: !!r.info.edited };
+  return { src, old: r.xml ? { title: r.info.title, xml: r.corrected?.xml ?? r.xml, smf: r.smf } : null, meter: time ? { beats: +time[1], beatType: +time[2] } : src.opts.meter ?? { beats: 4, beatType: 4 }, edited: !!r.corrected };
 }
 
 /** Another score for a recording that is kept: the same entry, its name, its date and the playing stay. false = it was

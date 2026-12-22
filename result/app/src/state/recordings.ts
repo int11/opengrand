@@ -16,8 +16,6 @@ export interface RecordingInfo {
   raw?: RawRecording;
   /** what the score was written from, to write it again another way (ui/scoreview/taps.ts); not in old recordings */
   made?: RawRecording;
-  /** the score was changed by hand since it was written */
-  edited?: boolean;
 }
 export interface RawRecording {
   /** ms from the start of the recording to bar 1 */
@@ -31,7 +29,9 @@ export interface RawRecording {
   /** it is still being played, or the app ended while it was: who is recording (ui/scoreview/keep.ts recover) */
   live?: string;
 }
-export interface RecordingData { info: RecordingInfo; /** MusicXML */ xml: string; /** the recording itself (SMF), lossless */ smf: Uint8Array }
+/** A score the user corrected (score/edit.ts): `xml` is shown, `of` is the text it was made from, to go back to. */
+export interface Corrected { xml: string; of: string }
+export interface RecordingData { info: RecordingInfo; /** MusicXML */ xml: string; /** the recording itself (SMF), lossless */ smf: Uint8Array; corrected?: Corrected }
 
 export interface RecordingStore {
   /** newest first */

@@ -28,7 +28,7 @@ import { layoutFor, sheet } from "./sheet.ts";
 import { openTapsView } from "./taps.ts";
 import { canSendToPiano, sendToPiano } from "./topiano.ts";
 import type { ScoreDoc } from "./view.ts";
-import { originOf, rawTake, retitle, slow, stamp, takeSummary, writeDown, writeDownAsync, type Take } from "./written.ts";
+import { originOf, rawTake, retitle, slow, stamp, storedSource, takeSummary, writeDown, writeDownAsync, type Take } from "./written.ts";
 
 const REC_KEY = "ca79ng.scoreRec";
 interface RecPrefs { metronome: boolean; countIn: boolean; bpm: number; beats: number; beatType: number }
@@ -177,10 +177,14 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     if (!res) return;
     openScore({ xml: res.take.xml, title: res.take.title, written: res.take, last: res.slot.id ? { kind: "recording", id: res.slot.id } : undefined }, () => { if (!dead) void engrave(); });
   });
-  const tapsBtn = btn("rec-taps", t("Tap the beats"), () => {
+  const tapsBtn = btn("rec-taps", t("Tap the beats"), async () => {
     const r = res;
     if (!r) return;
-    openTapsView(ctx, { src: r.src, old: r.take.xml ? r.take : null, meter: r.take.meter, keep: async (take) => {
+    tapsBtn.disabled = true;
+    const kept = r.slot.id ? await storedSource(r.slot.id).catch(() => null) : null; // corrected there meanwhile
+    tapsBtn.disabled = false;
+    if (dead || res !== r) return;
+    openTapsView(ctx, { src: r.src, old: r.take.xml ? kept?.old ?? r.take : null, meter: r.take.meter, edited: kept?.edited, keep: async (take) => {
       r.take = retitle(take, r.take.title);
       if (r.slot.id || r.slot.busy) return (await keepNow(r)) || r.slot.gone; // in its entry already: the same entry
       return true;
