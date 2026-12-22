@@ -160,7 +160,7 @@ nav button .lbl.short { display: none; }
   .screen-title { margin: 0 0 24px; font-size: var(--fs-h1); }
   .screen { display: block; -webkit-column-width: 400px; column-width: 400px; -webkit-column-gap: 56px; column-gap: 56px; /* c71: multi-column column-gap (Chrome 50), not flex gap */ }
   .screen > * { -webkit-column-break-inside: avoid; page-break-inside: avoid; break-inside: avoid; margin: 0 0 40px; }
-  .screen > dialog { margin: auto; } /* a window stays in the middle */
+  .screen > dialog.sheet { margin: auto; } /* a window stays in the middle */
   /* a section longer than a column may break between its rows */
   .screen > .long { -webkit-column-break-inside: auto; page-break-inside: auto; break-inside: auto; }
   .screen > .long > * { -webkit-column-break-inside: avoid; page-break-inside: avoid; break-inside: avoid; }

@@ -64,6 +64,7 @@
 .mu-dock .card.player { max-height: 60vh; overflow: auto; background: #1b1b1b; }
 @media (min-width: 900px) {
   .screen.music > * { margin: 0; }
+  .screen.music > dialog { margin: auto; }
   .screen.music > .mu-cardbox { margin-top: 4px; }
   .screen.music > .mu-chips { margin: 24px 0 6px; }
   .screen.music > .mu-group { margin: 0 0 32px; }
