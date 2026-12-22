@@ -251,5 +251,7 @@ test("another piece behind a final bar line; page and line of the bars to check"
   assert.doesNotMatch(r.xml, /data-place/);
   const again = cleanScore([doc([A44 + full, full + end.replace("</bar-style>", '</bar-style><repeat direction="backward"/>'), full])]);
   assert.deepEqual(said(again), [], "a repeat sign is no end");
+  assert.deepEqual(said(cleanScore([doc([A44 + full, full + end, full])])), [], "nothing starts there");
+  assert.deepEqual(said(cleanScore([doc([A44 + full, full + end, `<attributes><time><beats>4</beats><beat-type>4</beat-type></time></attributes>` + full])])), ["piece@2"]);
   assert.equal(cleanScore([doc([A44 + full, early])]).warnings[0].page, undefined);
 });

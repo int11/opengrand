@@ -778,6 +778,9 @@ export function cleanScore(xmls: string[], title = "", pages?: readonly number[]
   const D = sameDivisions(docs);
   if (pages) docs.forEach((d, i) => markPlaces(d, pages[i]));
   docs.forEach(joinHands);
+  /** the first bars of the results */
+  const starts = new Set<number>();
+  docs.reduce((n, d) => { starts.add(n); return n + Math.max(0, ...kids(d.documentElement, "part").map((p) => kids(p, "measure").length)); }, 0);
   joinPages(docs);
   const root = docs[0].documentElement;
   const parts = kids(root, "part");
@@ -788,7 +791,8 @@ export function cleanScore(xmls: string[], title = "", pages?: readonly number[]
     const ms = kids(p, "measure");
     if (!ms.length) return;
     checkKeys(ms, warn);
-    ms.forEach((m, i) => { if (i && !edge(m, "left") && ended(ms[i - 1])) warn({ kind: "piece", bar: i }); });
+    // inside a page a piece starts with a time signature; without one the final bar line was misread
+    ms.forEach((m, i) => { if (i && !edge(m, "left") && ended(ms[i - 1]) && (starts.has(i) || kids(m, "attributes").some((a) => kid(a, "time")))) warn({ kind: "piece", bar: i }); });
     let at = kid(ms[0], "attributes");
     if (!at) ms[0].insertBefore((at = make(ms[0], "attributes")), kid(ms[0], "print")?.nextSibling ?? ms[0].firstChild);
     at.insertBefore(make(at, "divisions", String(D)), at.firstChild);
