@@ -1,4 +1,4 @@
-// App window preload (sandboxed). Exposes who the host is (logs, automation checks), the online self-update and two desktop-only
+// App window preload (sandboxed). Exposes who the host is (logs, automation checks), the online self-update, the file converters and two desktop-only
 // services (the app's side: result/app/src/transport/desktop.ts): reconnect to the Bluetooth piano the user last
 // chose (Electron has no getDevices()), and the Bluetooth device list of a running requestDevice() for the app's own
 // connection dialog (onDevices / choose - no separate chooser window). The app works without them, like in Chrome.
@@ -26,6 +26,12 @@ ipcRenderer.send("bt:page"); // a new document: the main process drops what the 
 const updListeners = new Set();
 ipcRenderer.on("upd:changed", (_e, st) => {
   for (const cb of [...updListeners]) cb(st);
+});
+
+// Converters (main: converters.cjs): progress of the running job
+const convListeners = new Set();
+ipcRenderer.on("conv:progress", (_e, p) => {
+  for (const cb of [...convListeners]) cb(p);
 });
 
 contextBridge.exposeInMainWorld("ca79Desktop", Object.freeze({
@@ -61,6 +67,20 @@ contextBridge.exposeInMainWorld("ca79Desktop", Object.freeze({
       if (typeof cb !== "function") return () => {};
       updListeners.add(cb);
       return () => updListeners.delete(cb);
+    },
+  }),
+  // programs the user installed that convert files (the app's side: result/app/src/import/omr.ts)
+  converters: Object.freeze({
+    // [{ id, kind, accept, found }]
+    list: () => ipcRenderer.invoke("conv:list"),
+    // files: [{ data: Uint8Array }] in page order -> { ok: true, outputs: [{ name, data }] } | { ok: false, error, detail }
+    run: (job, id, files) => ipcRenderer.invoke("conv:run", String(job), String(id), Array.from(files, (f) => ({ data: f.data }))),
+    cancel: (job) => ipcRenderer.send("conv:cancel", String(job)),
+    // cb({ job, stage, page, pages, frac }); returns the function that stops listening
+    onProgress: (cb) => {
+      if (typeof cb !== "function") return () => {};
+      convListeners.add(cb);
+      return () => convListeners.delete(cb);
     },
   }),
 }));

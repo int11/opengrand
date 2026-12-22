@@ -1,0 +1,146 @@
+// Converters with made-up programs (small node scripts), and the two real ones' command lines and progress lines.
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { CONVERTERS, checkInputs, createConverters, findProgram } = require("../src/converters.cjs");
+
+const PDF = new TextEncoder().encode("%PDF-1.4 made up");
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+const posix = process.platform !== "win32";
+
+/** a folder with a program `tool` that runs `body` as a node script, and converters that use it */
+function setup(t, body, extra = {}) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "convtest-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const bin = path.join(root, "bin"), tmpRoot = path.join(root, "tmp");
+  fs.mkdirSync(bin), fs.mkdirSync(tmpRoot);
+  fs.writeFileSync(path.join(bin, "tool"), `#!${process.execPath}\nconst fs = require("fs"), args = process.argv.slice(2);\n${body}`, { mode: 0o755 });
+  const converters = {
+    tool: { kind: "sheet", accept: ["pdf", "png"], exe: "tool", override: "X_TOOL", dirs: () => [bin], args: (f, out) => ["-o", out, ...f], output: /\.musicxml$/, progress: (l) => (/^page (\d)/.test(l) ? { stage: "read", page: +l[5] } : null) },
+  };
+  return { tmpRoot, bin, c: createConverters({ converters, env: { PATH: "", HOME: root }, tmpRoot, ...extra }) };
+}
+const left = (dir) => fs.readdirSync(dir);
+
+test("runs the program on files with names of our own, reports progress, returns results in page order, leaves nothing", { skip: !posix }, async (t) => {
+  const s = setup(t, `
+    console.error("page 1"); process.stdout.write("page"); process.stdout.write(" 2\\n");
+    fs.writeFileSync("out10.musicxml", "ten"); fs.writeFileSync("out2.musicxml", JSON.stringify([args, process.cwd()]));
+    fs.symlinkSync("/etc/hostname", "link.musicxml");`);
+  assert.deepEqual(s.c.list(), [{ id: "tool", kind: "sheet", accept: ["pdf", "png"], found: true }]);
+  const seen = [];
+  const r = await s.c.run("j1", "tool", [{ name: "../../evil; rm -rf ~", data: PDF }, { data: PNG }], (p) => seen.push(p));
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.outputs.map((o) => o.name), ["out2.musicxml", "out10.musicxml"]);
+  const [args, cwd] = JSON.parse(new TextDecoder().decode(r.outputs[0].data));
+  assert.deepEqual(args, ["-o", cwd, "in001.pdf", "in002.png"]);
+  assert.deepEqual(seen.map((p) => p.page).sort(), [1, 2]);
+  assert.ok(seen.every((p) => p.job === "j1"));
+  assert.deepEqual(left(s.tmpRoot), []);
+});
+
+test("cancel stops the program and its children", { skip: !posix }, async (t) => {
+  const s = setup(t, `
+    const c = require("child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+    fs.writeFileSync(${JSON.stringify("PIDS")}.replace("PIDS", process.env.HOME + "/pids"), process.pid + " " + c.pid);
+    console.log("page 1"); setInterval(() => {}, 1000);`);
+  let r2;
+  const r = await s.c.run("j", "tool", [{ data: PDF }], async () => {
+    r2 = await s.c.run("k", "tool", [{ data: PDF }]); // one at a time
+    assert.equal(s.c.cancel("other"), false);
+    assert.equal(s.c.cancel("j"), true);
+  });
+  assert.equal(r.error, "cancelled");
+  assert.equal(r2.error, "busy");
+  await new Promise((f) => setTimeout(f, 100));
+  for (const pid of fs.readFileSync(path.join(s.tmpRoot, "..", "pids"), "utf8").split(" ")) {
+    // gone, or a zombie nobody has collected yet
+    const st = fs.existsSync(`/proc/${pid}/stat`) ? fs.readFileSync(`/proc/${pid}/stat`, "utf8").split(") ")[1][0] : "Z";
+    assert.equal(st, "Z", `process ${pid} still runs`);
+  }
+  assert.deepEqual(left(s.tmpRoot), []);
+  assert.equal(s.c.cancel("j"), false);
+});
+
+test("quitting the app stops the job and removes its folder right away", { skip: !posix }, async (t) => {
+  const s = setup(t, `console.log("page 1"); setInterval(() => {}, 1000);`);
+  const r = await s.c.run("j", "tool", [{ data: PDF }], () => {
+    s.c.dispose();
+    assert.deepEqual(left(s.tmpRoot), []);
+  });
+  assert.equal(r.error, "cancelled");
+});
+
+test("a silent program is stopped", { skip: !posix }, async (t) => {
+  const s = setup(t, `setInterval(() => {}, 1000);`, { limits: { idleMs: 300 } });
+  assert.equal((await s.c.run("j", "tool", [{ data: PDF }])).error, "timeout");
+  assert.deepEqual(left(s.tmpRoot), []);
+});
+
+test("failures say why, without the user's folders", { skip: !posix }, async (t) => {
+  const s = setup(t, `console.error("cannot read " + process.cwd() + "/in001.pdf in " + process.env.HOME); process.exit(2);`);
+  const r = await s.c.run("j", "tool", [{ data: PDF }]);
+  assert.equal(r.error, "failed");
+  assert.match(r.detail, /cannot read …/);
+  assert.ok(!r.detail.includes(path.dirname(s.tmpRoot)), r.detail);
+  fs.writeFileSync(path.join(s.bin, "tool"), `#!${process.execPath}\n`);
+  assert.equal((await s.c.run("j", "tool", [{ data: PDF }])).error, "nooutput");
+  fs.rmSync(path.join(s.bin, "tool"));
+  assert.equal((await s.c.run("j", "tool", [{ data: PDF }])).error, "notfound");
+  assert.equal(s.c.list()[0].found, false);
+});
+
+test("only listed converters, only files of the right type and size", async (t) => {
+  const s = setup(t, "");
+  const err = async (...a) => (await s.c.run(...a)).error;
+  assert.equal(await err("j", "sh", [{ data: PDF }]), "unknown");
+  assert.equal(await err("j", "constructor", [{ data: PDF }]), "unknown");
+  assert.equal(await err("../j", "tool", [{ data: PDF }]), "badinput");
+  assert.equal(await err("j", "tool", []), "badinput");
+  assert.equal(await err("j", "tool", [{ data: "/etc/passwd" }]), "badinput");
+  assert.equal(await err("j", "tool", [{ data: new TextEncoder().encode("MZ program") }]), "badtype");
+  assert.equal(checkInputs(CONVERTERS.homr, [{ data: PDF }, { data: PDF }], { files: 9, fileBytes: 99, totalBytes: 20 }).error, "toobig");
+});
+
+test("folders a crash left behind go after a day", (t) => {
+  const s = setup(t, "");
+  for (const n of ["opengrand-conv-old", "opengrand-conv-new", "other"]) fs.mkdirSync(path.join(s.tmpRoot, n));
+  for (const n of ["opengrand-conv-old", "other"]) fs.utimesSync(path.join(s.tmpRoot, n), 1e9, 1e9);
+  s.c.list();
+  assert.deepEqual(left(s.tmpRoot).sort(), ["opengrand-conv-new", "other"]);
+});
+
+test("where programs are looked for", (t) => {
+  const s = setup(t, "");
+  const conv = { exe: "tool", override: "X_TOOL", dirs: () => [] };
+  assert.equal(findProgram(conv, { PATH: `.:${s.bin}` }, "linux"), path.join(s.bin, "tool"));
+  assert.equal(findProgram(conv, { PATH: "." }, "linux"), null);
+  assert.equal(findProgram(conv, { PATH: s.bin, X_TOOL: "/nowhere/tool" }, "linux"), null); // a wrong override is not papered over
+  assert.equal(findProgram(conv, { PATH: s.bin }, "win32"), null); // tool.exe only: no .cmd, no shell
+  assert.ok(CONVERTERS.audiveris.dirs({ ProgramFiles: "C:\\Program Files" }, "win32")[0].startsWith("C:\\Program Files"));
+  assert.ok(CONVERTERS.homr.dirs({ USERPROFILE: "D:\\me" }, "win32").some((d) => d && d.startsWith("D:\\me")));
+});
+
+test("homr's lines become page progress", () => {
+  const s = {}, p = (l) => CONVERTERS.homr.progress(l, s);
+  assert.deepEqual(p("Downloading 5 models - this is only required once"), { stage: "download" });
+  assert.equal(p("Merging 2 files: ['a.png', 'b.png']").pages, 2);
+  assert.deepEqual(p("Processing /t/a.png"), { stage: "read", page: 1, pages: 2, frac: 0 });
+  p("Systems after the repair of the layout: [1, 2, 1]");
+  assert.equal(p("Dewarping staff 0"), null);
+  assert.ok(Math.abs(p("Inference Time Tromr: 2.3").frac - 0.2) < 1e-9); // (0.2 + 0.8 * 1/4) / 2
+  assert.equal(p("Processing /t/b.png").frac, 0.5);
+});
+
+test("Audiveris' lines become page progress", () => {
+  const s = {}, p = (l) => CONVERTERS.audiveris.progress(l, s);
+  assert.equal(p("INFO  [x]                      Book 560  | 2 sheets in /t/x.pdf"), null);
+  assert.equal(p("INFO  [x#1]            StepMonitoring 98   | LOAD").frac, 0);
+  const a = p("INFO  [x#1]            StepMonitoring 98   | REDUCTION");
+  assert.deepEqual([a.page, a.pages, a.frac], [1, 2, 0.25]);
+  assert.ok(p("INFO  [x#2]            StepMonitoring 98   | PAGE").frac > 0.7);
+});
