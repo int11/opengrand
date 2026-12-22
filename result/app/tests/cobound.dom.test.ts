@@ -107,6 +107,10 @@ test("badge: session-core payload → 1B 03 polled, line follows the table; othe
   await tick(30);
   assert.equal(b.el.hidden, false);
   assert.equal(b.el.textContent, "패널도 연결됨");
+  i18n.setLang("en");
+  b.redraw(); // another language: the same line at once
+  assert.equal(b.el.textContent, "Panel also connected");
+  i18n.setLang("ko");
   assert.deepEqual(s.asked.map((a) => a[0]), [0x01, 0x1b]);
   table = core03(0x04, 3, 2); // the panel let go
   b.refresh();

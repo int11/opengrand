@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 
 const U = await import("../src/features/selfupdate.ts");
 const { selfUpdateBox, selfUpdateBanner, selfUpdateText } = await import("../src/ui/selfupdatebox.ts");
+const { setLang } = await import("../src/i18n.ts");
 type State = import("../src/features/selfupdate.ts").SelfUpdateState;
 
 beforeEach(() => localStorage.clear());
@@ -187,12 +188,17 @@ test("banner: shows when ready, 「나중에」 hides it until a newer version; 
   const { u, calls, push } = fakeUpdater({ phase: "idle" });
   const hub = U.startSelfUpdate(u, { ...c, online: () => true, events: null });
   await tick(0);
-  const el = selfUpdateBanner(hub);
+  const { el, redraw } = selfUpdateBanner(hub);
   assert.equal(el.hidden, true);
   push({ phase: "ready", available: "0.3.0", action: "restart" });
   assert.equal(el.hidden, false);
   assert.match(el.textContent!, /0\.3\.0/);
   assert.equal(el.querySelector("#self-update-banner-apply")!.textContent, "Restart to update");
+  setLang("ko");
+  redraw();
+  assert.equal(el.querySelector("#self-update-later")!.textContent, "나중에");
+  setLang("en");
+  redraw();
   el.querySelector<HTMLButtonElement>("#self-update-later")!.click();
   assert.equal(el.hidden, true);
   push({ phase: "ready", available: "0.3.0", action: "restart" });

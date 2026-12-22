@@ -118,6 +118,13 @@ const wakeNote = h("p", { class: "muted", id: "autowake-note", hidden: true });
 const reconnectNote = h("p", { class: "muted", id: "reconnect-note", hidden: true });
 // one line after the app confirmed (or found given up) a loader it uploaded (ota_loader_v4, ui/otaloader.ts)
 const loaderNote = h("p", { class: "muted", id: "loader-note", hidden: true });
+/** Lines that stay until something else happens, with their text to say again in another language. */
+const told = new Map<HTMLElement, () => string>();
+const tell = (el: HTMLElement, text: () => string) => {
+  told.set(el, text);
+  el.textContent = text();
+  el.hidden = false;
+};
 let current: TabId = ctx.settings.startTab;
 /** the current tab was drawn while the connection was not ready / waking (show) */
 let drawnUnsynced = false;
@@ -293,6 +300,9 @@ ctx.rerender = () => {
   renderChrome();
   power.redraw(); // field 2026-11-15: 「To standby」 stayed English after switching the panel to Korean
   btAudio.redraw();
+  coBound.redraw();
+  upBanner?.redraw();
+  for (const [el, text] of told) el.textContent = text();
   show(current);
 };
 
@@ -303,7 +313,8 @@ ctx.rerender = () => {
 const header = h("header", {}, h("strong", { class: "brand" }, "OpenGrand"), h("div", { class: "hinfo" }, status, coBound.el), btAudio.el, power.el, ...(kwmShell ? [] : [connectBtn]));
 // online self-update (phone app, Windows desktop app): checks on its own schedule, banner once a new version is ready
 const upHub = selfUpdateHub();
-const notices = h("div", { id: "notices" }, takeover.el, standbyNote, ...(upHub ? [selfUpdateBanner(upHub)] : []), wakeNote, powerNote, reconnectNote, loaderNote);
+const upBanner = upHub ? selfUpdateBanner(upHub) : null;
+const notices = h("div", { id: "notices" }, takeover.el, standbyNote, ...(upBanner ? [upBanner.el] : []), wakeNote, powerNote, reconnectNote, loaderNote);
 root.append(header, notices, nav, main, updScreen.el);
 // full views over the tabs (ui/fullviews.ts): score and recording. Not in the panel bundle - it has no score view
 if (typeof __NO_SCORE__ === "undefined") {
@@ -429,8 +440,7 @@ function autoWake(s: PianoSession): Promise<void> | null {
   if (kwmShell || embedded || !ctx.settings.autoWake) return null;
   return wakeOnConnect(s).then((woke) => {
     if (!woke || session !== s) return;
-    wakeNote.textContent = t("Woke the piano from standby.");
-    wakeNote.hidden = false;
+    tell(wakeNote, () => t("Woke the piano from standby."));
     btAudio.refresh();
     power.refresh();
     if (current === "settings") show(current); // the power card shows the new state
@@ -443,8 +453,7 @@ function choose(c: LinkChoice): Promise<void> {
     logLine(`-- open failed: ${e.message}`);
     // Web Bluetooth chooser closed without a piano (NotFoundError): usually another device holds the BLE link
     if (e.name === "NotFoundError" || /cancel/i.test(e.message)) {
-      reconnectNote.textContent = t(NOT_FOUND_TEXT);
-      reconnectNote.hidden = false;
+      tell(reconnectNote, () => t(NOT_FOUND_TEXT));
     }
   });
 }
@@ -546,13 +555,11 @@ if (kwmShell) {
     if ("open" in rem) void reopenRemembered(conn, rem, () => void openConnect());
     else if (desktopShell()) {
       // desktop app whose shell has not remembered a Bluetooth device yet (first start of this version)
-      reconnectNote.textContent = t("{name} was not reconnected automatically: choose it once under Connect, and the app will reconnect to it on start from then on.", { name: rem.name });
-      reconnectNote.hidden = false;
+      tell(reconnectNote, () => t("{name} was not reconnected automatically: choose it once under Connect, and the app will reconnect to it on start from then on.", { name: rem.name }));
       logLine("-- auto-reconnect skipped: the desktop shell remembers no Bluetooth device yet");
     } else {
       // M2 (2026-11-01): PC Chrome without getDevices() — say why nothing happens and what to do
-      reconnectNote.textContent = t("{name} was not reconnected automatically: this browser cannot reopen a Bluetooth device after a reload. Tap Connect and choose it again.", { name: rem.name });
-      reconnectNote.hidden = false;
+      tell(reconnectNote, () => t("{name} was not reconnected automatically: this browser cannot reopen a Bluetooth device after a reload. Tap Connect and choose it again.", { name: rem.name }));
       logLine("-- auto-reconnect skipped: navigator.bluetooth.getDevices() is not available (Chrome: chrome://flags/#enable-web-bluetooth-new-permissions-backend)");
     }
   }

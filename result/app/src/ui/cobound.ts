@@ -40,6 +40,8 @@ export interface CoBoundBadge {
   el: HTMLElement;
   /** read op 0x1B 03 now */
   refresh(): void;
+  /** the same line in the language set now */
+  redraw(): void;
 }
 
 /**
@@ -56,8 +58,14 @@ export function coBoundBadge(
   const el = h("span", { class: "cobound", id: "cobound", hidden: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
+  let shown: SessionCore | null = null;
   let checked: { s: PianoSession; ok: boolean } | null = null;
   const live = () => ["ready", "waking", "displaced"].includes(conn.state.phase) && (typeof document === "undefined" || !document.hidden);
+  const draw = () => {
+    const text = shown ? coBoundText(shown, myPort()) : null;
+    if (text) el.textContent = text;
+    return !!text;
+  };
   const poll = async () => {
     clearTimeout(timer);
     const s = session();
@@ -81,9 +89,8 @@ export function coBoundBadge(
         if (checked) {
           const c = await ng.sessionCore();
           if (session() === s) {
-            const text = c ? coBoundText(c, myPort()) : null;
-            el.hidden = !text;
-            if (text) el.textContent = text;
+            shown = c;
+            el.hidden = !draw();
           }
         }
       } finally {
@@ -107,5 +114,5 @@ export function coBoundBadge(
   });
   if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => { if (!document.hidden && live()) void poll(); });
   if (typeof addEventListener === "function") addEventListener("focus", () => { if (live()) void poll(); });
-  return { el, refresh: () => void poll() };
+  return { el, refresh: () => void poll(), redraw: () => void draw() };
 }
