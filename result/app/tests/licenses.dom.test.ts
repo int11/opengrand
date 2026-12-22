@@ -41,6 +41,8 @@ test("licenses: row → list → text → back → close; a file that cannot be 
     const dlg = doc.querySelector<HTMLDialogElement>("#licenses")!;
     assert.equal(dlg.open, true);
     assert.equal(dlg.querySelectorAll("button[data-file]").length, LICENSE_FILES.length);
+    assert.equal(dlg.querySelector("button[data-file='licenses/NOTICE.txt']")!.textContent, "OpenGrand와 함께 들어 있는 모든 것 (NOTICE)");
+    for (const b of dlg.querySelectorAll("button[data-file]")) assert.match(b.textContent!, /[가-힣]|GPL|Apache|MIT|BSD|OFL/, "said in Korean, or a license's own name");
     const first = () => dlg.querySelector<HTMLButtonElement>("button[data-file='licenses/NOTICE.txt']")!;
     first().click();
     await tick();

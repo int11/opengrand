@@ -7,11 +7,15 @@ import { STRINGS } from "../i18n.strings.ts";
 export const UX_ROWS: readonly (readonly [string, string, string])[] = [
   // connectgate.ts
   ["Connect to the piano to use these controls. You can look around without it.", "ピアノに接続すると操作できます。接続しなくても見ることはできます。", "피아노에 연결하면 조작할 수 있습니다. 연결하지 않아도 둘러볼 수는 있습니다."],
+  // scoreview/topiano.ts
+  ["The piano's songs could not be read: {e}.", "ピアノの曲を読み込めませんでした: {e}。", "피아노 곡을 읽지 못했습니다: {e}."],
   // scoreview/pickbar.ts, strip.ts
   ["Tap the first bar to repeat.", "くり返しの最初の小節をタップしてください。", "반복을 시작할 마디를 누르세요."],
   ["From {bar}. Now tap the last bar.", "{bar}から。次に最後の小節をタップしてください。", "{bar}부터. 이제 마지막 마디를 누르세요."],
   ["{n} bars from here", "ここから{n}小節", "여기부터 {n}마디"],
   ["Repeating {a} to {b}. Drag the ends to change.", "{a}〜{b}をくり返します。端をドラッグして変えられます。", "{a}부터 {b}까지 반복합니다. 양 끝을 끌어 바꿀 수 있습니다."],
+  ["Repeating {a} to {b} without the earlier ending. Drag the ends to change.", "{a}〜{b}を前の番号のカッコを抜いてくり返します。端をドラッグして変えられます。", "{a}부터 {b}까지, 앞 번호 괄호는 빼고 반복합니다. 양 끝을 끌어 바꿀 수 있습니다."],
+  ["Repeat bars", "区間リピート", "구간 반복"],
   // scoreview/checkbar.ts
   ["Bars to check", "確認する小節", "확인할 마디"],
   ["{n} bars to check against the paper", "紙の楽譜と見くらべる小節: {n}", "종이 악보와 견줘 볼 마디 {n}개"],
@@ -22,6 +26,9 @@ export const UX_ROWS: readonly (readonly [string, string, string])[] = [
   ["The score is now in Sheet music.", "楽譜を「楽譜」に入れました。", "악보를 「악보」에 넣었습니다."],
   ["「{name}」 is now in Sheet music.", "「{name}」を「楽譜」に入れました。", "「{name}」을(를) 「악보」에 넣었습니다."],
   ["One at a time. Not taken: {name}", "一度に 1 つだけです。受け付けなかったファイル: {name}", "한 번에 하나만 바꿀 수 있습니다. 받지 않은 파일: {name}"],
+  ["One after the other. Waiting: {name}", "1 つずつ変換します。順番待ち: {name}", "하나씩 차례로 바꿉니다. 기다리는 파일: {name}"],
+  ["Waiting: {name}", "順番待ち: {name}", "기다리는 파일: {name}"],
+  ["Not converted: {name}", "変換しなかったファイル: {name}", "바꾸지 않은 파일: {name}"],
   ["Converting…", "変換中…", "변환 중…"],
   ["Hide the bars to check", "確認する小節を隠す", "확인할 마디 숨기기"],
   ["Open it", "開く", "열기"],

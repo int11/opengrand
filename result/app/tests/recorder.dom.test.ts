@@ -331,17 +331,29 @@ async function stock() {
   const music = (v: number) => `F0 40 7F 32 08 02 52 08 7F 0${v} F7`;
   return { ...p, store, ctx, el, music };
 }
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 400 && !ok(); i++) await tick(20);
+  assert.ok(ok(), "within 8 s");
+};
 const MODE2 = "F0 40 7F 31 08 02 52 1D 7F 02 F7";
 
 test("recording panel on the stock: Rec needs a song, asks before recording over one, then MusicMode 2 + Music 3; Stop / Play are Music bytes", async () => {
   const { el, sent, store, music, notify, piano } = await stock();
-  // the piano's song is not known yet: nothing is recorded blindly
+  // the piano's song is not known yet: nothing is recorded blindly. The songs are read by themselves; this piano says
+  // nothing, so there is a question
   panelBtn(el, "rec").click();
   await tick(10);
+  assert.match(el.querySelector("#rec-note")!.textContent!, /Reading the piano's songs/);
+  assert.equal((el.querySelector("#rec-overwrite") as HTMLElement).hidden, true, "no question while they are read");
+  await until(() => !(el.querySelector("#rec-overwrite") as HTMLElement).hidden);
   const first = el.querySelector("#rec-overwrite") as HTMLElement;
   assert.match(first.textContent!, /have not been read yet/);
   assert.ok(first.querySelector('[data-act="rec-read"]'), "the songs can be read from here");
   assert.equal(first.querySelector('[data-act="rec-confirm"]'), null, "no song to record over yet");
+  // it does not follow into another class, where it covered the end of the list
+  (el.querySelector('.mu-chips [data-view="usb"]') as HTMLElement).click();
+  assert.equal(first.hidden, true);
+  (el.querySelector('.mu-chips [data-view="all"]') as HTMLElement).click();
   assert.ok(!sent.includes(music(3)));
   // choose song 4: MusicMode 2 once, SongSelect; the stock answers with its length (MaxTime 10 52 18, both parts on)
   store.fromWire({ fn: 0x10, v1: 0x52, v2: 0x01, part: 0x7f, data: [0x7f] });
@@ -362,10 +374,11 @@ test("recording panel on the stock: Rec needs a song, asks before recording over
   (over.querySelector('[data-act="rec-cancel"]') as HTMLElement).click();
   assert.equal(over.hidden, true);
   panelBtn(el, "rec").click();
+  const modes = sent.filter((m) => m === MODE2).length;
   (over.querySelector('[data-act="rec-confirm"]') as HTMLElement).click();
   await tick(20);
   assert.ok(sent.includes(music(3)), "record standby");
-  assert.equal(sent.filter((m) => m === MODE2).length, 1, "the mode is not sent again");
+  assert.equal(sent.filter((m) => m === MODE2).length, modes, "the mode is not sent again");
   // the piano's Music report drives the state line
   notify([0x52, 0x08, 0x7f, 3]);
   await tick(5);

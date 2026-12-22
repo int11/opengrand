@@ -28,6 +28,21 @@ test("tab row: all eight tabs, in order, each with icon and label — no 「더 
   assert.equal(doc.querySelector("nav .secondary"), null, "no tab hidden on narrow screens");
 });
 
+test("tab row on a phone: English and Japanese names that do not fit have a short form; the full name stays the button's name", async () => {
+  const { tabShort } = await import("../src/ui/tabshort.ts");
+  // eight tabs in 390 px (48 px each) at 13 px: Latin about 7.5 px a letter, Japanese 13 px
+  const width = (s: string) => [...s].reduce((a, c) => a + (c.charCodeAt(0) > 0x2e80 ? 13 : 7.6), 4);
+  const { TAB_TITLES } = await import("../src/ui/screens/common.ts");
+  const { setLang, t } = await import("../src/i18n.ts");
+  for (const lang of ["en", "ja", "ko"] as const) {
+    setLang(lang);
+    const row = TAB_IDS.map((id) => tabShort(lang, id) ?? t(TAB_TITLES[id]));
+    assert.ok(row.reduce((a, s) => a + Math.max(44, width(s)), 0) <= 390, `${lang}: ${row.join(" ")}`);
+    assert.equal(new Set(row).size, 8);
+  }
+  setLang("ko");
+});
+
 test("tab row: the open tab is lit and scrolled into view; the fade shows the side with more tabs", () => {
   const bar = doc.querySelector<HTMLElement>("#tabbar")!;
   const nav = doc.querySelector("nav")!;
@@ -100,4 +115,10 @@ test("tab changes: a replaced tab leaves no control binding behind", async () =>
   for (let i = 0; i < 3; i++) for (const b of tabs()) b.click();
   open("settings");
   assert.equal(boundControls(), one, "bindings of replaced tabs are still in the map");
+});
+
+test("the rail's status line is short; the whole line is its tooltip", () => {
+  const st = doc.querySelector<HTMLElement>("header .status")!;
+  assert.ok(st.dataset.brief && st.dataset.brief.length <= 14, st.dataset.brief);
+  assert.equal(st.title, st.textContent);
 });

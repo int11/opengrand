@@ -105,6 +105,8 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
   const chips = h("div", { class: "mu-chips", role: "group", "aria-label": t("Show") }, ...views.map((v) =>
     h("button", { type: "button", "data-view": v, onclick: () => pickView(v) }, t(VIEW_TEXT[v]))));
   function pickView(v: View) {
+    // a question about the piano's song does not follow into another class, where it covers the end of the list
+    if (v !== state.view) rec.dropAsk();
     state.view = v;
     layout();
     const b = chips.querySelector<HTMLElement>(`[data-view="${v}"]`);

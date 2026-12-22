@@ -152,7 +152,8 @@ test("states on the stock: list read or not, songs free or not, part 2, recordin
   type Row = { name: string; used?: number; scan?: boolean; part?: number; music?: number; sent: number; asked: string[] };
   const rows: Row[] = [
     { name: "list read, empty songs", sent: 1, asked: [] },
-    { name: "list not read", scan: false, sent: 0, asked: ["rec-read", "rec-confirm"] },
+    { name: "list not read: it is read, then the take goes to an empty song", scan: false, sent: 1, asked: [] },
+    { name: "list not read, all ten used: read, then the question", scan: false, used: 10, sent: 0, asked: ["rec-confirm"] },
     { name: "all ten used", used: 10, sent: 0, asked: ["rec-confirm"] },
     { name: "part 2 chosen, song 2 with both parts", part: 1, sent: 0, asked: ["rec-part1", "rec-part2"] },
     { name: "playing", music: 1, sent: 1, asked: [] },

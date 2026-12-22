@@ -6,7 +6,8 @@
 // would play early. Stop, pause, a jump and a loop's wrap silence the piano (timeline.ts silence): no key or pedal is
 // left down.
 //  - positions are the score's own ms (Verovio's timemap); `rate` plays them faster or slower (0.5 = half speed);
-//  - a loop [a, b) jumps back to a when b is reached; messages at b and after are not sent in the loop;
+//  - a loop [a, b) jumps back to a when b is reached; messages at b and after are not sent in the loop. It may have
+//    several stretches (score/repeat.ts): the end of one goes on at the start of the next, the last one's at the first;
 //  - a count-in plays given messages (clicks) for a span before the start point.
 import { type ScoreEvent, LIVE_CHANNEL, heldKey, pedalsAt, silence } from "./timeline.ts";
 
@@ -50,7 +51,8 @@ export class ScorePlayer {
   private held = new Set<number>(); // keys this player has struck and not released (timeline.ts heldKey)
   private pedalsDown = false;
   private rateV = 1;
-  private loopV: Loop | null = null;
+  private parts: Loop[] = []; // the loop's stretches
+  private part = 0; // the one being played
   state: PlayerState = "stopped";
   private readonly now: () => number;
   private readonly setTimer: (f: () => void, ms: number) => unknown;
@@ -74,7 +76,7 @@ export class ScorePlayer {
   /** A new score (stops the old one). `length` ms = where it ends (at least its last message). */
   load(events: ScoreEvent[], length: number): void {
     this.stop();
-    this.loopV = null;
+    this.parts = [];
     this.events = events;
     this.length = Math.max(length, events.length ? events[events.length - 1].t : 0);
   }
@@ -121,11 +123,21 @@ export class ScorePlayer {
     this.tick();
   }
 
-  get loop(): Loop | null { return this.loopV; }
+  get loop(): Loop | null { return this.parts[this.part] ?? null; }
 
-  /** Repeat [a, b) (score ms), or null for none. Playing outside it goes on until b is reached. */
-  setLoop(l: Loop | null): void {
-    this.loopV = l && l.b > l.a ? { a: Math.max(0, l.a), b: Math.min(this.length, l.b) } : null;
+  /** Repeat [a, b) (score ms), or several of them one after the other; null for none. Playing outside it goes on until
+   *  the next stretch's end is reached. */
+  setLoop(l: Loop | readonly Loop[] | null): void {
+    const list = l ? (Array.isArray(l) ? l as readonly Loop[] : [l as Loop]) : [];
+    this.parts = list.filter((x) => x.b > x.a).map((x) => ({ a: Math.max(0, x.a), b: Math.min(this.length, x.b) }));
+    this.pickPart(this.position);
+  }
+
+  /** The stretch `ms` is in, or else the next one after it. */
+  private pickPart(ms: number): void {
+    let k = this.parts.findIndex((p) => ms >= p.a && ms < p.b);
+    if (k < 0) this.parts.forEach((p, i) => { if (p.a > ms && (k < 0 || p.a < this.parts[k].a)) k = i; });
+    this.part = k < 0 ? Math.max(0, this.parts.length - 1) : k;
   }
 
   get position(): number {
@@ -136,8 +148,7 @@ export class ScorePlayer {
   play(countIn: CountIn | null = null): void {
     if (this.state === "playing" || !this.events.length) return;
     if (this.pos >= this.length) this.pos = 0;
-    const l = this.loopV;
-    if (l && (this.pos < l.a || this.pos >= l.b)) this.pos = l.a;
+    if (this.parts.length && !this.parts.some((l) => this.pos >= l.a && this.pos < l.b)) this.pos = this.parts[0].a;
     this.start(countIn);
   }
 
@@ -181,6 +192,7 @@ export class ScorePlayer {
   private start(countIn: CountIn | null): void {
     const pos = this.pos;
     this.count = countIn;
+    this.pickPart(pos);
     this.i = this.startIndex(pos);
     const lead = countIn ? Math.max(0, countIn.ms) : 0;
     this.pre = (countIn?.events ?? []).map((e) => ({ t: pos - lead + e.t, msg: e.msg }));
@@ -250,8 +262,10 @@ export class ScorePlayer {
     else for (const m of msgs) this.o.send(m);
   }
 
-  /** The loop's end was reached: silence, back to a, the pedals held there down. */
-  private wrap(l: Loop): void {
+  /** The end of the loop's stretch was reached: silence, on to the next one's start, the pedals held there down. */
+  private wrap(): void {
+    this.part = (this.part + 1) % this.parts.length;
+    const l = this.parts[this.part];
     const out = silence(this.held, this.ch);
     this.held.clear();
     this.pedalsDown = false;
@@ -269,17 +283,18 @@ export class ScorePlayer {
     this.timer = null;
     if (this.state !== "playing") return;
     let pos = this.rawPos();
-    const l = this.loopV;
+    let l = this.loop;
     const looping = l !== null && this.floor < l.b;
-    if (looping && pos >= l.b) {
-      this.wrap(l);
+    if (l && looping && pos >= l.b) {
+      this.wrap();
+      l = this.parts[this.part];
       pos = this.rawPos();
     }
     const until = pos + this.windowMs * this.rateV;
     const ev = this.events;
     const batch: Uint8Array[] = [];
     while (this.preI < this.pre.length && this.pre[this.preI].t <= until) batch.push(this.pre[this.preI++].msg);
-    const stopAt = looping ? l.b : Infinity;
+    const stopAt = l && looping ? l.b : Infinity;
     while (this.i < ev.length && ev[this.i].t <= until && ev[this.i].t < stopAt) batch.push(ev[this.i++].msg);
     for (const m of batch) this.track(m);
     this.many(batch);

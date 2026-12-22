@@ -34,10 +34,11 @@ export interface Importer {
   /** the extensions (lower case) and, for a file without one, the MIME types it takes */
   ext: RegExp;
   mime: RegExp;
-  /** takes one file only */
+  /** every file is a score of its own, one after the other; else the files of one time are one score's pages */
   single?: boolean;
-  /** `done`: open the score. `work`: what it is doing; the finished score comes through it too, to be kept at once */
-  mount(done: Done, work: (w: Work<{ open: Kept; from: string }>) => void): { el: HTMLElement; add(files: File[]): void | Promise<void>; dispose(): void };
+  /** `done`: open the score. `work`: what it is doing; the finished score comes through it too, to be kept at once.
+   *  `files`: its own field got several files */
+  mount(done: Done, work: (w: Work<{ open: Kept; from: string }>) => void, files: (f: File[]) => void): { el: HTMLElement; add(files: File[]): void | Promise<void>; dispose(): void };
 }
 
 /** Throws an Error with the reason to show: the file was moved, or is in a cloud folder that is offline. */
@@ -52,8 +53,9 @@ export const bytesOf = async (f: File): Promise<Uint8Array> => {
 export const IMPORTERS: Importer[] = [
   {
     id: "audio", title: () => t("Piano audio"), hint: "MP3, M4A, WAV, FLAC, OGG", ext: /^(mp3|m4a|aac|wav|flac|ogg|opus)$/, mime: /^audio\/(?!x?-?midi?)/, single: true,
-    mount(done, work) {
+    mount(done, work, files) {
       const p = audioImport({
+        onFiles: files,
         onOpen: (source) => done({ kind: "source", source }, "audio"),
         onWork: (w) => work(w.state === "done" ? { ...w, result: { open: { kind: "source", source: w.result }, from: "audio" } } : w),
       });
@@ -126,14 +128,22 @@ interface Live {
   running: boolean;
   /** the finished score, being kept: Open does not keep it again */
   kept: Promise<string> | null;
+  /** files whose turn comes after the one at work (`single` ones) */
+  next: File[];
+  /** more than one was handed over: each result is named */
+  many?: boolean;
+  /** what could not be converted while the sheet was closed: said when the last one is through */
+  bad: string[];
 }
 const live = new Map<string, Live>();
 const plain = (o: Kept) => (o.kind === "source" ? o.source.title : o.name.replace(/\.[^.]+$/, ""));
+const names = (l: File[]) => l.map((f) => f.name).join(", ");
 const cannotKeep = (e: unknown) => `${t("The score cannot be kept here.")} ${(e as Error)?.message || e} `;
 
 function end(l: Live): void {
   if (live.get(l.by.id) !== l) return;
   live.delete(l.by.id);
+  l.next = [];
   l.panel.dispose();
   dropJob(l.by.id);
 }
@@ -146,31 +156,69 @@ function converter(ctx: AppContext, by: Importer): Live {
   const shown = () => !!sheet?.shows(l);
   const line = (title: string, text: string, failed: boolean, frac?: number) =>
     putJob({ id, title, text, failed, frac, show: () => openImport(ctx, [], by), stop: () => end(l) });
+  /** The next file that waits; false: there is none. */
+  const next = (): boolean => {
+    const f = l.next.shift();
+    if (!f) return false;
+    void l.panel.add([f]);
+    return true;
+  };
   const l: Live = {
-    by, running: false, kept: null,
+    by, running: false, kept: null, next: [], bad: [],
     panel: by.mount((open, from) => void sheet?.finish(l, open, from), (w) => {
       l.running = w.state === "run";
       if (w.state === "run") {
         l.kept = null;
-        return line(w.title, w.text, false, w.frac);
+        const more = l.next.length ? ` · ${t("Waiting: {name}", { name: names(l.next) })}` : "";
+        return line(w.title, w.text + more, false, w.frac);
       }
-      if (w.state === "failed" && !shown()) return line(w.title, w.text, true);
-      dropJob(id); // its own screen says it
-      if (w.state !== "done") return;
+      if (w.state === "failed") {
+        // its own screen says it, but that is the next one's when there is one
+        if (!shown()) l.bad.push(`${w.title}: ${w.text}`);
+        else if (l.next.length) sheet!.told(`${w.title}: ${w.text}`, false);
+        // after its screen has said what it has to say
+        return queueMicrotask(() => {
+          if (next()) return;
+          l.many = false;
+          if (l.bad.length && !shown()) line(w.title, l.bad.length > 1 ? l.bad.join("\n") : w.text, true);
+          else dropJob(id);
+        });
+      }
+      if (w.state !== "done") {
+        dropJob(id);
+        // Cancel ends all of it
+        l.many = false;
+        const left = l.next.splice(0);
+        if (left.length && shown()) sheet!.told(t("Not converted: {name}", { name: names(left) }), false);
+        return;
+      }
+      if (!l.next.length) dropJob(id);
       const { open, from } = w.result;
       const kept = (l.kept = keep(open, plain(open), from));
+      const several = l.next.length > 0 || l.many;
+      l.many = several;
       kept.then((key) => {
-        if (shown()) return sheet!.say(t("The score is now in Sheet music."), true);
-        end(l);
+        if (shown()) sheet!.told(several ? t("「{name}」 is now in Sheet music.", { name: plain(open) }) : t("The score is now in Sheet music."), true);
+        if (next()) return;
+        l.many = false;
+        if (shown()) return;
+        if (l.bad.length) {
+          l.running = false;
+          line(plain(open), l.bad.join("\n"), true);
+        } else end(l);
         // nothing on the screen is closed for it: a recording may run there
         const free = !document.querySelector("html > .fv");
         toast(t("「{name}」 is now in Sheet music.", { name: plain(open) }), 8000,
           free ? { label: t("Open it"), run: () => void keptOpen(key).then((o) => ctx.views!.openScore(o ?? open), () => ctx.views!.openScore(open)) } : undefined);
       }, (e) => {
         if (l.kept === kept) l.kept = null; // Open tries again
-        if (!shown()) line(w.title, cannotKeep(e), true);
+        // the storage is full or missing: the ones after it would be lost as well
+        const left = l.next.splice(0);
+        const why = [cannotKeep(e).trim(), left.length ? t("Not converted: {name}", { name: names(left) }) : ""].filter(Boolean).join("\n");
+        if (!shown()) line(w.title, why, true);
+        else if (left.length) sheet!.told(why, false);
       });
-    }),
+    }, (files) => sheet?.add(files)),
   };
   live.set(id, l);
   return l;
@@ -180,7 +228,8 @@ interface Sheet {
   add(files: File[]): void;
   show(by: Importer): void;
   shows(l: Live): boolean;
-  say(text: string, ok: boolean): void;
+  /** a converter's result: a line under what is already said about the files */
+  told(text: string, ok: boolean): void;
   finish(l: Live | null, open: Kept, from: string): Promise<void>;
 }
 let sheet: Sheet | null = null;
@@ -201,6 +250,10 @@ function build(ctx: AppContext): Sheet {
   const say = (text: string, ok = false) => {
     status.textContent = text;
     status.classList.toggle("ok", ok);
+  };
+  const told = (text: string, ok: boolean) => {
+    const before = status.textContent!.split("\n").filter((x) => x && x !== text);
+    say([...before, text].join("\n"), ok && (!before.length || status.classList.contains("ok")));
   };
 
   /** The converter's screen goes; what it has at work goes on. */
@@ -240,8 +293,10 @@ function build(ctx: AppContext): Sheet {
     go((await keptOpen(id, open.bar).catch(() => null)) ?? open);
   };
 
-  /** `more`: what is to be said about the other files; then nothing is opened over it */
+  /** `more`: what is to be said about the other files; then nothing is opened over it. A converter may have said
+   *  something meanwhile: that stays, under it */
   const scoreFiles = async (files: File[], more: string[], alone: boolean) => {
+    const first = more.join("\n");
     const bad: string[] = [];
     const good: { open: Kept; title: string; from: string }[] = [];
     for (const f of files) {
@@ -264,7 +319,8 @@ function build(ctx: AppContext): Sheet {
     }
     const ok = !bad.length && !more.length;
     more.unshift(...[kept === 1 ? t("The score is now in Sheet music.") : kept ? t("{n} scores are now in Sheet music.", { n: kept }) : "", ...bad].filter(Boolean));
-    say(more.join("\n"), ok);
+    const since = status.textContent!.startsWith(first) ? status.textContent!.slice(first.length).trim() : "";
+    say([...more, since].filter(Boolean).join("\n"), ok && !since);
   };
 
   const mount = (by: Importer) => {
@@ -279,7 +335,6 @@ function build(ctx: AppContext): Sheet {
   const add = (files: File[]) => {
     say("");
     const by = files.map((f) => ({ f, to: takerOf(f) }));
-    const names = (l: File[]) => l.map((f) => f.name).join(", ");
     const scores = by.filter((x) => x.to === "score").map((x) => x.f);
     const none = by.filter((x) => !x.to).map((x) => x.f);
     const more = none.length ? [t("This kind of file cannot be imported: {name}", { name: names(none) })] : [];
@@ -290,10 +345,15 @@ function build(ctx: AppContext): Sheet {
       if (!mine.length) continue;
       mount(i);
       const l = on!;
-      const left = l.running ? mine : i.single ? mine.slice(1) : [];
-      if (left.length) {
+      if (i.single) {
+        // one after the other: each is a score of its own
+        const wait = l.running ? mine : mine.slice(1);
         mine = l.running ? [] : mine.slice(0, 1);
-        more.push(t("One at a time. Not taken: {name}", { name: names(left) }));
+        l.next.push(...wait);
+        if (wait.length) more.push(t("One after the other. Waiting: {name}", { name: names(wait) }));
+      } else if (l.running) {
+        more.push(t("One at a time. Not taken: {name}", { name: names(mine) }));
+        mine = [];
       }
       if (mine.length) void Promise.resolve(l.panel.add(mine)).catch((e) => {
         more.push(`${names(mine)}: ${(e as Error)?.message || e}`);
@@ -346,5 +406,5 @@ function build(ctx: AppContext): Sheet {
     h("button", { type: "button", "data-act": "import-close", onclick: gone }, t("Close")));
   document.body.append(dlg);
   show();
-  return { add, show: mount, shows: (l) => on === l, say, finish };
+  return { add, show: mount, shows: (l) => on === l, told, finish };
 }

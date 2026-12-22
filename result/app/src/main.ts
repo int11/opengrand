@@ -45,6 +45,7 @@ import { KAWAI_UPDATE_PAGE, updateScreen } from "./ui/updatemode.ts";
 import { NOT_FOUND_TEXT, devSimulator, dropStoredSim, openPicker, reopenRemembered } from "./ui/picker.ts";
 import { installHandoff } from "./state/handoff.ts";
 import { installTapGuard } from "./ui/tapguard.ts";
+import { tabShort } from "./ui/tabshort.ts";
 import { TAB_TITLES, metronomeScreen, musicScreen, settingsScreen, soundScreen, vtScreen } from "./ui/screens.ts";
 import { selfUpdateHub } from "./features/selfupdate.ts";
 import { selfUpdateBanner } from "./ui/selfupdatebox.ts";
@@ -216,6 +217,12 @@ function renderConn(s: ConnState = conn.state): void {
   header.dataset.phase = s.phase; // the status dot (styles.css)
   // panel shell: only the state — 「피아노 연결됨」 once linked, the progress / failure text otherwise
   status.textContent = kwmShell && (s.phase === "ready" || s.phase === "waking") ? t("Piano connected") : t(...v.status);
+  // the 88 px rail has no room for the link's name: which piano, or how far it got; the whole line is in the tooltip and in the 「Connected」 menu
+  if (typeof __NO_SCORE__ === "undefined") {
+    const on = s.phase === "ready" || s.phase === "displaced";
+    status.dataset.brief = on ? `${s.model}${s.version ? ` v${s.version}` : ""}` : s.phase === "failed" ? t("Not connected") : v.button.label === "Connecting…" ? t("Connecting…") : status.textContent!;
+    status.title = status.textContent!;
+  }
   connectBtn.textContent = t(v.button.label) + (v.button.action === "menu" ? " ▾" : "");
   connectBtn.disabled = v.button.action === "none";
   connectBtn.dataset.phase = s.phase;
@@ -244,9 +251,12 @@ watchConnects(conn, {
 });
 
 function renderChrome(): void {
-  tabbar.replaceChildren(...TAB_IDS.map((id) => h("button", {
-    "data-tab": id, id: `tab-${id}`, title: t(TAB_TITLES[id]), onclick: () => show(id),
-  }, tabIcon(id), h("span", { class: "lbl" }, t(TAB_TITLES[id])))));
+  tabbar.replaceChildren(...TAB_IDS.map((id) => {
+    const short = typeof __NO_SCORE__ === "undefined" ? tabShort(ctx.settings.lang, id) : undefined;
+    return h("button", {
+      "data-tab": id, id: `tab-${id}`, title: t(TAB_TITLES[id]), onclick: () => show(id), ...(short ? { class: "has-short", "aria-label": t(TAB_TITLES[id]) } : {}),
+    }, tabIcon(id), h("span", { class: "lbl" }, t(TAB_TITLES[id])), short ? h("span", { class: "lbl short" }, short) : null);
+  }));
   logBtn.textContent = t("Close MIDI log");
   renderConn();
   takeover.render(conn.state);

@@ -5,6 +5,7 @@
 //   - IntSongPart 0/1: 0xEC when the selected song has no track for that part
 //   - InternalSongDelete 32 52 21 7F [04|7F, hi, lo, part] -> 32 51 7E 7F 00 00 (d0 = 0 is ignored)
 // After a delete the fake answers by the same rules (the emulator cannot run the stock's edit itself).
+import "./_scoreview.ts"; // history, dialogs
 import { pianoPair, tick } from "./_dom.ts";
 import { beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
@@ -160,6 +161,64 @@ test("scan: 10 rows from the stock's answers, then the piano's song and part are
   assert.deepEqual(tail, ["F0 40 7F 10 08 02 52 00 7F 00 00 02 F7", "F0 40 7F 10 08 02 52 01 7F 01 F7"], "song 3 and Part 2 again");
   assert.ok(!sent.some((m) => m.includes(" 52 21 ")), "a scan never deletes");
   el.remove();
+});
+
+// review 2026-12: with a fresh app the first press of Rec asked 「not read yet」 with a button nobody could read
+test("Rec with the songs not read yet: they are read, then the first empty one records without a question", async () => {
+  const { el, sent, st } = await setup();
+  (el.querySelector('.mu-head [data-act="rec"]') as HTMLElement).click();
+  for (let i = 0; i < 100 && !st.played.includes(3); i++) await tick(20);
+  assert.equal((el.querySelector("#rec-overwrite") as HTMLElement).hidden, true, "no question");
+  assert.equal(row(el, 5).getAttribute("data-on"), "1", "song 5 is the first empty one");
+  assert.equal(sent.filter((m) => / 10 08 02 52 00 /.test(m)).at(-1), "F0 40 7F 10 08 02 52 00 7F 00 00 04 F7");
+  assert.deepEqual(st.played, [2, 3], "the scan stops what plays, then record standby, once");
+  assert.doesNotMatch(el.querySelector("#rec-note")!.textContent!, /Reading/);
+  el.remove();
+});
+
+// review 2026-12: the window showed ten times 「Unknown」 on a stock piano whose songs nobody had scanned
+test("「Put into the piano」 with the songs not read yet: they are read, song by song, then one can be chosen", async () => {
+  const { sendToPiano } = await import("../src/ui/scoreview/topiano.ts");
+  const { ctx, el, sent, st } = await setup();
+  sendToPiano(ctx, { title: "T", xml: "", smf: new Uint8Array() });
+  const rows = () => [...document.querySelectorAll<HTMLButtonElement>(".fv-songs [data-song]")];
+  const said = () => document.querySelector(".fv-card .fv-hint")!.textContent!;
+  assert.match(said(), /Reading the piano's songs…/);
+  const seen = new Set<string>();
+  // this piano answers at once: every drawing counts
+  const look = new window.MutationObserver(() => seen.add(rows().map((b) => (/Reading/.test(b.textContent!) ? "r" : /…/.test(b.textContent!) ? "." : "k")).join("")));
+  look.observe(document.querySelector(".fv-songs")!, { childList: true });
+  for (let i = 0; i < 800 && !rows().some((b) => !b.disabled); i++) await tick(5);
+  look.disconnect();
+  assert.ok(seen.has("r........."), "the row that is asked for says so");
+  assert.ok([...seen].some((x) => /^k+r\.*$/.test(x)), "and the answers come in one by one");
+  assert.deepEqual(rows().map((b) => b.textContent), ["1. 3 bars", "2. 5 bars", "3. 4 bars", "4. 200 bars", ...[5, 6, 7, 8, 9, 10].map((n) => `${n}. Empty`)]);
+  assert.match(said(), /^Choose a piano song/);
+  assert.equal(sent.filter((m) => / 10 08 02 52 00 /.test(m)).at(-1), "F0 40 7F 10 08 02 52 00 7F 00 00 00 F7", "the song chosen before is chosen again");
+  assert.deepEqual(st.played, [2]);
+  (document.querySelector('[data-act="ask-close"]') as HTMLElement).click();
+  await tick(20);
+  // known now: not read again
+  const before = sent.length;
+  sendToPiano(ctx, { title: "T", xml: "", smf: new Uint8Array() });
+  for (let i = 0; i < 800 && !rows().length; i++) await tick(5);
+  assert.equal(rows()[0]!.disabled, false);
+  assert.equal(sent.slice(before).filter((m) => / 10 08 02 52 0[01] /.test(m)).length, 0);
+  (document.querySelector('[data-act="ask-close"]') as HTMLElement).click();
+  el.remove();
+});
+
+test("「Put into the piano」 when the piano does not tell its songs: says so, and a song can still be chosen", async () => {
+  const { sendToPiano } = await import("../src/ui/scoreview/topiano.ts");
+  const p = await pianoPair();
+  const store = new ParamStore();
+  store.attach(p.session);
+  sendToPiano(createContext(store, { session: () => p.session }), { title: "T", xml: "", smf: new Uint8Array() });
+  const rows = () => [...document.querySelectorAll<HTMLButtonElement>(".fv-songs [data-song]")];
+  for (let i = 0; i < 1200 && !rows().some((b) => !b.disabled); i++) await tick(10);
+  assert.match(document.querySelector(".fv-card .fv-hint")!.textContent!, /could not be read: .+\. Choose a piano song/);
+  assert.equal(rows()[0]!.textContent, "1. Unknown");
+  (document.querySelector('[data-act="ask-close"]') as HTMLElement).click();
 });
 
 // the stock's InternalSongDelete re-writes the song from the last take instead of deleting it (emulator + field

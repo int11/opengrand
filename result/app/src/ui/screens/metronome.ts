@@ -5,7 +5,10 @@ import { RHYTHMS } from "../../protocol/params.gen.ts";
 import type { ParamStore } from "../../state/store.ts";
 import { control } from "../controls.ts";
 import { h, section } from "../dom.ts";
+import { chipsFor } from "../pickchips.ts";
 import { onDispose } from "../scope.ts";
+
+declare const __NO_SCORE__: boolean | undefined; // the panel's bundle: no wide window there
 
 /** The metronome tempo range (manual p.44: 10~400 BPM, ±1 by [–] [+], ±10 by an up / down swipe). */
 export const TEMPO_MIN = 10;
@@ -73,6 +76,7 @@ export function metronomeScreen(store: ParamStore, beatEvents: EventTarget): HTM
     termPrev.disabled = i <= 0;
     termNext.disabled = i < 0 || i >= TEMPO_TERMS.length - 1;
     termRow.hidden = store.get(modeP, 0x7f)?.[0] === 1; // Rhythm mode: no term
+    side?.terms(i, termRow.hidden);
   };
   const dots = h("div", { class: "beats" });
   let running = false;
@@ -115,6 +119,8 @@ export function metronomeScreen(store: ParamStore, beatEvents: EventTarget): HTM
   rhythmSel.addEventListener("change", () => {
     if (rhythmSel.selectedIndex >= 0) void store.set(rhythmP, 0x7f, [Number(rhythmSel.value)]);
   });
+  // a wide window: time signatures and tempo names as buttons in the room beside the number
+  const side = typeof __NO_SCORE__ === "undefined" ? wideSide(sigSel, (v) => setTempo(v)) : null;
   // follow the piano (dump, read-back, notifications): BeatSelect [num, denom index], RhythmSelect [index]
   const syncMetronome = () => {
     const t = store.get(tempoP, 0x7f);
@@ -123,6 +129,7 @@ export function metronomeScreen(store: ParamStore, beatEvents: EventTarget): HTM
     const bi = b ? sigs.findIndex(([n, d]) => { const x = beat.decode(b); return x.num === n && x.den === d; }) : -1;
     if (bi >= 0) sigSel.value = String(bi);
     else sigSel.selectedIndex = -1; // blank until known
+    side?.sig();
     const r = store.get(rhythmP, 0x7f)?.[0];
     if (r !== undefined && RHYTHMS.some((x) => x.index === r)) rhythmSel.value = String(r);
     else rhythmSel.selectedIndex = -1;
@@ -158,11 +165,12 @@ export function metronomeScreen(store: ParamStore, beatEvents: EventTarget): HTM
       termRow,
       dots,
       runBtn,
-      h("label", { class: "row" }, h("span", {}, t("Time signature")), sigSel),
+      h("label", { class: side ? "row narrow-only" : "row" }, h("span", {}, t("Time signature")), sigSel),
       control(store, "MetronomeMode", { label: t("Mode"), part: 0x7f }),
       h("label", { class: "row" }, h("span", {}, t("Rhythm")), rhythmSel),
       control(store, "MetronomeVolume", { label: t("Volume"), part: 0x7f }),
     ),
+    side?.el ?? null,
   );
   const offStore = store.subscribe((k) => {
     if (gone()) offStore();
@@ -170,4 +178,22 @@ export function metronomeScreen(store: ParamStore, beatEvents: EventTarget): HTM
   });
   onDispose(offStore);
   return root;
+}
+
+function wideSide(sigSel: HTMLSelectElement, setTempo: (bpm: number) => void) {
+  const sig = chipsFor(sigSel, t("Time signature"));
+  const names = TEMPO_TERMS.map((x) => h("button", { type: "button", class: "term", "aria-pressed": "false", onclick: () => setTempo(x.min) },
+    h("span", {}, x.name), h("small", {}, x === TEMPO_TERMS[TEMPO_TERMS.length - 1] ? `${x.min}–` : `${x.min}–${x.max}`)));
+  const terms = h("div", { class: "pick-group" }, h("h4", {}, t("Tempo")), h("div", { class: "terms", role: "group", "aria-label": t("Tempo") }, ...names));
+  return {
+    el: h("div", { class: "metro-side wide-only" }, sig.el, terms),
+    sig: sig.sync,
+    terms(now: number, hidden: boolean) {
+      terms.hidden = hidden;
+      names.forEach((b, i) => {
+        b.classList.toggle("on", i === now);
+        b.setAttribute("aria-pressed", String(i === now));
+      });
+    },
+  };
 }

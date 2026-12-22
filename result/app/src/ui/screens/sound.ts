@@ -234,7 +234,7 @@ export function soundScreen(store: ParamStore, ctx?: AppContext): HTMLElement {
     markSelected();
     const d = store.get(soundParam(), target);
     const cur = currentSound(store, target);
-    nowLbl.textContent = !d ? t("Reading the current sound…") : t("Selected: {name}", { name: "" });
+    nowLbl.textContent = !d ? t(store.connected ? "Reading the current sound…" : "Not connected to the piano.") : t("Selected: {name}", { name: "" });
     nowName.textContent = !d ? "–" : cur?.name ?? `${d[0]}/${d[1]}/${d[2]}`;
     const fav = !!cur && lib.isFavorite(cur);
     star.textContent = fav ? "★" : "☆";
@@ -259,7 +259,7 @@ export function soundScreen(store: ParamStore, ctx?: AppContext): HTMLElement {
     const st = trackVt(store, lib);
     vtSelect.value = st.kind === "preset" ? String(st.index) : st.kind === "user" ? USER_VT : "";
     (vtSelect.querySelector(`option[value="${USER_VT}"]`) as HTMLOptionElement).disabled = st.kind !== "user" && !lib.userVt;
-    vtNote.textContent = st.kind === "user" ? t("Edited values: the preset shows User.") : st.kind === "unknown" ? t("Reading the Virtual Technician values…") : "";
+    vtNote.textContent = st.kind === "user" ? t("Edited values: the preset shows User.") : st.kind === "unknown" && store.connected ? t("Reading the Virtual Technician values…") : "";
     showKbMode();
   }
   // every value the preset match compares: read back what the dump / group gets left out

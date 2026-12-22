@@ -23,13 +23,16 @@ export function scoreHash(xml: string): string {
   return x.toString(16).padStart(8, "0");
 }
 
-/** What is kept per score. `mute` = staves left out (0 = top), a / b = bars (0-based). */
-export interface ScorePrefs { rate: number; transpose: number; mute: number[]; a: number | null; b: number | null;
+/** What is kept per score. `mute` = staves left out (0 = top), from / to = the repeat's first and last drawn bar
+ *  (0-based, score/repeat.ts). */
+export interface ScorePrefs { rate: number; transpose: number; mute: number[]; from: number | null; to: number | null;
+  /** a repeat kept by an earlier version: places in the playing order (the view turns them into bars) */
+  a?: number | null; b?: number | null;
   /** the bar it was left at (0-based, as drawn; not kept for the first one) and the number the score prints there */
   bar?: number; barName?: string; used?: number }
 const PREFS_KEY = "ca79ng.scorePrefs";
 const PREFS_MAX = 40;
-export const DEFAULT_PREFS: ScorePrefs = { rate: 1, transpose: 0, mute: [], a: null, b: null };
+export const DEFAULT_PREFS: ScorePrefs = { rate: 1, transpose: 0, mute: [], from: null, to: null };
 
 export function loadPrefs(key: string): ScorePrefs {
   const all = readJson<Record<string, Partial<ScorePrefs>>>(PREFS_KEY, {});
@@ -40,8 +43,9 @@ export function loadPrefs(key: string): ScorePrefs {
     rate: Math.max(RATE_MIN, Math.min(RATE_MAX, num(p.rate, 1))),
     transpose: Math.max(-12, Math.min(12, Math.round(num(p.transpose, 0)))),
     mute: Array.isArray(p.mute) ? p.mute.filter((x) => Number.isInteger(x) && x >= 0 && x < 64) : [],
-    a: bar(p.a),
-    b: bar(p.b),
+    from: bar(p.from),
+    to: bar(p.to),
+    ...(bar(p.a) !== null && bar(p.b) !== null ? { a: p.a, b: p.b } : {}),
     ...(bar(p.bar) ? { bar: p.bar, barName: String(p.barName ?? p.bar! + 1) } : {}),
   };
 }
@@ -59,8 +63,8 @@ export function prefsKey(xml: string, what?: { kind: LastScore["kind"]; id: stri
   const old = [{ hash, bars: true }, ...(what.kind === "library" ? oldHashes(what.id) : []),
     { hash: last?.kind === what.kind && last.id === what.id ? last.hash : "", bars: true }].find((o) => o.hash && all[o.hash]);
   if (old) {
-    const { a, b, bar, barName, ...rest } = all[old.hash];
-    all[key] = old.bars ? all[old.hash] : { ...rest, a: null, b: null };
+    const { a, b, from, to, bar, barName, ...rest } = all[old.hash];
+    all[key] = old.bars ? all[old.hash] : { ...rest, from: null, to: null };
     delete all[old.hash];
     writeJson(PREFS_KEY, all);
   }

@@ -8,6 +8,7 @@ import type { LastScore } from "../../state/lastscore.ts";
 import { recordings } from "../../state/recordings.ts";
 import type { AppContext } from "../context.ts";
 import type { FullViews, ScoreOpen } from "../fullviews.ts";
+import { importRead } from "../importpictures.ts";
 import { scoreFileProblem } from "../musicimport.strings.ts";
 import { songFileScore } from "../recscore.ts";
 import type { ScoreSource } from "../scorerec.ts";
@@ -45,8 +46,8 @@ async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
   if (o.kind === "recording") {
     const w = await storedTake(o.id, busy).catch((e) => { throw new Say((e as Error).message); });
     if (!w) throw new Say(t("This recording is no longer here."));
-    checkScore(w.xml);
-    return { xml: w.xml, title: w.title, written: w, bar: o.bar, last: last("recording", o.id) };
+    const xml = checkScore(w.xml);
+    return { xml, title: w.title, written: w, bar: o.bar, last: last("recording", o.id) };
   }
   if (o.kind === "file") {
     const from = { bar: o.bar, last: last("import", o.kept) };
@@ -64,7 +65,7 @@ async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
   const xml = await fetchPiece(piece, get);
   saveIds(RECENT_KEY, pushRecent(loadIds(RECENT_KEY), piece.id));
   const ko = getLang() === "ko"; // as in the list of pieces
-  return { xml, title: (ko && piece.titleKo) || piece.title, composer: (ko && piece.composerKo) || piece.composer, attribution: piece.attribution, piece: piece.id, bpm: piece.bpm, estimated: piece.tempo === "estimate", bar: o.bar, last: last("library", piece.id) };
+  return { xml, title: (ko && piece.titleKo) || piece.title, composer: (ko && piece.composerKo) || piece.composer, about: [piece.collection, piece.number].filter(Boolean).join(" · "), attribution: piece.attribution, piece: piece.id, bpm: piece.bpm, estimated: piece.tempo === "estimate", bar: o.bar, last: last("library", piece.id) };
 }
 
 const nameOf = (o: ScoreOpen): string => (o.kind === "source" ? o.source.title : o.kind === "file" ? o.title || o.name : t("Sheet music"));
@@ -102,7 +103,10 @@ export function createFullViews(ctx: AppContext): FullViews {
       if (record?.recording) return toast(t("Stop the recording first."));
       closeAll();
       const v = show(nameOf(o));
-      void read(o, () => { if (v.open) v.say(t("Writing the score…")); }).then((doc) => (v.open ? v.show(doc) : undefined)).catch((e) => failed(v, e));
+      void read(o, () => { if (v.open) v.say(t("Writing the score…")); }).then((doc) => {
+        if (doc.last?.kind === "import") importRead(doc.last.id, doc.xml);
+        return v.open ? v.show(doc) : undefined;
+      }).catch((e) => failed(v, e));
     },
     openRecord() {
       closeAll();

@@ -111,3 +111,23 @@ test("Verovio reads the transcription: bars drawn, its MIDI plays every transcri
     assert.ok(Math.abs(g.t - want[i].t) <= 6, `${g.p} at ${g.t} ms, transcribed ${want[i].t} ms`); // Verovio's MIDI ticks round triplets
   });
 });
+
+test("a pedal changed at every chord: a drawn line for each press (no Ped. / * signs on top of each other), and every change is still played", () => {
+  const ev: { t: number; msg: Uint8Array }[] = [];
+  for (let b = 0; b < 16; b++) {
+    const t = b * 1000;
+    for (const p of [48, 64, 67]) ev.push({ t, msg: Uint8Array.of(0x90, p, 80) }, { t: t + 950, msg: Uint8Array.of(0x80, p, 0) });
+    if (b) ev.push({ t: t + 5, msg: Uint8Array.of(0xb0, 64, 0) });
+    ev.push({ t: t + 10, msg: Uint8Array.of(0xb0, 64, 127) });
+  }
+  ev.push({ t: 16000, msg: Uint8Array.of(0xb0, 64, 0) });
+  const { xml, transcription } = toMusicXml(recordingOf(ev, { countIn: 0, meter: { bpm: 120, beats: 4, beatType: 4 } }));
+  assert.ok(transcription.pedals.length >= 30);
+  const r = eng.load(xml, { width: 900, scale: 45 } as never)!;
+  const svg = r.pages.join("");
+  assert.doesNotMatch(svg, /#E65[05]/, "the Ped. and * glyphs");
+  const lines = [...svg.matchAll(/class="pedal[^"]*">\s*<rect/g)].length; // an empty <g class="pedal"/> draws nothing
+  assert.ok(lines >= transcription.pedals.filter((p) => p.down).length, `${lines} lines drawn`);
+  const cc = smfToEvents(r.midi).filter((e) => (e.msg[0] & 0xf0) === 0xb0 && e.msg[1] === 64);
+  assert.equal(cc.length, transcription.pedals.length);
+});

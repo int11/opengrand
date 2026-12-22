@@ -1,7 +1,7 @@
 // 「Import」 of the Music tab (ui/musicimport.ts): which kind takes a file, that what was opened stays in 「Sheet music」
 // (ui/musicimported.ts, state/importstore.ts) and opens again, and what is said when a file or the storage is no good.
 import { byText, dom, tapTwice, turns as tick } from "./_dom.ts";
-import { closeAll, setup, top, views, W, xmlOf } from "./_scoreview.ts";
+import { closeAll, fakeEngine, setup, top, views, W, xmlOf } from "./_scoreview.ts";
 import { fakeIdb } from "./_idb.ts";
 import { staffSmf } from "./fixtures/smf2.ts";
 import { afterEach, beforeEach, test } from "node:test";
@@ -38,9 +38,10 @@ afterEach(async () => {
   _resetMusicScoresForTests();
 });
 
+const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++) await tick(5); assert.ok(f(), String(f)); };
 const file = (name: string, data: string | Uint8Array, type = "") => new File([data as BlobPart], name, { type });
-async function music() {
-  const s = await setup();
+async function music(o: Parameters<typeof setup>[0] = {}) {
+  const s = await setup(o);
   const opened: Opened[] = [];
   const real = s.ctx.views!;
   s.ctx.views = { openRecord: real.openRecord, openScore: (o) => (opened.push(o), real.openScore(o)) };
@@ -326,11 +327,9 @@ test("a conversion goes on when the sheet is closed: a line in the list, then th
   c.say({ state: "run", title: "etude.roll", text: "Page 2", frac: 0.5 });
   assert.match(m.q(".mu-job").textContent!, /Page 2/);
   assert.equal(m.q('[data-act="job-stop"]'), button, "written into the same line");
-  // its own screen comes back; another file has to wait
+  // its own screen comes back
   m.press('[data-act="job-show"]');
   assert.ok(m.q("#import-sheet #conv"));
-  await m.drop(m.q("#import-sheet"), file("next.roll", "x"));
-  assert.equal(m.q("#import-status").textContent, "One at a time. Not taken: next.roll");
   m.press('[data-act="import-close"]');
   c.say({ state: "done", title: "Etude", result: { open: etude(), from: "Roll" } });
   await tick(40);
@@ -355,6 +354,7 @@ test("a conversion that fails out of sight says why in the list; Cancel in the l
   await m.drop(m.el, file("etude.roll", "x"));
   m.press('[data-act="import-close"]');
   c.say({ state: "failed", title: "etude.roll", text: "No notes." });
+  await tick();
   assert.match(m.q(".mu-job .bad").textContent!, /No notes\./);
   assert.ok(m.q(".mu-job progress").hidden);
   assert.equal(m.q('[data-act="job-stop"]').textContent, "Close");
@@ -382,12 +382,49 @@ test("the finished score is kept before Open is pressed, once", async () => {
   assert.deepEqual(m.names(), ["Etude"]);
 });
 
+test("several recordings at once: one after the other, and what was said about the others stays", async () => {
+  const c = worker();
+  const m = await music();
+  const said = () => m.q("#import-status").textContent!.split("\n");
+  const done = async (name: string) => {
+    c.say({ state: "done", title: name, result: { open: { ...etude(), name: `${name}.musicxml`, data: new TextEncoder().encode(xmlOf(name)) }, from: "Roll" } });
+    await tick(40);
+  };
+  await m.drop(m.el, file("a.roll", "x"), file("b.roll", "x"), file("c.roll", "x"), file("d.txt", "x"));
+  assert.deepEqual(said(), ["This kind of file cannot be imported: d.txt", "One after the other. Waiting: b.roll, c.roll"]);
+  assert.match(m.q(".mu-job").textContent!, /a\.roll.*Waiting: b\.roll, c\.roll/);
+  await done("A");
+  assert.deepEqual(said(), ["This kind of file cannot be imported: d.txt", "One after the other. Waiting: b.roll, c.roll", "「A」 is now in Sheet music."],
+    "the result does not wipe out what was not taken");
+  assert.match(m.q(".mu-job").textContent!, /b\.roll/, "the next one began by itself");
+  // the second fails while the sheet is closed; the third still gets its turn, and the reason is not lost
+  m.press('[data-act="import-close"]');
+  c.say({ state: "failed", title: "b.roll", text: "No notes." });
+  await tick(20);
+  assert.match(m.q(".mu-job").textContent!, /c\.roll/);
+  await done("C");
+  assert.deepEqual(m.names(), ["C", "A"]);
+  assert.match(m.q(".mu-job .bad").textContent!, /b\.roll: No notes\./);
+  m.press('[data-act="job-stop"]');
+  assert.equal(m.q(".mu-job"), null);
+});
+
+test("Cancel ends the files that wait as well, and says which", async () => {
+  const c = worker();
+  const m = await music();
+  await m.drop(m.el, file("a.roll", "x"), file("b.roll", "x"));
+  c.say({ state: "idle" });
+  await tick(20);
+  assert.match(m.q("#import-status").textContent!, /Not converted: b\.roll/);
+  assert.equal(m.q(".mu-job"), null);
+});
+
 test("files of several kinds at once: each goes its way, what is not taken is named", async () => {
   const c = worker();
   const m = await music();
   await m.drop(m.el, file("a.musicxml", xmlOf("A")), file("b.roll", "x"), file("c.roll", "x"), file("d.txt", "x"));
   assert.deepEqual(m.q("#import-status").textContent!.split("\n"),
-    ["The score is now in Sheet music.", "This kind of file cannot be imported: d.txt", "One at a time. Not taken: c.roll"]);
+    ["The score is now in Sheet music.", "This kind of file cannot be imported: d.txt", "One after the other. Waiting: c.roll"]);
   assert.deepEqual(m.names(), ["A"]);
   assert.equal(m.opened.length, 0, "not opened over the conversion");
   assert.match(m.q(".mu-job").textContent!, /b\.roll/);
@@ -508,4 +545,46 @@ test("in a browser with real dialogs, whose close event comes later, the importe
   assert.equal(m.q("#import-sheet"), null);
   assert.ok(document.querySelector("html > .fv"), "the score view is still there");
   await m.back();
+});
+
+test("the first bars are drawn once, when no score is open, and stay with the score", async (t) => {
+  const { _setEngineLoaderForTests } = await import("../src/score/load.ts");
+  const { drawPictures } = await import("../src/ui/importpictures.ts");
+  const PIC = '<svg><svg class="definition-scale" viewBox="0 0 30000 3000"><g class="page-margin"><g class="staff"><path d="M900 0 L29000 0" stroke-width="13" /></g></g></svg></svg>';
+  const s = await music();
+  const log = { load: [], layout: [], xml: [] } as import("./_scoreview.ts").Log;
+  const eng = fakeEngine(log);
+  const strips: boolean[] = []; // was a view open then?
+  _setEngineLoaderForTests(async () => ({ ...eng, load: (xml, o) => {
+    if (o.strip) strips.push(views() > 0);
+    const r = eng.load(xml, o)!;
+    return o.strip ? { ...r, pages: [PIC] } : r;
+  } }));
+  t.after(() => _setEngineLoaderForTests(null));
+  await s.pick(file("mine.musicxml", xmlOf("Mine")));
+  await until(() => log.xml.length > 0);
+  await tick(40);
+  assert.deepEqual(strips, [], "the engraver belongs to the open score");
+  assert.equal((await importStore().list())[0]!.picture, undefined);
+  document.dispatchEvent(new W.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await until(() => !!document.querySelector("#imports-list img"));
+  assert.deepEqual(strips, [false]);
+  const img = s.q<HTMLImageElement>("#imports-list img");
+  assert.match(decodeURIComponent(img.getAttribute("src")!), /^data:image\/svg\+xml,<svg xmlns[^>]*viewBox="540 /);
+  assert.match(s.q("#imports-list .mu-sub").textContent!, /^MusicXML · /, "the kind is still told");
+  assert.equal(s.q("#imports-list .mu-row").dataset.bare, undefined);
+  assert.ok(s.q(".mu-last .mu-inc img"), "the card of the last score shows it too");
+  await drawPictures(await importStore().list());
+  assert.equal(strips.length, 1, "once");
+});
+
+test("a score kept before there were pictures gets one; one that cannot be drawn keeps the word for its kind", async () => {
+  let n = 0;
+  await importStore().add({ title: "Old", created: 1, from: "MusicXML" }, { open: { kind: "file", name: "old.musicxml", data: new TextEncoder().encode(xmlOf("Old")) } });
+  const s = await music({ engine: { load: () => (n++, null), layout: () => [] } });
+  await until(() => n > 0);
+  await tick(40);
+  assert.equal((await importStore().list())[0]!.picture, "");
+  assert.equal(s.q("#imports-list .mu-kind").textContent, "MusicXML");
+  assert.equal(n, 1, "not tried again");
 });
