@@ -55,7 +55,8 @@ function kept(msg: Uint8Array): boolean {
   return st === 0xb0 && msg.length >= 3 && (CAPTURE_CC as readonly number[]).includes(msg[1]);
 }
 
-/** Notes (on paired with off by key) and pedal values of a message list; notes still held end at `end`. */
+/** Notes (on paired with off by channel and key - two parts of a song may hold the same key) and pedal values of a
+ * message list; notes still held end at `end`. */
 export function notesOf(events: TimedMessage[], end: number): { notes: PerfNote[]; pedals: PerfPedal[] } {
   const notes: PerfNote[] = [];
   const pedals: PerfPedal[] = [];
@@ -69,12 +70,13 @@ export function notesOf(events: TimedMessage[], end: number): { notes: PerfNote[
   for (const { t, msg } of events) {
     const st = msg[0] & 0xf0;
     const ch = msg[0] & 0x0f;
+    const k = (ch << 7) | msg[1];
     if (st === 0x90 && msg[2] > 0) {
-      close(msg[1], t); // struck again without a note off
+      close(k, t); // struck again without a note off
       const n = { pitch: msg[1], vel: msg[2], on: t, off: t, ch };
       notes.push(n);
-      open.set(msg[1], n);
-    } else if (st === 0x80 || st === 0x90) close(msg[1], t);
+      open.set(k, n);
+    } else if (st === 0x80 || st === 0x90) close(k, t);
     else if (st === 0xb0) pedals.push({ t, cc: msg[1], v: msg[2], ch });
   }
   for (const k of [...open.keys()]) close(k, end);
@@ -181,12 +183,12 @@ export function toSmf(rec: Recording, o: SmfOptions = {}): Uint8Array {
   const notes: SmfEvent[] = [{ tick: 0, bytes: textMeta(0x03, "Piano") }];
   for (const e of rec.events) notes.push({ tick: tick(e.t), bytes: e.msg });
   // keys still held at stop end there
-  const held = new Map<number, number>();
+  const held = new Set<number>();
   for (const e of rec.events) {
     const st = e.msg[0] & 0xf0;
-    if (st === 0x90 && e.msg[2] > 0) held.set(e.msg[1], e.msg[0] & 0x0f);
-    else if (st === 0x80 || st === 0x90) held.delete(e.msg[1]);
+    if (st === 0x90 && e.msg[2] > 0) held.add(((e.msg[0] & 0x0f) << 7) | e.msg[1]);
+    else if (st === 0x80 || st === 0x90) held.delete(((e.msg[0] & 0x0f) << 7) | e.msg[1]);
   }
-  for (const [k, ch] of held) notes.push({ tick: tick(rec.length), bytes: Uint8Array.of(0x80 | ch, k, 0) });
+  for (const k of held) notes.push({ tick: tick(rec.length), bytes: Uint8Array.of(0x80 | (k >> 7), k & 0x7f, 0) });
   return writeSmf(ppq, [conductor, notes], 1);
 }
