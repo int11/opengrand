@@ -3,7 +3,9 @@
 // stored or deflate entries) and deflate goes through the browser's DecompressionStream("deflate-raw"), so no zip
 // library rides in the app.
 
+import { plainXml } from "./plainxml.ts";
 import { impossible, playLength, tooLongToPlay } from "./playlength.ts";
+import { startRepeats } from "./repeats.ts";
 
 export class ScoreFileError extends Error {
   readonly code: "zip" | "inflate" | "noscore" | "notxml" | "big" | "long" | "broken";
@@ -130,13 +132,16 @@ export function xmlRoot(xml: string): string {
   return root.exec(xml)?.[1] ?? "";
 }
 
-/** `xml` when it is a MusicXML score. The root decides, not a mention of it further down: the engraver reads other
+/** `xml` when it is a MusicXML score (without comments that hold markup: plainXml). The root decides, not a mention of it further down: the engraver reads other
  *  formats too, and what those can carry is not what this app opens. */
-export function checkScore(xml: string): string {
-  if (!/^score-(partwise|timewise)$/.test(xmlRoot(xml))) throw new ScoreFileError("notxml", "not a MusicXML score");
-  if (xml.length > MAX_SCORE_BYTES) throw new ScoreFileError("big", "the score is too large");
+export function checkScore(text: string): string {
+  if (!/^score-(partwise|timewise)$/.test(xmlRoot(text))) throw new ScoreFileError("notxml", "not a MusicXML score");
+  if (text.length > MAX_SCORE_BYTES) throw new ScoreFileError("big", "the score is too large");
+  const xml = plainXml(text);
+  if (xml === null) throw new ScoreFileError("broken", "its tags do not match");
   if (impossible(xml)) throw new ScoreFileError("broken", "a number no score has");
-  if (tooLongToPlay(playLength(xml))) throw new ScoreFileError("long", "the score is too long with its repeats");
+  if (tooLongToPlay(playLength(startRepeats(xml)))) // as the engraver gets it (engine.ts)
+    throw new ScoreFileError("long", "the score is too long with its repeats");
   return xml;
 }
 

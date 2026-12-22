@@ -10,6 +10,12 @@ import { closeAll, fakeEngine, setup, top, xmlOf } from "./_scoreview.ts";
 import { buildSmf, note, sig } from "./fixtures/kso_cases.ts";
 
 const { MAX_SCORE_BYTES, ScoreFileError, readScoreFile } = await import("../src/score/mxl.ts");
+const { shortGraces } = await import("../src/score/graces.ts");
+const { markTuplets } = await import("../src/score/tuplets.ts");
+const { startRepeats } = await import("../src/score/repeats.ts");
+const { tempoUnit, withTempo } = await import("../src/score/tempo.ts");
+const { meterOf } = await import("../src/score/timeline.ts");
+const { playLength } = await import("../src/score/playlength.ts");
 const { cleanSvg } = await import("../src/score/svgclean.ts");
 const { createEngine } = await import("../src/score/engine.ts");
 const { _setEngineLoaderForTests } = await import("../src/score/load.ts");
@@ -63,7 +69,7 @@ test("only the root element makes a MusicXML score: not a mention of one, and at
   const far = SAMPLE.replace("<score-partwise", () => `<!-- ${"licence ".repeat(3000)} -->\n<score-partwise`);
   assert.equal(await readScoreFile(bytes(far)), far);
   const dtd = '<?xml version="1.0"?>\n<!DOCTYPE score-timewise PUBLIC "-//x > y//" "http://x/y.dtd" [ <!ENTITY a "b"> ]>\n<score-timewise/>';
-  assert.equal(await readScoreFile(bytes(dtd)), dtd);
+  assert.equal(await readScoreFile(bytes(dtd)), '<?xml version="1.0"?>\n\n<score-timewise/>'); // (nothing reads the DOCTYPE)
 });
 
 test("a small .mxl that unpacks to more than a score can be is refused while it is unpacked", async () => {
@@ -104,7 +110,6 @@ test("a score that is endless once its repeats are played is refused before the 
     ["the number written as a reference", bars(1, () => ({ right: back("&#49;000000") }))],
     ["in single quotes", bars(1, () => ({ right: "<repeat times = '1000000' direction='backward'/>" }))],
     ["a hundred bars a thousand times", bars(100, (i) => (i === 99 ? { right: back("1000") } : {}))],
-    ["every bar back to the start", bars(1000, () => ({ right: back() }))],
     ["every bar da capo", bars(1000, () => ({ in: DC }))],
     ["thousands of short repeats", bars(5000, () => ({ left: '<repeat direction="forward"/>', right: back() }))],
     ["no repeats, too many bars", bars(60_000)],
@@ -113,6 +118,7 @@ test("a score that is endless once its repeats are played is refused before the 
   for (const [what, xml] of bad) await assert.rejects(readScoreFile(bytes(xml)), refused("long"), what);
   const good: [string, string][] = [
     ["2,000 bars, each half twice", bars(2000, (i) => ({ right: i % 1000 === 999 ? back() : "", left: i % 1000 ? "" : '<repeat direction="forward"/>' }))],
+    ["every bar twice, no start signs", bars(1000, () => ({ right: back() }))],
     ["an ostinato: 4 bars, 100 times", bars(4, (i) => (i === 3 ? { right: back("100") } : {}))],
     ["a dance of 60 short repeats, then da capo", bars(240, (i) => ({ left: i % 4 ? "" : '<repeat direction="forward"/>', right: i % 4 === 3 ? back() : "", in: i === 239 ? DC : "" }))],
   ];
@@ -120,7 +126,6 @@ test("a score that is endless once its repeats are played is refused before the 
 });
 
 test("the length the reader counts is the engraver's", async () => {
-  const { playLength } = await import("../src/score/playlength.ts");
   const eng = await createEngine();
   const fwd = '<repeat direction="forward"/>';
   for (const xml of [
@@ -128,7 +133,7 @@ test("the length the reader counts is the engraver's", async () => {
     bars(5, (i) => ({ right: i ? back() : "" })), bars(4, (i) => ({ in: i === 3 ? DC : "", left: i === 1 ? fwd : "", right: i === 1 ? back() : "" })),
   ]) {
     const r = eng.load(xml.replace("<note>", "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><note>"), { width: 800, scale: 40 })!;
-    assert.equal(playLength(xml).bars, r.timemap.filter((e) => e.measureOn).length);
+    assert.equal(playLength(startRepeats(xml)).bars, r.timemap.filter((e) => e.measureOn).length);
   }
 });
 
@@ -281,3 +286,38 @@ test("a few notes with hours between them are written down beside the page", asy
   assert.equal(started, 1);
 });
 
+
+test("tags that do not match, or stand in a comment, do not keep the text searches busy", async () => {
+  const put = (what: string) => SAMPLE.replace(/<\/note>/, `</note><forward><duration>1</duration></forward>${what}`);
+  const lots = (s: string) => s.repeat(60_000);
+  const read = async (s: string) => { const x = await readScoreFile(bytes(s)); meterOf(x); tempoUnit(x); withTempo(x, 90); return startRepeats(markTuplets(shortGraces(x).xml)); };
+  const t0 = performance.now();
+  for (const x of [lots("<note >"), lots("<beam "), lots("<grace/><note "), lots("<sound "), lots("<measure"), "</note>", "<a></b>", "<note", "<!-- ", "<![CDATA[", "<a x='<b>'/>", "a < b"]) {
+    await assert.rejects(read(put(x)), refused("broken"), x.slice(0, 20));
+  }
+  await assert.rejects(read(SAMPLE + "<part >".repeat(60_000)), refused("broken"));
+  for (const x of [lots("<attributes />"), `<!--${lots("<measure number='1'>")}-->`, lots("<!--<note >-->"), `<attributes>${lots("<time><senza-misura/></time>")}</attributes>`]) await read(put(x));
+  // one bar of thousands of tuplet notes, each after a gap
+  const tm = "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>";
+  await read(put(`<forward><duration>1</duration></forward><note><rest/><duration>1</duration><voice>1</voice>${tm}</note>`.repeat(15_000)));
+  assert.ok(performance.now() - t0 < 15_000, `${performance.now() - t0} ms`); // (minutes, one by one)
+  for (const v of ["1e300", "0xffffffffff", "3e9"]) await assert.rejects(read(put(`<forward><duration>${v}</duration></forward>`)), refused("broken"), v);
+});
+
+test("comments, CDATA, a DOCTYPE and instructions of an honest file are no obstacle", async () => {
+  const x = SAMPLE.replace(/^(<\?xml[^>]*>\s*)?(<!DOCTYPE[^>]*>\s*)?/, `<?xml version="1.0"?><!DOCTYPE score-partwise [<!ENTITY a "<note>">]><!-- a --><?b <c?>`)
+    .replace("</note>", "</note><!-- <note> --><!-- kept -->").replace(/<measure\b/, "$&  a = 'x>y'  ").replace(/<\/part-name>/, "<![CDATA[A <b> & c]]></part-name>");
+  const y = await readScoreFile(bytes(x));
+  assert.ok(y.includes("A &lt;b&gt; &amp; c</part-name>"));
+  assert.ok(!y.includes("<note> -->") && y.includes("<!-- kept -->") && !y.includes("ENTITY"));
+  assert.equal(await readScoreFile(bytes(SAMPLE)), SAMPLE, "an ordinary text stays as it is");
+});
+
+test("a repeat without a start sign is counted as it is played: |: A :| B :| = A A B B", async () => {
+  const bar = (n: number, sign = "") => `<measure number="${n}">${n === 1 ? "<attributes><divisions>1</divisions></attributes>" : ""}<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>${sign}</measure>`;
+  const back = (times = 2) => `<barline location="right"><repeat direction="backward" times="${times}"/></barline>`;
+  const score = (body: string) => `<score-partwise><part-list><score-part id="P1"><part-name>x</part-name></score-part></part-list><part id="P1">${body}</part></score-partwise>`;
+  assert.equal(playLength(startRepeats(score(bar(1, back()) + bar(2, back()) + bar(3, back())))).bars, 6);
+  // 1,500 of them are 3,000 bars; counted from the beginning each they would be a million
+  await readScoreFile(bytes(score(Array.from({ length: 1500 }, (_, i) => bar(i + 1, back())).join(""))));
+});

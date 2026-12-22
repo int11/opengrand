@@ -317,6 +317,13 @@ test("per-score settings: a piece, a recording and an import keep theirs when th
   // newer settings are not replaced by old ones
   S.savePrefs(S.scoreHash("<v2/>"), { ...p, rate: 2 });
   assert.equal(S.loadPrefs(S.prefsKey("<v2/>", lib)).rate, 0.5);
+  // a library piece corrected since: known by its earlier texts (score/oldhashes.ts), its bars only where they stayed
+  for (const [id, old, bars] of [["mutopia-burgmuller-op100-01", "d6b8fd3b", true], ["mutopia-burgmuller-op100-01", "be85a3d3", false]] as const) {
+    localStorage.clear();
+    S.savePrefs(old, { ...p, transpose: 2, bar: 5, barName: "6" });
+    const now = S.loadPrefs(S.prefsKey("<today/>", { kind: "library", id }));
+    assert.deepEqual(now, bars ? { ...p, transpose: 2, bar: 5, barName: "6" } : { ...p, transpose: 2, a: null, b: null });
+  }
   // a file opened without keeping it has no id
   assert.equal(S.prefsKey("<v1/>"), S.scoreHash("<v1/>"));
   localStorage.clear();

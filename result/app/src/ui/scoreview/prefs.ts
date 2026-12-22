@@ -1,6 +1,7 @@
 // What the score view keeps in this device's storage: practice settings per score, and its own settings for all scores.
 import { PAGE_TURN_MODES, type PageTurnMode } from "../../score/pageturn.ts";
 import { RATE_MAX, RATE_MIN } from "../../score/player.ts";
+import { oldHashes } from "../../score/oldhashes.ts";
 import { type LastScore, loadLast } from "../../state/lastscore.ts";
 import { readJson, writeJson } from "../../state/settings.ts";
 
@@ -55,10 +56,12 @@ export function prefsKey(xml: string, what?: { kind: LastScore["kind"]; id: stri
   const all = readJson<Record<string, ScorePrefs>>(PREFS_KEY, {});
   if (all[key]) return key;
   const last = loadLast(); // it may know the hash of a text that has changed since
-  const old = [hash, last?.kind === what.kind && last.id === what.id ? last.hash : ""].find((k) => k && all[k]);
+  const old = [{ hash, bars: true }, ...(what.kind === "library" ? oldHashes(what.id) : []),
+    { hash: last?.kind === what.kind && last.id === what.id ? last.hash : "", bars: true }].find((o) => o.hash && all[o.hash]);
   if (old) {
-    all[key] = all[old];
-    delete all[old];
+    const { a, b, bar, barName, ...rest } = all[old.hash];
+    all[key] = old.bars ? all[old.hash] : { ...rest, a: null, b: null };
+    delete all[old.hash];
     writeJson(PREFS_KEY, all);
   }
   return key;

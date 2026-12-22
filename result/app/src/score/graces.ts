@@ -13,7 +13,7 @@ export function shortGraces(xml: string): { xml: string; plain: Set<string> } {
     let id = /\sid\s*=\s*["']([^"']+)["']/.exec(note)?.[1];
     if (!id) note += ` id="${id = `plain-grace-${++n}`}"`;
     plain.add(id);
-    return `<note${note}>${gap}<grace${grace.replace(/\s*\bslash\s*=\s*["'][^"']*["']/, "")} slash="yes"${end}>`;
+    return `<note${note}>${gap}<grace${grace.replace(/\bslash\s*=\s*["'][^"']*["']/, "")} slash="yes"${end}>`;
   });
   return { xml: out, plain };
 }

@@ -37,7 +37,8 @@ function numberAt(xml: string, at: number): number {
   const m = TEXT.exec(xml);
   if (!m) return Infinity;
   if (!m[2]) return xml[at] === "/" || /\/>\s*$/.test(m[0]) ? 0 : Infinity;
-  return parseInt(m[1], 10) || 0;
+  const n = m[1].trim(); // "1e300" is 1 to the engraver and 1e300 to tuplets.ts
+  return !n ? 0 : /^[+-]?\d+(?:\.\d*)?$/.test(n) ? parseInt(n, 10) : Infinity;
 }
 
 /** Numbers with which the engraver never ends, or takes gigabytes: [least, most]. */
