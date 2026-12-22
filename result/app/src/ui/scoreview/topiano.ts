@@ -1,5 +1,5 @@
 // A score made on this device into one of the piano's ten songs. The piano takes only its own KSO, from the USB memory:
-// the recording (SMF) is converted (protocol/kso.ts), checked (checkKso - a KSO the piano did not write is never
+// the recording (SMF), from bar 1 on, is converted (protocol/kso.ts), checked (checkKso - a KSO the piano did not write is never
 // imported otherwise: a bad one can make it format all ten songs), written to the USB memory (24 05), read back and
 // compared, then imported (24 09 <song> 03). A song that holds something, or whose state is not known, is replaced
 // only after a second tap. Not while the piano records, and not when its song table check failed.
@@ -9,6 +9,7 @@ import { FileAccessError, FileTimeoutError, resultText } from "../../protocol/fi
 import { KsoError, checkKso, smfToKso } from "../../protocol/kso.ts";
 import { NgClient, NgRecorder, RecorderCmd, ngHas } from "../../protocol/ngext.ts";
 import { InternalSongs, SONGS, type SongInfo } from "../../protocol/songs.ts";
+import { fromBar1 } from "../../score/capture.ts";
 import { freeName } from "../audiorec.ts";
 import { confirmTap } from "../confirm2.ts";
 import type { AppContext } from "../context.ts";
@@ -75,7 +76,7 @@ async function readStock(ctx: AppContext, row: (n: number) => void): Promise<voi
 export async function putIntoSong(ctx: AppContext, w: Written, n: number, step: (text: string) => void, last?: () => Promise<void>): Promise<string[]> {
   const fa = ctx.files();
   if (!fa) throw new Error("Not connected to the piano.");
-  const r = smfToKso(w.smf, { name: usbBase(w.title) });
+  const r = smfToKso(fromBar1(w.smf), { name: usbBase(w.title) });
   const bad = checkKso(r.kso);
   if (bad) throw new KsoError("kso", bad);
   if (usbAnyRunning(usbPlayback(ctx))) await usbStopAll(ctx);

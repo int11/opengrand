@@ -42,7 +42,7 @@ import { tabIcon } from "./ui/tabicons.ts";
 import { takeoverBanner } from "./ui/takeover.ts";
 import { UpdaterWatch } from "./protocol/updatemode.ts";
 import { KAWAI_UPDATE_PAGE, updateScreen } from "./ui/updatemode.ts";
-import { NOT_FOUND_TEXT, devSimulator, dropStoredSim, openPicker, reopenRemembered } from "./ui/picker.ts";
+import { NOT_FOUND_TEXT, closePickerOnConnect, devSimulator, dropStoredSim, openPicker, reopenRemembered } from "./ui/picker.ts";
 import { installHandoff } from "./state/handoff.ts";
 import { installTapGuard } from "./ui/tapguard.ts";
 import { tabShort } from "./ui/tabshort.ts";
@@ -229,6 +229,7 @@ function renderConn(s: ConnState = conn.state): void {
   connectBtn.disabled = v.button.action === "none";
   connectBtn.dataset.phase = s.phase;
 }
+closePickerOnConnect(conn);
 conn.onChange((s) => {
   renderConn(s);
   gate?.set(s);
@@ -291,6 +292,7 @@ ctx.showTab = (id) => { const tab = tabOf(id); if (tab) show(tab); };
 ctx.rerender = () => {
   renderChrome();
   power.redraw(); // field 2026-11-15: 「To standby」 stayed English after switching the panel to Korean
+  btAudio.redraw();
   show(current);
 };
 

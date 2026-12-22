@@ -9,7 +9,8 @@ import { staffSmf } from "./fixtures/smf2.ts";
 const { _resetRecordForTests } = await import("../src/ui/scoreview/record.ts");
 const { _setSaverForTests } = await import("../src/ui/savefile.ts");
 const { setRecordingStore } = await import("../src/state/recordings.ts");
-const { readSmf } = await import("../src/protocol/kso.ts");
+const { parseKso, readSmf } = await import("../src/protocol/kso.ts");
+const { recordingOf } = await import("../src/score/capture.ts");
 const i18n = await import("../src/i18n.ts");
 type RecordingInfo = import("../src/state/recordings.ts").RecordingInfo;
 
@@ -276,6 +277,16 @@ test("into the piano: written to the USB memory, read back and compared, then im
   await assert.rejects(putIntoSong(s.ctx, w, 3, () => {}));
   assert.deepEqual(log, ["write", "read", "delete"]);
   assert.equal(disk.size, 1);
+  // a recording made with a count-in: the song begins at bar 1, the recording stays as it is
+  spoil = false;
+  const events = [{ t: 2400, msg: Uint8Array.of(0x90, 60, 80) }, { t: 2900, msg: Uint8Array.of(0x80, 60, 0) }];
+  const take = writeDown({ rec: recordingOf(events, { countIn: 2400, meter: { bpm: 100, beats: 4, beatType: 4 } }), title: "Counted", opts: {} });
+  const master = take.smf.slice();
+  await putIntoSong(s.ctx, take, 4, () => {});
+  const counted = [...disk].find(([k]) => /^counted/i.test(k))!;
+  assert.equal(parseKso(counted[1]).bars, 1);
+  assert.deepEqual(take.smf, master);
+  disk.delete(counted[0]);
   // the piano does not take it: the file made for this does not stay behind
   log.length = 0;
   spoil = false;
