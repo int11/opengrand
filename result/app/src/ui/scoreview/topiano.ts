@@ -82,7 +82,7 @@ export function sendToPiano(ctx: AppContext, w: Written): void {
   let dead = false;
   const status = h("p", { class: "fv-hint", role: "status" }, t("Reading the piano's songs…"));
   const list = h("div", { class: "fv-songs" });
-  const root = h("div", { class: "fv-ask", role: "dialog", "aria-modal": "true", "aria-label": t("Put into the piano") },
+  const root = h("div", { class: "fv-ask", role: "dialog", "aria-label": t("Put into the piano") },
     h("div", { class: "fv-scrim", onclick: () => { if (!busy) me.close(); } }),
     h("section", { class: "fv-card" },
       h("div", { class: "fv-ph" }, h("h2", {}, t("Put into the piano")), iconBtn("close", t("Close"), "ask-close", () => me.close())),

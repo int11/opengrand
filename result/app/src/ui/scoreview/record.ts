@@ -101,7 +101,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     h("div", { class: "fv-rectempo" }, tempo.el, h("div", { class: "slider fv-slide" }, slide)),
     h("div", { class: "fv-recpills" }, meterSel, pill("metronome", "rec-metronome", t("Metronome")), pill("countIn", "rec-countin", t("Count-in"))));
   const shutter = h("button", { type: "button", class: "fv-shut", "data-act": "rec-shutter", onclick: () => (cap ? stop() : start()) });
-  const foot = h("footer", { class: "fv-recfoot" }, opts, shutter, h("span"));
+  const foot = h("div", { class: "fv-recfoot" }, opts, shutter, h("span"));
 
   function setBpm(v: number) {
     prefs.bpm = Math.max(BPM_MIN, Math.min(BPM_MAX, Math.round(v)));
@@ -138,8 +138,8 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
       h("div", { class: "fv-acts" }, btn("rec-xml", exportNames().xml, file("xml")), btn("rec-mid", exportNames().mid, file("mid")), pianoBtn),
       h("div", { class: "fv-acts" }, againBtn, dropBtn)));
 
-  const top = h("header", { class: "fv-top" }, iconBtn("close", t("Close"), "rec-close", () => me.close()), h("div", { class: "fv-names" }, title));
-  const root = h("div", { class: "fv-record", role: "dialog", "aria-modal": "true", "aria-label": t("Record") }, top, mid, result, foot);
+  const top = h("div", { class: "fv-top" }, iconBtn("close", t("Close"), "rec-close", () => me.close()), h("div", { class: "fv-names" }, title));
+  const root = h("div", { class: "fv-record", role: "dialog", "aria-label": t("Record") }, top, mid, result, foot);
   root.dataset.view = "record";
 
   /** Throwing away what is not kept takes a second tap. */

@@ -748,6 +748,7 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "Last checked: {t}": "最終確認: {t}",
     "Downloads new versions of this app from GitHub; you confirm the install.": "GitHub からこのアプリの新しいバージョンをダウンロードします。インストールはご自身で確認します。",
     // full-screen score and recording views (ui/scoreview)
+    "Upbeat": "弱起",
     "Sheet music (MusicXML)": "楽譜 (MusicXML)",
     "MIDI file": "MIDIファイル",
     "This recording is no longer here.": "この録音はもうありません。",
@@ -797,6 +798,8 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "Next bar": "次の小節",
     "Loading the score…": "楽譜を読み込み中…",
     "{n} notes": "{n}音",
+    // shell (rd-shell)
+    "Tempo −1": "テンポ −1", "Tempo +1": "テンポ +1",
   },
   ko: {
     "Sheet music": "악보",
@@ -1580,6 +1583,7 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "Last checked: {t}": "마지막 확인: {t}",
     "Downloads new versions of this app from GitHub; you confirm the install.": "GitHub에서 이 앱의 새 버전을 받아 둡니다. 설치는 직접 확인합니다.",
     // full-screen score and recording views (ui/scoreview)
+    "Upbeat": "못갖춘마디",
     "Sheet music (MusicXML)": "악보 (MusicXML)",
     "MIDI file": "MIDI 파일",
     "This recording is no longer here.": "이 녹음은 이제 없습니다.",
@@ -1629,5 +1633,7 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "Next bar": "다음 마디",
     "Loading the score…": "악보를 여는 중…",
     "{n} notes": "{n}음",
+    // shell (rd-shell)
+    "Tempo −1": "템포 −1", "Tempo +1": "템포 +1",
   },
 };

@@ -79,13 +79,20 @@ export function openLayer(closed: () => void): Layer {
 
 export interface Mounted extends Layer { root: HTMLElement }
 
+/** What a view covers: the parts of the page beside the shell's notices (main.ts #notices: connection lost, standby,
+ *  taken over), which stay on top of it (styles.css) with buttons that work. */
+function behind(x: Element = document.body): HTMLElement[] {
+  return ([...x.children] as HTMLElement[]).flatMap((c) =>
+    c.id === "notices" || c.tagName === "SCRIPT" ? [] : c.querySelector("#notices") ? behind(c) : [c]);
+}
+
 /**
  * Show `root` over the whole page: outside <body>, which the tablet layout zooms (styles.css), with the page behind it
  * inert and the focus moved in and given back.
  */
 export function mountView(root: HTMLElement, closed: () => void): Mounted {
   const back = document.activeElement as HTMLElement | null;
-  const under = [document.body, ...document.querySelectorAll<HTMLElement>("html > .fv")].filter((x) => !x.hasAttribute("inert"));
+  const under = [...behind(), ...document.querySelectorAll<HTMLElement>("html > .fv")].filter((x) => !x.hasAttribute("inert"));
   for (const u of under) {
     u.setAttribute("inert", "");
     u.setAttribute("aria-hidden", "true");
@@ -96,14 +103,15 @@ export function mountView(root: HTMLElement, closed: () => void): Mounted {
     if (layer.top && x instanceof Element && under.some((u) => u.contains(x))) root.focus();
   };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || e.defaultPrevented) return;
+    if (e.key !== "Escape" || e.defaultPrevented || !layer.top) return;
     e.preventDefault();
     e.stopPropagation();
     stackTop()?.();
   };
   const layer = openLayer(() => {
     document.removeEventListener("focusin", keep);
-    root.removeEventListener("keydown", onKey);
+    document.removeEventListener("keydown", onKey);
+    ro?.disconnect();
     closed();
     root.remove();
     for (const u of under) {
@@ -119,8 +127,13 @@ export function mountView(root: HTMLElement, closed: () => void): Mounted {
   root.classList.add("fv");
   root.tabIndex = -1;
   document.documentElement.append(root);
+  // a notice (or two) at the top: the view begins under it, so its own top bar stays in reach
+  const notices = document.getElementById("notices");
+  const place = () => { root.style.top = notices?.offsetHeight ? `${Math.round(notices.getBoundingClientRect().bottom)}px` : ""; };
+  const ro = notices && typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+  if (notices) ro?.observe(notices);
   document.addEventListener("focusin", keep);
-  root.addEventListener("keydown", onKey);
+  document.addEventListener("keydown", onKey); // not the view's own: the focus may be on a notice over it
   root.focus({ preventScroll: true });
   return { root, close: () => layer.close(), get open() { return layer.open; }, get top() { return layer.top; } };
 }

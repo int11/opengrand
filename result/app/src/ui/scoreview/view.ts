@@ -98,7 +98,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   }, { hidden: true });
   const share = iconBtn("share", t("Save or export"), "export", () => menu(), { hidden: true, "aria-haspopup": "true" });
   const menuBox = h("div", { class: "fv-menu", role: "group", "aria-label": t("Save or export"), hidden: true });
-  const top = h("header", { class: "fv-top" },
+  const top = h("div", { class: "fv-top" },
     iconBtn("back", t("Back"), "back", () => me.close()),
     h("div", { class: "fv-names" }, topTitle, topBar), share, star, menuBox);
 
@@ -133,7 +133,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     iconBtn("prev", t("Previous bar"), "prev", () => stepBar(-1)),
     iconBtn("next", t("Next bar"), "next", () => stepBar(1)),
   ];
-  const bottom = h("footer", { class: "fv-bottom" }, strip.el,
+  const bottom = h("div", { class: "fv-bottom" }, strip.el,
     h("div", { class: "fv-ctl" },
       h("div", { class: "fv-l" }, hand, loopBtn),
       h("div", { class: "fv-tr" }, goBtns[0], goBtns[1], playBtn, goBtns[2]),
@@ -177,7 +177,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       else hideLater();
     },
   });
-  const root = h("div", { class: "fv-score loading", role: "dialog", "aria-modal": "true", "aria-label": title },
+  const root = h("div", { class: "fv-score loading", role: "dialog", "aria-label": title },
     paper, thin, edgeL, edgeR, top, bottom, prac.el);
   root.dataset.view = "score";
 
@@ -494,7 +494,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     if (sizeTimer) clearTimeout(sizeTimer);
     sizeTimer = setTimeout(() => {
       const w = paper.clientWidth, hh = paper.clientHeight;
-      if (!w || (Math.abs(w - laidW) < 16 && (view.layout === "scroll" || Math.abs(hh - laidH) < 16))) return;
+      if (!w || (Math.abs(w - laidW) < 16 && (view.layout === "scroll" || Math.abs(hh - laidH) < 16))) return void (w && keepInView(false));
       relayout();
     }, 200);
   };

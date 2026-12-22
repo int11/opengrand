@@ -37,6 +37,7 @@ export function barNames(xml: string, bars: number): string[] {
 export function barLabel(m: { bar: number; pass: number } | undefined, names: readonly string[] = []): string {
   if (!m) return "";
   const n = names[m.bar] ?? m.bar + 1;
+  if (n === "0" && m.pass === 1) return t("Upbeat");
   return m.pass > 1 ? t("Bar {n} · pass {p}", { n, p: m.pass }) : t("Bar {n}", { n });
 }
 
