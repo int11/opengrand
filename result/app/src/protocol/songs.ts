@@ -105,6 +105,50 @@ export class InternalSongs {
   }
 
   /**
+   * Is song n empty now? Selects it and takes only the piano's whole answer to that very request: both 0xEC and MaxTime
+   * 0 = true, bars and no 0xEC = false, anything else (no answer, one of the two) = null, not known. `part`: a song that
+   * holds something is asked for that part alone (IntSongPart 0 / 1, which also is the part the stock records into).
+   */
+  async emptyNow(n: number, part?: 0 | 1): Promise<boolean | null> {
+    const song = await this.empty(0x00, songSelectBytes(n));
+    return song === false && part !== undefined ? this.empty(0x01, [part]) : song;
+  }
+
+  /** ask() for a decision that must not rest on another request's late words: the answers count from the ACK of this one
+   *  (the stock sends ACK, Result, MaxTime in this order, and the session has one request open at a time). */
+  private async empty(v2: number, data: number[]): Promise<boolean | null> {
+    let noData = false;
+    let bars = -1;
+    let acked = false;
+    let wake = () => {};
+    const off = this.s.onFrame((f) => {
+      if (f.fn === Fn.Ack && f.body[0] === 0x52 && f.body[1] === v2) {
+        noData = false;
+        bars = -1;
+      } else if (isNoData(f)) noData = true;
+      else if (isMaxTime(f)) {
+        bars = (f.body[4] << 7) | f.body[5];
+        if (acked) wake();
+      }
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      acked = await this.s.sendParam({ v1: 0x52, v2, part: 0x7f, data });
+      if (!acked) return null;
+      if (bars < 0) {
+        await new Promise<void>((resolve) => {
+          wake = resolve;
+          timer = setTimeout(resolve, this.timeoutMs);
+        });
+      }
+      return noData && bars === 0 ? true : !noData && bars > 0 ? false : null;
+    } finally {
+      clearTimeout(timer);
+      off();
+    }
+  }
+
+  /**
    * All 10 songs. Ends with the piano's song and play part as they were (`restore`: SongSelect data
    * [0, hi, lo] and IntSongPart value from the parameter mirror; defaults song 1 / both parts).
    */
@@ -112,7 +156,8 @@ export class InternalSongs {
     // SongSelect while the recorder plays restarts playback with the new song (FUN_401687E4 state 1)
     await this.stop();
     await this.recorderMode();
-    await this.ask(0x01, [0x7f]);
+    // it always answers this one with a MaxTime: silent here, it would be silent ten songs long
+    if ((await this.ask(0x01, [0x7f])).bars === null) throw new Error("no answer");
     const out: SongInfo[] = [];
     for (let n = 0; n < SONGS; n++) {
       const i = await this.info(n);

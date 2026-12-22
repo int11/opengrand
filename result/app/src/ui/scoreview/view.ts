@@ -10,6 +10,7 @@ import { FAVORITES_KEY, loadIds, saveIds, toggleId } from "../../score/library.t
 import { loadEngine, type Rendered, type ScoreEngine } from "../../score/load.ts";
 import { PageTurner } from "../../score/pageturn.ts";
 import { RATE_MAX, RATE_MIN, ScorePlayer, type CountIn, type PlayerState } from "../../score/player.ts";
+import { type Ending, barEndings, lastOf, repeatOf, repeatSpans } from "../../score/repeat.ts";
 import {
   type Marks, type Meter, COUNTIN_KEY, barMeters, beatQ, clickEvents, clickTimes, lastAt, meterOf, mergeEvents, qToMs, smfStaves, smfToEvents, timemapMarks,
 } from "../../score/timeline.ts";
@@ -23,10 +24,11 @@ import { mountView, openLayer, type Layer, type Mounted } from "./layers.ts";
 import { lost, onLost, releaseLater } from "./link.ts";
 import { fvIcon, iconBtn, keepAwake, pianoRecords, reducedMotion, setIcon, setText, toast } from "./parts.ts";
 import { pickBar } from "./pickbar.ts";
-import { handName, handOf, muteFor, practice, speedText, type Hand } from "./practice.ts";
+import { drawSpeed, handName, handOf, muteFor, practice, speedName, type Hand } from "./practice.ts";
 import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, saveViewPrefs, scoreHash, type ScorePrefs } from "./prefs.ts";
 import { fitsSpread, layoutFor, sheet } from "./sheet.ts";
 import { barLabel, barNames, barStrip } from "./strip.ts";
+import { hasTempo, tempoUnit } from "../../score/tempo.ts";
 import { canSendToPiano, sendToPiano } from "./topiano.ts";
 
 /** What is shown. */
@@ -35,7 +37,12 @@ export interface ScoreDoc {
   title: string;
   composer?: string;
   /** the credit line its license asks for */
+  /** the collection a library piece is from and its number there; at the end of the sheet, before the attribution */
+  about?: string;
   attribution?: string;
+  /** quarters a minute where the file names no tempo, and whether that is only an estimate */
+  bpm?: number;
+  estimated?: boolean;
   /** library id (the star) */
   piece?: string;
   /** made on this device: it can be exported; `keep` = it is not among the recordings yet */
@@ -69,9 +76,13 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   let hash = "";
   let marks: Marks | null = null;
   let names: string[] = []; // the numbers printed over the drawn bars
+  let endings: (Ending | null)[] = []; // the 1st / 2nd ending each drawn bar is under
+  let looped: number[] = []; // the places in the playing order the repeat plays
   let meters: Meter[] = []; // the time signature in each drawn bar
   let midi: Uint8Array | null = null;
   let staves = 0;
+  let unit = 1; // the note the tempo is counted in
+  let from: "mark" | "estimate" | "none" = "mark";
   let prefs: ScorePrefs = { ...DEFAULT_PREFS };
   const view = loadViewPrefs();
   let firstPass = new Map<string, number>(); // drawn bar -> its first place in the playing order
@@ -118,7 +129,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       if (player.state === "playing" && !done) return setText(topBar, barLabel(marks.measures[i], names));
       player.seek(marks.measures[i]?.t ?? 0);
     },
-    loop: (a, b, done) => setLoop(a, b, done),
+    loop: (a, b, done, place) => setLoop(a, b, done, place),
   });
   const pill = (act: string, onclick: () => void, ...kids: (Node | string)[]) => h("button", { type: "button", class: "fv-pill", "data-act": act, onclick }, ...kids);
   const handText = h("span");
@@ -127,13 +138,16 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     setMute(muteFor(order[(order.indexOf(handOf(prefs.mute)) + 1) % 3]));
   }, fvIcon("hands"), handText);
   const picks = pickBar({
-    bars: () => marks?.measures ?? [],
+    bars: () => marks?.bars ?? 0,
     names: () => names,
-    at: () => cur,
-    first: (id) => pic.setLoop(id ? new Set([id]) : null),
+    at: () => marks?.measures[Math.max(0, cur)]?.bar ?? 0,
+    barOf: (id) => marks?.measures.find((m) => m.id === id)?.bar ?? -1,
+    last: (x, n) => lastOf(marks!.measures, endings, x, n, marks!.bars),
+    first: (bar) => pic.setLoop(bar === null ? null : new Set(marks!.measures.filter((m) => m.bar === bar).map((m) => m.id))),
     done: (a, b) => setLoop(a, b, true),
     toggled: (on) => {
       loopBtn.classList.toggle("on", on);
+      root.classList.toggle("picking", on);
       if (!on) return void loopBtn.focus({ preventScroll: true });
       player.pause();
       prac.toggle(false);
@@ -146,9 +160,9 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   top.append(checks.el);
   const loopBtn = pill("loop", () => {
     if (picks.on) return picks.stop();
-    if (prefs.a !== null && prefs.b !== null) return clearLoop();
+    if (prefs.from !== null) return clearLoop();
     picks.start();
-  }, fvIcon("repeat"), h("span", {}, t("Repeat")));
+  }, fvIcon("repeat"), h("span", {}, t("Repeat bars")));
   const tempoText = h("span");
   const tempoBtn = pill("tempo", () => prac.toggle(), tempoText);
   const pracBtn = pill("practice", () => prac.toggle(), fvIcon("tune"), h("span", {}, t("Practice")));
@@ -170,8 +184,9 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   edgeL.classList.add("fv-edge", "l");
   edgeR.classList.add("fv-edge", "r");
 
+  const speed = () => ({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate, unit, from });
   const prac = practice({
-    state: () => ({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate, transpose: prefs.transpose, mute: prefs.mute, staves, view, spreadFits: fitsSpread(paper.clientWidth, paper.clientHeight) }),
+    state: () => ({ ...speed(), transpose: prefs.transpose, mute: prefs.mute, staves, view, spreadFits: fitsSpread(paper.clientWidth, paper.clientHeight) }),
     rate: (v) => {
       prefs.rate = Math.max(RATE_MIN, Math.min(RATE_MAX, v));
       player.setRate(prefs.rate);
@@ -296,34 +311,28 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     prefs.barName = bar ? String(names[bar] ?? bar + 1) : undefined;
     keep();
   }
-  function applyLoop() {
+  // The repeat is kept as drawn bars; what it plays, colours and says all come from the one answer of repeatOf().
+  /** `near`: the place in the playing order it was set at (a passage played twice: the pass being looked at) */
+  function applyLoop(near = Math.max(0, cur)) {
     const ms = marks?.measures;
-    const on = !!ms && prefs.a !== null && prefs.b !== null;
-    if (!on) {
-      player.setLoop(null);
-      strip.setLoop(null);
-      pic.setLoop(null);
-      return;
-    }
-    const a = prefs.a!, b = prefs.b!;
-    player.setLoop({ a: ms[a].t, b: b + 1 < ms.length ? ms[b + 1].t : player.duration });
-    strip.setLoop({ a, b });
-    pic.setLoop(new Set(ms.slice(a, b + 1).map((m) => m.id)));
+    const l = ms && prefs.from !== null && prefs.to !== null ? repeatOf(ms, endings, prefs.from, prefs.to, near) : null;
+    looped = l?.places ?? [];
+    player.setLoop(l && repeatSpans(ms!, l.places, player.duration));
+    strip.setLoop(l, prefs.from ?? 0, prefs.to ?? 0);
+    pic.setLoop(l && new Set(l.places.map((p) => ms![p].id)));
+    return l;
   }
-  function setLoop(a: number, b: number, done: boolean) {
-    prefs.a = a;
-    prefs.b = b;
-    if (!done) {
-      strip.setLoop({ a, b });
-      return;
-    }
+  function setLoop(a: number, b: number, done: boolean, near?: number) {
+    prefs.from = Math.min(a, b);
+    prefs.to = Math.max(a, b);
+    if (!done) return strip.setLoop(repeatOf(marks!.measures, endings, a, b, near ?? Math.max(0, cur)), a, b);
     keep();
-    applyLoop();
-    if (cur < a || cur > b) player.seek(marks!.measures[a].t);
+    const l = applyLoop(near);
+    if (l && !l.places.includes(cur)) player.seek(marks!.measures[l.places[0]].t);
     drawControls();
   }
   function clearLoop() {
-    prefs.a = prefs.b = null;
+    prefs.from = prefs.to = null;
     keep();
     applyLoop();
     drawControls();
@@ -338,12 +347,18 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     shownS = s;
     strip.setTimes(mmss(ms), mmss(player.duration / player.rate));
   }
+  let drawn: PlayerState = "stopped";
+  let swapping = false; // the same score is being loaded again: its stop is not one of the user's
+  /** Also called when it plays on after a jump or with other messages: the bars then go in their own time. */
   function drawState(s: PlayerState) {
-    const on = s === "playing";
+    if (swapping) return;
+    const on = s === "playing", on0 = drawn === "playing";
+    drawn = s;
     root.classList.toggle("playing", on);
     setIcon(playBtn, on ? "pause" : "play", on ? t("Pause") : t("Play"));
     awake.set(on);
-    if (on) {
+    if (on && on0) hideLater();
+    else if (on) {
       showBars(false);
       keepInView(true);
     } else showBars(true);
@@ -360,10 +375,10 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     hand.hidden = staves !== 2;
     setText(handText, handName(hx));
     hand.classList.toggle("on", hx !== "both");
-    const on = prefs.a !== null && prefs.b !== null;
+    const on = prefs.from !== null;
     loopBtn.setAttribute("aria-pressed", String(on));
-    setText(tempoText, speedText({ bpm: (marks?.tempo ?? 0) * prefs.rate, rate: prefs.rate }));
-    tempoBtn.setAttribute("aria-label", `${t("Tempo")} ${tempoText.textContent}`);
+    drawSpeed(tempoText, speed());
+    tempoBtn.setAttribute("aria-label", `${t("Tempo")} ${speedName(speed())}`);
     const paged = view.layout !== "scroll" && pic.pages.length > spread;
     edgeL.hidden = !paged || page <= 0;
     edgeR.hidden = !paged || page + spread >= pic.pages.length;
@@ -482,11 +497,11 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   ctx.midi.addEventListener("midi", onMidi);
 
   // ---- layout ----
-  const opts = () => {
+  const opts = (d = doc) => {
     const o = layoutFor({ width: paper.clientWidth, height: paper.clientHeight, layout: view.layout, zoom: view.zoom, transpose: prefs.transpose });
     spread = o.spread;
     const { spread: _s, ...l } = o;
-    return l;
+    return { ...l, bpm: d?.bpm };
   };
   function draw(svgs: string[]) {
     laidW = paper.clientWidth;
@@ -520,16 +535,30 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       const r = e.load(doc!.xml, opts());
       if (!r) throw new Error("not read");
       engine = e;
-      take(r);
-      cur = -1;
-      draw(r.pages);
-      applyLoop();
+      swap(r);
     } catch (e) {
       console.error(e);
       if (dead) return;
       player.pause();
       say(t("This score could not be read."), true);
     }
+  }
+  const markChecks = () => pic.setCheck(root.classList.contains("checking") ? new Set(doc!.check!.flatMap((c) => marks!.measures.find((m) => m.bar === c.bar)?.id ?? [])) : null);
+  /** The open score as the engine read it again (transposed, or by a new engine: its bars and notes have new ids). The
+   *  place is kept and it plays on. */
+  function swap(r: Rendered) {
+    const pos = player.position, on = player.state === "playing";
+    take(r);
+    swapping = true;
+    try { player.load(events(), marks!.end); } finally { swapping = false; }
+    cur = -1;
+    draw(r.pages);
+    applyLoop();
+    markChecks();
+    player.seek(pos);
+    if (on) player.play();
+    if (on && player.state !== "playing") drawState("paused"); // it has nothing to play now
+    drawControls();
   }
   function setZoom(z: number) {
     const v = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(z * 100) / 100));
@@ -544,7 +573,6 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     if (!engine || !doc || to === prefs.transpose) return;
     prefs.transpose = to;
     keep();
-    const pos = player.position, was = player.state;
     let r: Rendered | null;
     try {
       r = engine.load(doc.xml, opts());
@@ -552,20 +580,15 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       return void reload(e);
     }
     if (!r) return;
-    take(r);
-    player.load(events(), marks!.end);
-    player.setRate(prefs.rate);
-    cur = -1;
-    draw(r.pages);
-    applyLoop();
-    player.seek(pos);
-    if (was === "playing") player.play();
-    drawControls();
+    swap(r);
   }
   function take(r: Rendered) {
     marks = timemapMarks(r.timemap, r.expansion);
     names = barNames(doc!.xml, marks.bars);
+    endings = barEndings(doc!.xml, marks.bars);
     meters = barMeters(doc!.xml, marks.bars);
+    unit = tempoUnit(doc!.xml);
+    from = hasTempo(doc!.xml) || (doc!.bpm && !doc!.estimated) ? "mark" : doc!.bpm ? "estimate" : "none";
     midi = r.midi;
     staves = smfStaves(r.midi);
     firstPass = new Map();
@@ -599,7 +622,8 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     if (i === undefined) return showBars(!shown());
     // a bar played twice: the pass being looked at stays when it is the same bar's neighbour in time
     const near = marks!.measures.reduce((best, m, k) => (m.id === id && Math.abs(k - cur) < Math.abs(best - cur) && cur > 0 && marks!.measures[cur].pass === m.pass ? k : best), i);
-    player.seek(marks!.measures[near].t);
+    // with a repeat on: the bar where the repeat plays it
+    player.seek(marks!.measures[looped.find((p) => marks!.measures[p].id === id) ?? near].t);
   });
   // two fingers: the picture follows at once, the engraving when they lift
   let pinch: { d: number; z: number; k: number } | null = null;
@@ -761,7 +785,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       say(""); // the paper has its size only when it is shown
       let r: Rendered | null = null;
       try {
-        r = engine.load(d.xml, opts());
+        r = engine.load(d.xml, opts(d));
       } catch (e) {
         console.error(e);
         engine = null; // loadEngine() makes a new one
@@ -770,12 +794,17 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       doc = d;
       setText(head, d.title);
       setText(by, d.composer ?? "");
-      credit.replaceChildren(...[d.attribution, t("Engraving: Verovio (LGPL-3.0).")].filter(Boolean).map((x) => h("span", {}, x)));
+      credit.replaceChildren(...[d.about, d.attribution, t("Engraving: Verovio (LGPL-3.0).")].filter(Boolean).map((x) => h("span", {}, x)));
       take(r);
       prefs.mute = prefs.mute.filter((x) => x < staves);
       if (prefs.mute.length >= staves) prefs.mute = [];
-      const n = marks!.measures.length;
-      if (prefs.a === null || prefs.b === null || prefs.a >= n || prefs.b >= n || prefs.a > prefs.b) prefs.a = prefs.b = null;
+      if (prefs.from === null && prefs.a != null && prefs.b != null) {
+        const old = marks!.measures.slice(prefs.a, prefs.b + 1).map((m) => m.bar);
+        if (old.length) { prefs.from = Math.min(...old); prefs.to = Math.max(...old); }
+      }
+      delete prefs.a;
+      delete prefs.b;
+      if (prefs.from === null || prefs.to === null || prefs.to >= marks!.bars || prefs.from > prefs.to) prefs.from = prefs.to = null;
       player.load(events(), marks!.end);
       player.setRate(prefs.rate);
       strip.setBars(marks!.measures, names);
@@ -785,7 +814,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       applyLoop();
       checks.set(d.check ?? [], d.bar);
       root.classList.toggle("checking", !!d.check?.length);
-      pic.setCheck(d.check?.length ? new Set(d.check.flatMap((c) => marks!.measures.find((m) => m.bar === c.bar)?.id ?? [])) : null);
+      markChecks();
       share.hidden = !d.written;
       drawStar();
       drawTimes(true);

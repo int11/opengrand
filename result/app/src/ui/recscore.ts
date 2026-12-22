@@ -17,7 +17,7 @@ import { toast } from "./scoreview/parts.ts";
 import type { FileLock } from "./files.ts";
 import { KSO_TEXT } from "./midikso.ts";
 import type { ScoreSource } from "./scorerec.ts";
-import { usbListState } from "./usblist.ts";
+import { usbFilesNow, usbListState } from "./usblist.ts";
 
 /** Strings shown only in states a screen test may not reach (for the translation check). */
 export const REC_SCORE_STRINGS = ["View as score", "Recorder song {n}", "Transcribed score", "Put a USB memory into the piano to read the song.", "This MIDI file could not be read."];
@@ -130,7 +130,7 @@ export async function viewSongAsScore(ctx: AppContext, n: number, btn: HTMLButto
     d.out.textContent = t("Put a USB memory into the piano to read the song.");
     return;
   }
-  await viewAsScore(btn, d, (progress) => pianoSongSource(fa, n, ctx.usbFiles, progress));
+  await viewAsScore(btn, d, async (progress) => pianoSongSource(fa, n, await usbFilesNow(ctx), progress));
 }
 
 /** 「악보로 보기」 on a MIDI or KSO file of the USB memory. */

@@ -130,14 +130,33 @@ test("Korean: composers in the order of their Korean names, found with and witho
   assert.equal(m.pieces().length, 3);
 });
 
-test("the library: order, one line per piece with its license, filters by composer and collection, favorites", async () => {
+test("Everything: the last pieces, the favorites, then well-known easy ones; two pieces of one name show their numbers; collection, number and credit are with the score", async () => {
+  catalog = [
+    ...Array.from({ length: 12 }, (_, i) => piece(`a${i}`, "Anonymous", `Exercise ${i}`, "Exercises", String(i), 1)),
+    piece("h1", "Handel", "Menuet", "Aylesford Pieces", "9", 2), piece("h2", "Handel", "Menuet", "Aylesford Pieces", "14", 2),
+    { ...piece("mutopia-beethoven-woo59", "Beethoven", "Für Elise", "Bagatelles", "WoO 59", 3), license: "CC-BY-SA-4.0", attribution: "Engraved by A. Person (CC BY-SA 4.0)" },
+    piece("og-minuet-g", "Petzold", "Minuet", "", "", 1),
+  ];
+  localStorage.setItem("ca79ng.scoreRecent", JSON.stringify(["a7"]));
+  localStorage.setItem("ca79ng.scoreFavorites", JSON.stringify(["h2", "og-minuet-g"]));
+  const m = await music();
+  assert.deepEqual(m.pieces(), ["a7", "h2", "og-minuet-g", "mutopia-beethoven-woo59", "a0", "a1", "a2", "a3"]);
+  assert.equal(m.q('[data-piece="h2"] .mu-sub').textContent, "Handel · 14 · Level 2");
+  m.q<HTMLButtonElement>('[data-piece="mutopia-beethoven-woo59"] .mu-open').click();
+  await tick(60);
+  const end = document.querySelector(".fv")!.textContent!;
+  assert.match(end, /Bagatelles · WoO 59/);
+  assert.match(end, /Engraved by A\. Person \(CC BY-SA 4\.0\)/);
+});
+
+test("the library: order, one line per piece with composer, level and time, filters by composer and collection, favorites", async () => {
   const m = await music();
   assert.deepEqual(m.pieces(), ["bach-772", "bach-773", "lvb-elise"], "sorted by composer, collection, number");
   assert.ok(m.q(".mu-filters").hidden, "no filters in Everything");
   m.view("scores");
   assert.deepEqual(m.shown(), ["scores"]);
-  assert.equal(m.q('[data-piece="bach-772"] .mu-sub').textContent, "Bach, Johann Sebastian · Inventions BWV 772–786 1 · Level 3");
-  assert.equal(m.q('[data-piece="lvb-elise"] .mu-sub').textContent, "Beethoven, Ludwig van · WoO 59 · Level 2 · CC BY-SA 4.0", "a license that asks for credit is named");
+  assert.equal(m.q('[data-piece="bach-772"] .mu-sub').textContent, "Bach, Johann Sebastian · Level 3");
+  assert.equal(m.q('[data-piece="lvb-elise"] .mu-sub').textContent, "Beethoven, Ludwig van · Level 2", "number and license are with the score");
   assert.equal(m.q('[data-piece="lvb-elise"] img').getAttribute("src"), "score-library/incipits/lvb-elise.svg");
   assert.equal(m.q('[data-piece="lvb-elise"] img').getAttribute("loading"), "lazy");
   // a piece without a picture: the row stays, no broken image

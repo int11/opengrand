@@ -169,9 +169,8 @@ test("pedal: CC 64 down / up become pedal lines under the bass staff, at the sna
     jitter: 10, pedal: [{ q: 0.05, v: 40 }, { q: 0.1, v: 90 }, { q: 0.12, v: 127 }, { q: 1.95, v: 30 }, { q: 2.0, v: 0 }, { q: 2.05, v: 127 }, { q: 7.9, v: 0 }],
   });
   const { xml, transcription } = toMusicXml(rec);
-  assert.deepEqual(transcription.pedals, [{ tick: 0, down: true }, { tick: 24, down: true, change: true }, { tick: 96, down: false }]);
-  assert.equal((xml.match(/<pedal type="start"/g) ?? []).length, 2);
-  assert.equal((xml.match(/<pedal type="stop"/g) ?? []).length, 2);
+  assert.deepEqual(transcription.pedals, [{ tick: 0, down: true }, { tick: 24, down: false }, { tick: 24, down: true }, { tick: 96, down: false }]);
+  assert.deepEqual([...xml.matchAll(/<pedal type="(\w+)" line="yes" sign="no"/g)].map((m) => m[1]), ["start", "stop", "start", "stop"]);
   assert.ok(!toMusicXml(rec, { pedal: false }).xml.includes("<pedal"));
 });
 

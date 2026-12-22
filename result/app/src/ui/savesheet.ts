@@ -1,7 +1,8 @@
 // 「USB로 저장」 - the one sheet that saves a piano song to the USB memory, with the one format list (owner
 // 2026-11-23: one concept, one list everywhere): MID · KSO · MP3 · WAV. It opens from a piano song's ⋯ menu and,
 // with 「저장됨: 피아노 곡 N」 on top, when a recording stops (ui/recorder.ts).
-//   MID / KSO   the piano writes the song as a file at once (24 0A <song> <type>, SONG_nn.MID / .KSO)
+//   MID / KSO   the piano writes the song as a file at once (24 0A <song> <type>, SONG_nn.MID / .KSO; it replaces a
+//               file of that name without a word, so a name that is taken gets a number: SONG_nn_2.MID)
 //   MP3 / WAV   Convert to Audio (ui/audiorec.ts): the piano plays the song once into its audio recorder - it takes
 //               as long as the song, so the sheet shows the time recorded so far and a Cancel
 // The formats offered come from the capability table (ui/songkinds.ts).
@@ -13,7 +14,7 @@ import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
 import { clock } from "./screens/songctl.ts";
 import type { SaveFormat } from "./songkinds.ts";
-import { usbListState } from "./usblist.ts";
+import { usbFilesNow, usbListState } from "./usblist.ts";
 
 /** Strings shown only in a state a screen test does not reach (for the translation check). */
 export const SAVE_SHEET_STRINGS = [
@@ -111,17 +112,23 @@ export function saveSheet(ctx: AppContext, id: string, deps: SaveSheetDeps): Sav
     try {
       if (fmt === "MID" || fmt === "KSO") {
         const what = fmt === "MID" ? t("Save as SMF") : t("Save as KSO");
-        const name = `${base}.${fmt}`;
         say(t("{op}…", { op: what }));
         sync();
         try {
+          const name = freeName(await usbFilesNow(ctx), base, fmt);
           await fa.saveSong(n, name, FILE_TYPE[fmt]);
           say(t("Saved to USB: {name}", { name }));
         } catch (e) {
           return fail(what, e);
         }
       } else {
-        const name = freeName(ctx.usbFiles, base, fmt);
+        let name: string;
+        try {
+          sync();
+          name = freeName(await usbFilesNow(ctx), base, fmt);
+        } catch (e) {
+          return fail(fmt, e);
+        }
         const from = Date.now();
         let ms: number | null = null;
         const show = () => (status.textContent = t("Making {fmt}… {time}", { fmt, time: clock(ms ?? Date.now() - from) }));

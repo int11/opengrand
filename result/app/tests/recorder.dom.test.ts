@@ -331,17 +331,29 @@ async function stock() {
   const music = (v: number) => `F0 40 7F 32 08 02 52 08 7F 0${v} F7`;
   return { ...p, store, ctx, el, music };
 }
+const until = async (ok: () => boolean) => {
+  for (let i = 0; i < 400 && !ok(); i++) await tick(20);
+  assert.ok(ok(), "within 8 s");
+};
 const MODE2 = "F0 40 7F 31 08 02 52 1D 7F 02 F7";
 
 test("recording panel on the stock: Rec needs a song, asks before recording over one, then MusicMode 2 + Music 3; Stop / Play are Music bytes", async () => {
-  const { el, sent, store, music, notify } = await stock();
-  // the piano's song is not known yet: nothing is recorded blindly
+  const { el, sent, store, music, notify, piano } = await stock();
+  // the piano's song is not known yet: nothing is recorded blindly. The songs are read by themselves; this piano says
+  // nothing, so there is a question
   panelBtn(el, "rec").click();
   await tick(10);
+  assert.match(el.querySelector("#rec-note")!.textContent!, /Reading the piano's songs/);
+  assert.equal((el.querySelector("#rec-overwrite") as HTMLElement).hidden, true, "no question while they are read");
+  await until(() => !(el.querySelector("#rec-overwrite") as HTMLElement).hidden);
   const first = el.querySelector("#rec-overwrite") as HTMLElement;
   assert.match(first.textContent!, /have not been read yet/);
   assert.ok(first.querySelector('[data-act="rec-read"]'), "the songs can be read from here");
   assert.equal(first.querySelector('[data-act="rec-confirm"]'), null, "no song to record over yet");
+  // it does not follow into another class, where it covered the end of the list
+  (el.querySelector('.mu-chips [data-view="usb"]') as HTMLElement).click();
+  assert.equal(first.hidden, true);
+  (el.querySelector('.mu-chips [data-view="all"]') as HTMLElement).click();
   assert.ok(!sent.includes(music(3)));
   // choose song 4: MusicMode 2 once, SongSelect; the stock answers with its length (MaxTime 10 52 18, both parts on)
   store.fromWire({ fn: 0x10, v1: 0x52, v2: 0x01, part: 0x7f, data: [0x7f] });
@@ -362,10 +374,11 @@ test("recording panel on the stock: Rec needs a song, asks before recording over
   (over.querySelector('[data-act="rec-cancel"]') as HTMLElement).click();
   assert.equal(over.hidden, true);
   panelBtn(el, "rec").click();
+  const modes = sent.filter((m) => m === MODE2).length;
   (over.querySelector('[data-act="rec-confirm"]') as HTMLElement).click();
   await tick(20);
   assert.ok(sent.includes(music(3)), "record standby");
-  assert.equal(sent.filter((m) => m === MODE2).length, 1, "the mode is not sent again");
+  assert.equal(sent.filter((m) => m === MODE2).length, modes, "the mode is not sent again");
   // the piano's Music report drives the state line
   notify([0x52, 0x08, 0x7f, 3]);
   await tick(5);
@@ -398,8 +411,14 @@ test("recording panel on the stock: Rec needs a song, asks before recording over
   const n = sent.filter((m) => m === music(3)).length;
   panelBtn(el, "rec").click();
   await tick(20);
+  // the piano is asked about the song once more; only its 「no data」 and 0 bars let the standby out
+  assert.equal(sent.at(-1), "F0 40 7F 10 08 02 52 00 7F 00 00 05 F7");
+  assert.equal(sent.filter((m) => m === music(3)).length, n);
+  piano.send(Uint8Array.from([0xf0, 0x40, 0x7f, 0x7e, 0x04, 0x1e, 0x03, 0x00, 0x01, 0x6c, 0xf7]));
+  notify([0x52, 0x18, 0x7f, 0, 0, 0, 0, 0, 0]);
+  await tick(20);
   assert.equal(over.hidden, true);
-  assert.equal(sent.filter((m) => m === music(3)).length, n + 1);
+  assert.equal(sent.at(-1), music(3));
   el.remove();
 });
 
@@ -418,7 +437,7 @@ test("owner 2026-11-23, rule 2: Rec records into an empty piano song chosen by t
   panelBtn(el, "rec").click();
   await wait();
   assert.equal((el.querySelector("#rec-overwrite") as HTMLElement).hidden, true, "nothing is asked while a song is empty");
-  assert.deepEqual(s.asked.at(-1), [0x1e, 0x02, 4, 0, 2], "op select: song 3");
+  assert.deepEqual(s.asked.slice(-3), [[0x1e, 0x02, 4, 0, 2], [0x1e, 0], [0x1e, 1]], "op select: song 3, then - no record control here - what the piano holds now");
   assert.deepEqual(params.at(-1), [0x32, 0x52, 0x08, 3], "Music 3 = record standby");
   assert.match(selected(el)!, /^Song 3/);
   // the piano records in song 3, then stops

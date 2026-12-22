@@ -20,6 +20,8 @@ export interface KeptStore<I extends KeptInfo, D extends object> {
   get(id: string): Promise<{ info: I; data: D } | null>;
   add(info: Omit<I, "id">, data: D): Promise<I>;
   rename(id: string, title: string): Promise<void>;
+  /** some of what the list shows; rejects when it is gone */
+  note(id: string, part: Partial<Omit<I, "id">>): Promise<void>;
   /** other contents under the same id; rejects when it is gone */
   replace(id: string, info: Omit<I, "id">, data: D): Promise<void>;
   remove(id: string): Promise<void>;
@@ -154,13 +156,14 @@ export function keptStore<I extends KeptInfo, D extends object>(idb: IDBFactory 
       changed();
       return info;
     },
-    async rename(id, title) {
+    rename(id, title) { return this.note(id, { title } as Partial<Omit<I, "id">>); },
+    async note(id, part) {
       const found = await tx<boolean>("readwrite", [INFO], (s, box) => {
         const r = s(INFO).get(id) as IDBRequest<I | undefined>;
         r.onsuccess = () => {
           if (!r.result) return;
           box.v = true;
-          s(INFO).put({ ...r.result, title });
+          s(INFO).put({ ...r.result, ...part });
         };
       }, false);
       changed();

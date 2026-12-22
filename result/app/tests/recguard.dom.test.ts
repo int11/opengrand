@@ -248,6 +248,16 @@ test("into the piano: a song recorded into meanwhile is not replaced unasked, ne
   assert.deepEqual(log, ["write", "load 3"]);
 });
 
+test("「Into the piano」 on OpenGrand: a song that filled up since the list was read is passed over", async () => {
+  const log: string[] = [];
+  const { p, q } = await world({ load: async (f: string, n: number) => { log.push(`${f} > ${n + 1}`); } });
+  p.filled.add(2); // recorded there, its notice lost
+  q('[data-file="B.KSO"] [data-act="file-more"]').click();
+  q('[data-file="B.KSO"] [data-act="import"]').click();
+  await tick(150);
+  assert.deepEqual(log, ["B.KSO > 4"]);
+});
+
 test("a USB file renamed to a name with a dot in it keeps its ending", async () => {
   const log: string[][] = [];
   const { q } = await world({ rename: async (...a: string[]) => { log.push(a.slice(0, 2)); } });
@@ -303,6 +313,30 @@ test("the Music tab's stop says that it was replaced", async () => {
   assert.ok(!p.cmds.includes(2));
   assert.equal(await ctx.hush!(), true);
   assert.ok(p.cmds.includes(2));
+});
+
+test("another tab is shown: what the piano plays and records is still known, and ended first", async () => {
+  const { p, ctx, el, to } = await world();
+  await to(1);
+  el.remove();
+  assert.equal(await ctx.hush!(), true);
+  assert.ok(p.cmds.includes(2), "the piano song is stopped");
+  await to(2);
+  assert.equal(ctx.hush!(), null);
+  await to(4); // begun at the piano meanwhile
+  assert.ok(ctx.pianoRec!());
+  ctx.views!.openScore({ kind: "file", name: "x.musicxml", data: new TextEncoder().encode(xmlOf()) });
+  await tick(100);
+  p.midi.length = 0;
+  act("play");
+  await tick(200);
+  assert.deepEqual(p.midi, [], "nothing sounds into it");
+  await to(2);
+  assert.equal(ctx.pianoRec!(), null);
+  // the next Music tab takes over
+  const mine = ctx.hush;
+  document.body.append(musicScreen(ctx.store, ctx));
+  assert.notEqual(ctx.hush, mine);
 });
 
 test("the save sheet makes no file when its stop was replaced", async () => {
@@ -426,7 +460,7 @@ test("two recordings that could not be kept - a long one still being written whe
     s.views.openRecord();
     await tick(40);
     assert.equal(top().dataset.state, "result", "the last one is shown");
-    assert.equal(m.kept.length, 1, "the other one is kept now");
+    assert.equal(m.kept.length, 2, "both are kept now, without a tap");
     await esc();
     assert.equal(m.kept.length, 2);
     s.views.openRecord();

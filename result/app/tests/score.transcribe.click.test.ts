@@ -86,8 +86,8 @@ test("pedal: a quick change is one line ending where the next begins, a real lif
   put(ORIGIN + 4 * bar, 0); put(ORIGIN + 5 * bar, 127); put(ORIGIN + 8 * bar, 0);
   const rec = played(0, 1, undefined, p);
   const tr = transcribe(rec, asApp);
-  assert.deepEqual(tr.pedals.map((x) => [x.tick / 48, x.change ? "change" : x.down ? "down" : "up"]),
-    [[0, "down"], [1, "change"], [2, "change"], [3, "change"], [4, "up"], [5, "down"], [8, "up"]]);
+  assert.deepEqual(tr.pedals.map((x) => [x.tick / 48, x.down ? "down" : "up"]),
+    [[0, "down"], [1, "up"], [1, "down"], [2, "up"], [2, "down"], [3, "up"], [3, "down"], [4, "up"], [5, "down"], [8, "up"]]);
   const types = [...toMusicXml(rec, asApp).xml.matchAll(/<pedal type="(\w+)" line="yes"/g)].map((m) => m[1]);
   assert.deepEqual(types, Array.from({ length: 5 }, () => ["start", "stop"]).flat());
 });

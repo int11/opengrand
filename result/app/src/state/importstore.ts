@@ -10,6 +10,8 @@ import { browserIdb, type KeptInfo, type KeptStore, keptStore } from "./idbkept.
 export interface ImportInfo extends KeptInfo {
   /** what it was, shown in its row: "MusicXML", "MIDI", "KSO", "PDF" …; "audio" */
   from: string;
+  /** its first bars, an SVG (ui/importpictures.ts); "" when they cannot be drawn, unset while nobody tried */
+  picture?: string;
 }
 export interface ImportData { open: Extract<ScoreOpen, { kind: "file" | "source" }> }
 export type ImportStore = KeptStore<ImportInfo, ImportData>;

@@ -7,7 +7,7 @@
 // 0.9 s of work for 125 pieces. A piece without a picture yet shows its title only.
 import { getLang, t } from "../i18n.ts";
 import {
-  collections, FAVORITES_KEY, fetchCatalog, fold, knownIds, type LibraryPiece as Piece, licenseLabel, loadIds, RECENT_KEY, saveIds, sortPieces, toggleId,
+  collections, FAVORITES_KEY, fetchCatalog, searchText, searchWords, knownIds, type LibraryPiece as Piece, loadIds, RECENT_KEY, saveIds, sortPieces, STARTERS, toggleId,
 } from "../score/library.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
@@ -17,7 +17,7 @@ import { importedPane } from "./musicimported.ts";
 import { lastCard } from "./musiclast.ts";
 import { onDispose } from "./scope.ts";
 
-/** In 「Everything」 the library is this many rows (what was played last, the favorites, then the list's start). */
+/** In 「Everything」 the library is this many rows: what was played last, the favorites, then well-known easy pieces (STARTERS). */
 const SHORT = 8;
 /** Rows made at a time in the whole list (789 pieces at once take over a second on a slow tablet). */
 const CHUNK = 40;
@@ -64,7 +64,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   const hay = new Map<string, string>();
   const text = (p: Piece) => {
     let s = hay.get(p.id);
-    if (s === undefined) hay.set(p.id, (s = fold([p.title, p.composer, p.collection, p.number, p.titleKo, p.composerKo, p.titleKo?.replace(/\s+/g, "")].filter(Boolean).join(" "))));
+    if (s === undefined) hay.set(p.id, (s = searchText(p)));
     return s;
   };
 
@@ -87,12 +87,17 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   // in the order people read: by the composer's name as it is written here. Made once per list
   let sorted: Piece[] = [];
   let index = new Map<string, Piece>();
+  /** names two pieces share (「미뉴에트 1」 of Handel's No. 9 and No. 14): their rows show the number too */
+  const twice = new Set<string>();
+  const name = (p: Piece) => `${by(p)}|${title(p)}`;
   const read = () => {
     if (!known || sorted.length) return;
     const names = new Intl.Collator(getLang(), { numeric: true });
     sorted = sortPieces(known);
     if (ko) sorted = sorted.map((p, i) => ({ p, i })).sort((a, b) => names.compare(by(a.p), by(b.p)) || a.i - b.i).map((x) => x.p);
     index = new Map(sorted.map((p) => [p.id, p]));
+    const once = new Set<string>();
+    for (const p of sorted) (once.has(name(p)) ? twice : once).add(name(p));
   };
   const byId = (id: string | undefined) => index.get(id ?? "");
   const last = lastCard(ctx, (id) => {
@@ -119,8 +124,8 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   };
   const row = (p: Piece): HTMLElement => {
     const fav = favs.includes(p.id);
-    // a license that asks for credit is named in the row; its full credit line is shown with the score
-    const sub = [by(p), [p.collection, p.number].filter(Boolean).join(" "), p.difficulty ? t("Level {n}", { n: p.difficulty }) : "", p.seconds ? clock(p.seconds) : "", licenseLabel(p.license)]
+    // what one picks a piece by. Its collection, number and license line are with the score (scoreview: the end of the sheet)
+    const sub = [by(p), twice.has(name(p)) ? p.number : "", p.difficulty ? t("Level {n}", { n: p.difficulty }) : "", p.seconds ? clock(p.seconds) : ""]
       .filter(Boolean).join(" · ");
     return h("div", { class: "mu-row", "data-piece": p.id },
       h("button", { type: "button", class: "mu-open", "data-act": "score-open", onclick: () => open(p) },
@@ -199,7 +204,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
     if (words.length) shown = shown.filter((p) => words.every((w) => text(p).includes(w)));
     hits = shown.length;
     const short = !all && !words.length;
-    if (short) shown = [...new Set([...id(recent), ...id(favs), ...shown])].slice(0, SHORT);
+    if (short) shown = [...new Set([...id(recent), ...id(favs), ...id([...STARTERS]), ...shown])].slice(0, SHORT);
     moreBtn.hidden = !short || sorted.length <= shown.length;
     moreBtn.textContent = t("All {n} pieces of sheet music", { n: sorted.length });
     status.textContent = shown.length || words.length ? "" : favOnly && !favs.length ? t("No favorites yet. Tap ☆ next to a piece.") : t("No piece matches.");
@@ -243,7 +248,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   return {
     card: last.el, el,
     filter(q) {
-      words = fold(q).split(/\s+/).filter(Boolean);
+      words = searchWords(q);
       last.hide(!!words.length);
       draw();
       const own = imported.filter(words);
@@ -256,6 +261,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
       draw();
     },
     refresh() {
+      imported.refresh();
       if (known) recent = knownIds(loadIds(RECENT_KEY), known);
       last.refresh();
       if (!known) return;

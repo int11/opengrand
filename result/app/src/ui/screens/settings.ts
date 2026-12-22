@@ -42,7 +42,7 @@ function appSection(c: AppContext): HTMLElement {
     { class: "card", id: "app-settings" },
     h("h3", {}, t("App & screen")),
     appSelect(t("Language"), LANGS.map((l) => [l.id, l.name] as [string, string]), s.lang, (v) => c.updateSettings({ lang: v as typeof s.lang })),
-    appSelect(t("Startup screen"), TAB_IDS.map((id) => [id, t(TAB_TITLES[id])] as [string, string]), s.startTab, (v) => c.updateSettings({ startTab: v as TabId })),
+    appSelect(t("Startup screen"), TAB_IDS.map((id) => [id, t(TAB_TITLES[id])] as [string, string]), s.startTab, (v) => c.updateSettings({ startTab: v as TabId, startSet: true })),
     ...(app ? [h("label", { class: "row", id: "midi-log-row" }, h("span", {}, t("MIDI log")), log)] : []),
     ...(app?.shell ? [h("div", { class: "list", id: "panel-ui-links" },
       h("button", { class: "item", id: "ui-chooser", onclick: () => app.go("../index.html?stay=1") }, t("UI chooser")),

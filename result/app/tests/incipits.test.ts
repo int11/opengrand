@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { firstBars, shrink } from "../scripts/incipits.ts";
+import { firstBars, shrink } from "../src/score/incipit.ts";
 
 test("firstBars keeps the first measures of every part", () => {
   const m = (n: number) => `<measure number="${n}"><note/></measure>`;

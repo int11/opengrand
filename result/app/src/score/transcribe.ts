@@ -94,8 +94,8 @@ export interface Transcription {
   staves: [QChord[], QChord[]];
   /** quarter beats (index = floor(tick / DIV)) with triplet onsets */
   tripletBeats: Set<number>;
-  /** damper pedal: down, up, and `change` = let go and down again at once (one line ends where the next begins) */
-  pedals: { tick: number; down: boolean; change?: boolean }[];
+  /** damper pedal; a quick change (let go and down again) is an up and a down at one tick */
+  pedals: { tick: number; down: boolean }[];
   /** where each recorded note is written: index in rec.notes, tick of the chord, staff (0 = right). Notes that are part
    * of an ornament are not listed. */
   placed?: { note: number; tick: number; staff: 0 | 1 }[];
@@ -601,13 +601,13 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
       const last = pedals[pedals.length - 1];
       if (!p.down) {
         liftedAt = p.t;
-        if (!last || last.tick !== tick) pedals.push({ tick, down: false });
-        else if (last.change) pedals[pedals.length - 1] = { tick, down: false };
-        else pedals.pop(); // down and up at once: nothing
+        if (last?.down && last.tick === tick) pedals.pop(); // down and up at once: nothing
+        else pedals.push({ tick, down: false });
       } else if (last && !last.down && (last.tick === tick || p.t - liftedAt <= PEDAL_CHANGE_MS)) {
         // on the beat where one of the two is, else where the foot went up
         const on = (tick - shift) % beat === 0 ? tick : last.tick;
-        pedals[pedals.length - 1] = { tick: on, down: true, change: true };
+        last.tick = on;
+        pedals.push({ tick: on, down: true });
       } else pedals.push({ tick, down: true });
     }
   }

@@ -7,7 +7,7 @@
 
 /* ---- head ---- */
 .mu-head { display: flex; flex-wrap: wrap; align-items: center; margin: 0 -12px 0 0; }
-.mu-head h1 { flex: 1 1 auto; margin: 8px 12px 8px 0; font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
+.mu-head h1 { flex: 1 1 auto; margin: 8px 12px 8px 0; font-size: var(--fs-h1); line-height: 1.15; font-weight: 700; letter-spacing: -.02em; }
 .mu-search { display: flex; flex: 1 1 200px; align-items: center; min-width: 0; max-width: 340px; height: 48px; margin: 4px 12px 4px 0; padding: 0 14px; border-radius: 12px; background: var(--s1); color: var(--dim); }
 .mu-search:focus-within { outline: 3px solid var(--teal); }
 .mu-search .pl-ico { width: 20px; height: 20px; margin-right: 10px; }
@@ -46,7 +46,7 @@
 .music .pane-head { margin-top: 0; }
 .music .pane .file-row, .music .pane .song-row { border-top: 0; border-bottom: 1px solid var(--line); }
 .music .file-pick, .music .song-pick { min-height: 60px; }
-.music .file-ext { width: 52px; height: 32px; margin-right: 14px; border: 0; background: var(--s1); font-size: 12px; }
+.music .file-ext { width: 52px; height: 32px; margin-right: 14px; border: 0; background: var(--s1); font-size: var(--fs-cap); }
 /* sound is told from notes by its colour too, not by the words only */
 .file-row[data-kind="audio"] .file-ext { background: var(--deep); color: #fff; }
 /* a name typed in the row's menu */

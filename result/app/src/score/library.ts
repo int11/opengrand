@@ -36,21 +36,14 @@ export interface LibraryPiece {
   composerKo?: string;
   /** written measures (a pickup is not counted, repeats are counted once) */
   bars?: number;
-  /** playing time with repeats, in whole seconds, at the score's tempo mark or a typical tempo - an estimate */
+  /** playing time with repeats, in whole seconds, at `bpm` */
   seconds?: number;
+  /** quarter notes a minute */
+  bpm?: number;
+  /** where `bpm` comes from: "mark" = the edition names it; "estimate" = an average of the publisher's recording or a usual tempo */
+  tempo?: "mark" | "estimate";
   /** the key the piece starts in: "C major", "F# minor", "Bb major" */
   key?: string;
-}
-
-export interface LibraryFilter {
-  composer?: string;
-  collection?: string;
-  /** words to find in composer / title / collection / number and the Korean names - case and accents ignored, every word must match */
-  query?: string;
-  /** keep pieces up to this difficulty (unrated pieces are kept) */
-  maxDifficulty?: number;
-  /** keep only these ids (favorites, recent) - in this order when `sort` is not given */
-  ids?: readonly string[];
 }
 
 const KEY = /^[A-G][#b]? (major|minor)$/;
@@ -83,6 +76,10 @@ export function parseCatalog(json: unknown): LibraryPiece[] {
     if (str(r.composerKo)) p.composerKo = str(r.composerKo);
     if (count(r.bars)) p.bars = count(r.bars);
     if (count(r.seconds)) p.seconds = count(r.seconds);
+    if (count(r.bpm) >= 10 && count(r.bpm) <= 600) {
+      p.bpm = count(r.bpm);
+      p.tempo = r.tempo === "mark" ? "mark" : "estimate";
+    }
     if (KEY.test(str(r.key))) p.key = str(r.key);
     // a file is a relative path inside the app: no scheme, no climbing out
     if (!p.id || !p.composer || !p.title || !p.file || /^[a-z][\w+.-]*:|^\/|(^|\/)\.\.(\/|$)/i.test(p.file) || seen.has(p.id)) continue;
@@ -119,27 +116,13 @@ export function fold(s: string): string {
   return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/ß/g, "ss").toLowerCase();
 }
 
-/** The pieces that pass `f`, in list order (or in `f.ids` order when ids are given). */
-export function filterPieces(pieces: readonly LibraryPiece[], f: LibraryFilter = {}): LibraryPiece[] {
-  const words = fold(f.query ?? "").split(/\s+/).filter(Boolean);
-  const keep = (p: LibraryPiece) => {
-    if (f.composer && p.composer !== f.composer) return false;
-    if (f.collection && p.collection !== f.collection) return false;
-    if (f.maxDifficulty && p.difficulty > f.maxDifficulty) return false;
-    if (words.length) {
-      const hay = fold(`${p.composer} ${p.title} ${p.collection} ${p.number} ${p.composerKo ?? ""} ${p.titleKo ?? ""}`);
-      // Korean titles are typed with and without spaces ("즐거운 농부" / "즐거운농부")
-      const tight = fold(p.titleKo ?? "").replace(/\s+/g, "");
-      if (!words.every((w) => hay.includes(w) || tight.includes(w))) return false;
-    }
-    return true;
-  };
-  if (f.ids) {
-    const byId = new Map(pieces.map((p) => [p.id, p]));
-    return f.ids.map((id) => byId.get(id)).filter((p): p is LibraryPiece => !!p && keep(p));
-  }
-  return pieces.filter(keep);
-}
+/** What a search looks in, folded: title, composer, collection, number and the Korean names. Korean titles are typed
+ *  with and without spaces ("즐거운 농부" / "즐거운농부"). */
+export const searchText = (p: LibraryPiece): string =>
+  fold([p.title, p.composer, p.collection, p.number, p.titleKo, p.composerKo, p.titleKo?.replace(/\s+/g, "")].filter(Boolean).join(" "));
+
+/** The words of a search: a piece is found when its text has every one of them. */
+export const searchWords = (query: string): string[] => fold(query).split(/\s+/).filter(Boolean);
 
 /** Composers with their piece counts, by name. */
 export function composers(pieces: readonly LibraryPiece[]): { composer: string; count: number }[] {
@@ -172,6 +155,21 @@ export function sortPieces(pieces: readonly LibraryPiece[]): LibraryPiece[] {
 export const FAVORITES_KEY = "ca79ng.scoreFavorites";
 export const RECENT_KEY = "ca79ng.scoreRecent";
 export const RECENT_MAX = 20;
+
+/**
+ * What the short list offers after the last pieces and the favorites, instead of the start of the alphabet (Bach's
+ * notebook for everybody). Chosen by hand from the library, two rules: a tune most people have heard, and level 3 or
+ * easier (only the last ones are level 4). The first eight - what a new user sees - go from level 1 to level 3, so both a
+ * beginner and someone who used to play find one; the others take the places of pieces already listed above.
+ */
+export const STARTERS: readonly string[] = [
+  "opentiles-ode-to-joy-full", "og-minuet-g", "opentiles-canon-in-d", // level 1
+  "mutopia-bwv846-1", "mutopia-schumann-op68-10", "mutopia-schumann-op15-07", // 2: Prelude in C, The Happy Farmer, Träumerei
+  "mutopia-beethoven-woo59", "mutopia-satie-gymnopedie-1", // 3: Für Elise, Gymnopédie No. 1
+  "opentiles-twinkle-twinkle", "opentiles-amazing-grace", "mutopia-clementi-op36-1-1", "mutopia-burgmuller-op100-02",
+  "mutopia-tchaikovsky-op39-05", "mutopia-chopin-op28-07", "mutopia-mozart-k545-1", "mutopia-chopin-op28-04",
+  "mutopia-beethoven-op27-2-1", "mutopia-debussy-l75-3", "mutopia-chopin-op9-2", "mutopia-joplin-entertainer", // 4
+];
 
 /** `ids` with `id` added (at the front) or removed. */
 export function toggleId(ids: readonly string[], id: string): string[] {
