@@ -132,7 +132,11 @@ export function readSmf(smf: Uint8Array): { format: number; ppq: number; events:
 const SIG_DEN = [2, 4, 8, 16];
 const BEAT_TICKS = [192, 96, 48, 24];
 const sigByte = (num: number, den: number) => (SIG_DEN.indexOf(den) << 5) | (num - 1);
+/** NaN when the byte names no note value (its top three bits are over 3). */
 const barTicks = (sig: number) => BEAT_TICKS[sig >> 5] * ((sig & 0x1f) + 1);
+
+/** A song ends before this tick: a tempo entry's first byte must not be the list's end mark FC (24 hours at 120 bpm). */
+const END_TICK = 0xfc0000;
 
 /** Convert a Standard MIDI File (format 0 or 1) to a KSO file for 24 09 <song> 03. Throws KsoError. */
 export function smfToKso(smf: Uint8Array, opts: SmfToKsoOptions = {}): KsoResult {
@@ -228,6 +232,9 @@ export function smfToKso(smf: Uint8Array, opts: SmfToKsoOptions = {}): KsoResult
   if (dropped.round) warnings.push("tempo is rounded to whole beats per minute");
   if (dropped.long) warnings.push(`${dropped.long} notes longer than ${MAX_GATE} ticks were shortened`);
 
+  // before the bars are made: a few bytes of MIDI can leave a gap of millions of them
+  if (endTick >= END_TICK) throw new KsoError("size", "the song is too long for a recorder song");
+
   // bars: the time signature in force at each bar start, up to the end of the last event
   const bars: { start: number; sig: number }[] = [];
   {
@@ -255,7 +262,7 @@ export function smfToKso(smf: Uint8Array, opts: SmfToKsoOptions = {}): KsoResult
   }
   const tempoBytes: number[] = [];
   for (const t of list) {
-    if (t.tick >= 0xfc0000) throw new KsoError("size", "the song is too long for a recorder song");
+    if (t.tick >= END_TICK) throw new KsoError("size", "the song is too long for a recorder song");
     tempoBytes.push((t.tick >> 16) & 0xff, (t.tick >> 8) & 0xff, t.tick & 0xff);
     if (t.bpm >= 0xff) tempoBytes.push(0xff, t.bpm - 0xff);
     else tempoBytes.push(t.bpm);
@@ -375,7 +382,12 @@ export function checkKso(kso: Uint8Array): string | null {
     const v = word(off);
     if (v && (v < FILE_HEAD + HEAD || v >= kso.length)) return "settings offset out of range";
   }
-  if (word(0x24) && kso.indexOf(0xfc, word(0x24)) < 0) return "tempo list has no end";
+  if (word(0x24)) {
+    // in the reader's steps: an FC inside an entry does not end the list
+    let p = word(0x24);
+    while (p < kso.length && kso[p] !== 0xfc) p += kso[p + 3] === 0xff ? 5 : 4;
+    if (p >= kso.length) return "tempo list has no end";
+  }
   let any = false;
   for (let slot = 0; slot < SLOTS; slot++) {
     const v = word(0x2c + 4 * slot);
@@ -386,13 +398,20 @@ export function checkKso(kso: Uint8Array): string | null {
     // walk the events: the loader's raw scan must see the same bars and the same end
     let p = v;
     let bars = 0;
+    let ticks = 0;
     for (;;) {
       if (p >= kso.length) return `track ${slot + 1} has no end`;
       const b = kso[p];
       const n = eventLength(kso, p);
       if (!n || p + n > kso.length) return `track ${slot + 1} has an unknown event`;
       if (b === 0xfc) break;
-      if (b === 0xfa) bars += 1;
+      if (b === 0xfa) {
+        const len = barTicks(kso[p + 1]);
+        if (!len) return `track ${slot + 1} has an unknown time signature`;
+        bars += 1;
+        ticks += len;
+        if (ticks >= END_TICK + len) return `track ${slot + 1} is too long`;
+      }
       else if (b === 0xf0 && slot > 1) return `track ${slot + 1} has a parameter event`;
       for (let k = 1; k < n; k++) {
         const c = kso[p + k];
