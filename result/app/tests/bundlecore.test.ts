@@ -277,3 +277,17 @@ test("panel bundle runs on Chrome 71: newer built-ins are polyfilled before load
   assert.ok(q.get("ua"));
   dom.window.close();
 });
+
+test("panel bundle: carries the translations its code asks for, and only those", async () => {
+  const { panelStrings } = await import("../scripts/bundlecore.ts");
+  const { STRINGS } = await import("../src/i18n.strings.ts");
+  // a key put together in the code is not found as text there: panelStrings knows these four places
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const src = new URL("../src/", import.meta.url);
+  const composed = (readdirSync(src, { recursive: true }) as string[]).filter((f) => f.endsWith(".ts") && !f.includes("scoreview"))
+    .flatMap((f) => [...readFileSync(new URL(f.replaceAll("\\", "/"), src), "utf8").matchAll(/\btl?\((`[^`]*\$\{[^`]*`)/g)].map((m) => m[1]));
+  assert.deepEqual([...new Set(composed)].sort(), ["`${EQ_BANDS[band]} frequency`", "`${name} band`", "`User ${k.label.toLowerCase()}`", "`User ${kind.label.toLowerCase()}`"].sort());
+  const s = panelStrings('t("Say \\"hi\\"");t("Volume")');
+  assert.ok("Volume" in s.ko && "Low band" in s.ko && "User tuning" in s.ja);
+  assert.ok("Practice settings" in STRINGS.ko && !("Practice settings" in s.ko));
+});

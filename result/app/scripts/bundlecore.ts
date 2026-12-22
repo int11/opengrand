@@ -34,6 +34,7 @@ import { fileURLToPath } from "node:url";
 import { loaderSource, loadKey, makePackage, panelCheck, screenSource, seqNow, uiConfig, type UiConfig } from "./panelpkg.ts";
 import { encryptUsbBundle, loadUsbKey, usbKeyPath, VERSION_RE } from "./usbbundle.ts";
 import { readZip, writeZip, type NewEntry } from "./zip.ts";
+import { STRINGS } from "../src/i18n.strings.ts";
 import { decodeHeader, estimateTransfer, keyIdHex } from "../src/protocol/panelui.ts";
 
 const APP = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -69,6 +70,24 @@ export function withScreen(js: string): string {
 /** esbuild → classic IIFE (file:// pages cannot load ES modules in the WebView), chrome60
  *  (the stock UI itself needs object spread + async/await, i.e. Chrome ≥ 60 on the panel). */
 export async function buildApp(version: string, ui: UiConfig | null = null): Promise<StagedFile[]> {
+  // twice: the first pass (no translations) shows which texts the panel's code has at all, the second carries the
+  // translations of those only. The one table (src/i18n.strings.ts) also serves the score view and the app's shell.
+  const code = await bundlePanel(version, { ja: {}, ko: {} });
+  const js = await bundlePanel(version, panelStrings(Buffer.from(code.contents).toString("utf8")));
+  return stageApp(js, ui);
+}
+
+/** Keys the code puts together from two texts (ui/tone.ts, ui/vtedit.ts). tests/bundlecore.test.ts looks for others. */
+const COMPOSED = /^User | (band|frequency)$/;
+/** The translations whose English text (the key) stands in `code`, the panel's own bundle: a key passed to t() / tl()
+ *  is a literal there, comes from a table there, or is one of COMPOSED. */
+export function panelStrings(code: string): typeof STRINGS {
+  const plain = code.replace(/\\n/g, "\n").replace(/\\(["'`\\])/g, "$1");
+  const of = (l: "ja" | "ko") => Object.fromEntries(Object.entries(STRINGS[l]).filter(([k]) => COMPOSED.test(k) || plain.includes(k)));
+  return { ja: of("ja"), ko: of("ko") };
+}
+
+async function bundlePanel(version: string, strings: typeof STRINGS) {
   const res = await build({
     absWorkingDir: APP,
     entryPoints: ["src/main.ts"],
@@ -85,9 +104,17 @@ export async function buildApp(version: string, ui: UiConfig | null = null): Pro
     // no sheet music on the panel (src/ui/scoreview): its code stays out of this bundle
     define: { __APP_VERSION__: JSON.stringify(version), __NO_SCORE__: "true" },
     logLevel: "warning",
+    plugins: [{
+      name: "panel-strings",
+      setup: (b) => b.onLoad({ filter: /[\\/]src[\\/]i18n\.strings\.ts$/ }, () => ({ contents: `export const STRINGS = ${JSON.stringify(strings)};`, loader: "ts" })),
+    }],
   });
   const js = res.outputFiles.find((f) => f.path.endsWith(".js"));
   if (!js) throw new Error("esbuild produced no js");
+  return js;
+}
+
+function stageApp(js: { path: string; contents: Uint8Array }, ui: UiConfig | null): StagedFile[] {
   const jsName = js.path.split("/").pop()!;
   const css = Buffer.from(compactCss(sheets(PANEL_SHEETS, APP).toString("utf8")));
   const cssName = `styles-${sha256(css).slice(0, 8).toUpperCase()}.css`;
