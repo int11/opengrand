@@ -77,7 +77,10 @@
 .mu-job .mu-sub.bad { color: var(--warn); white-space: pre-line; }
 .screen.music[data-drop], dialog.mu-import.over { outline: 3px solid var(--teal); outline-offset: 4px; }
 dialog.mu-import.over { outline-offset: -3px; }
-dialog.mu-import { max-width: 560px; max-height: 88vh; overflow-y: auto; }
+/* % and not vh: vh grows with the zoom of <body> (tablet, display scale) and the window would leave the screen */
+dialog.mu-import, dialog.lic { max-height: 88%; overflow-y: auto; }
+/* below 900px they are bottom sheets as wide as the screen, like every dialog.sheet */
+@media (min-width: 900px) { dialog.mu-import { max-width: 560px; } dialog.lic { max-width: 760px; } }
 .mu-import-kind { display: block; width: 100%; padding: 14px 16px; text-align: left; }
 .mu-import-kind b { display: block; font-size: var(--fs-lg); font-weight: 600; }
 .mu-import-kind span { display: block; margin-top: 2px; color: var(--dim); font-size: var(--fs-sub); }
@@ -90,5 +93,4 @@ dialog.mu-import { max-width: 560px; max-height: 88vh; overflow-y: auto; }
 .connect-gate:not([hidden]) ~ * .current-sound { display: none; }
 
 /* ---- open-source licenses (ui/licenses.ts) ---- */
-dialog.lic { max-width: 760px; max-height: 88vh; overflow-y: auto; }
 dialog.lic pre { margin: 12px 0 0; font-size: var(--fs-cap); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }

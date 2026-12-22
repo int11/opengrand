@@ -155,19 +155,21 @@
 .fv button.fv-shut { width: calc(78 * var(--u)); height: calc(78 * var(--u)); padding: 0; border: calc(5 * var(--u)) solid #fff; border-radius: 50%; background: var(--frec); }
 .fv button.fv-shut.stop { display: grid; place-items: center; background: #000; border-color: var(--frec); }
 .fv button.fv-shut.stop::before { content: ""; width: calc(28 * var(--u)); height: calc(28 * var(--u)); border-radius: calc(5 * var(--u)); background: var(--frec); }
-.fv-result { grid-row: 2 / -1; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: calc(14 * var(--u)); min-height: 0; width: 100%; max-width: calc(1100 * var(--u)); margin: 0 auto; padding: 0 clamp(16px, 5vw, 60px) calc(22 * var(--u) + env(safe-area-inset-bottom, 0px)); }
+/* the 6px on top: the name field's focus outline (5px out) would go under the bar */
+.fv-result { grid-row: 2 / -1; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: calc(14 * var(--u)); min-height: 0; width: 100%; max-width: calc(1100 * var(--u)); margin: 0 auto; padding: 6px clamp(16px, 5vw, 60px) calc(22 * var(--u) + env(safe-area-inset-bottom, 0px)); }
 .fv input.fv-name { width: 100%; padding: calc(6 * var(--u)) 0; border: 0; border-bottom: 1px solid var(--fline); border-radius: 0; background: none; font-size: calc(26 * var(--u)); font-weight: 600; font-family: "Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", Batang, "Times New Roman", serif; -webkit-user-select: text; user-select: text; }
 .fv-unsaved { color: #ff9b8a; padding-top: calc(6 * var(--u)); }
 .fv-unsaved:empty { display: none; }
 .fv-hint { color: var(--fdim); padding-top: calc(6 * var(--u)); }
 .fv-preview { align-self: start; max-height: 100%; overflow-x: hidden; overflow-y: auto; border-radius: calc(6 * var(--u)); background: #fff; color: #333; padding: calc(14 * var(--u)) 0; overscroll-behavior: contain; }
 .fv-resacts { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: calc(10 * var(--u)); align-items: start; }
+.fv-resacts > .confirm-ask { grid-column: 1 / -1; margin: 0; }
 .fv-acts { display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)); }
 .fv button.fv-main { padding: 0 calc(26 * var(--u)); background: #fff; color: #000; font-weight: 600; }
 
 /* a wide window on its side: the paper takes the width and the height, the name and what to do with it stand beside it */
 @media (min-width: 1000px) and (min-height: 600px) and (orientation: landscape) {
-  .fv-result { max-width: none; grid-template-columns: minmax(0, 1fr) calc(320 * var(--u)); grid-template-rows: auto minmax(0, 1fr); gap: calc(28 * var(--u)) calc(36 * var(--u)); padding: 0 calc(32 * var(--u)) calc(28 * var(--u)); }
+  .fv-result { max-width: none; grid-template-columns: minmax(0, 1fr) calc(320 * var(--u)); grid-template-rows: auto minmax(0, 1fr); gap: calc(28 * var(--u)) calc(36 * var(--u)); padding: 6px calc(32 * var(--u)) calc(28 * var(--u)); }
   .fv-reshead { grid-column: 2; grid-row: 1; }
   .fv-preview { grid-column: 1; grid-row: 1 / -1; }
   .fv-resacts { grid-column: 2; grid-row: 2; grid-template-columns: minmax(0, 1fr); gap: calc(28 * var(--u)); align-content: start; }
@@ -204,6 +206,9 @@
   .fv-prac { right: 0; bottom: 0; width: 100%; max-width: none; max-height: 82%; border-radius: calc(18 * var(--u)) calc(18 * var(--u)) 0 0; padding-bottom: calc(20 * var(--u) + env(safe-area-inset-bottom, 0px)); }
   .fv-prac select { max-width: none; width: 100%; }
   .fv-l .fv-pill, .fv-r .fv-pill { padding: 0 calc(10 * var(--u)); }
+  /* a name longer than its half (English) takes two lines in the same height */
+  .fv-l { min-width: 0; }
+  .fv button.fv-pill[data-act=hands], .fv button.fv-pill[data-act=loop] { min-width: 0; white-space: normal; word-break: keep-all; text-align: left; line-height: 1.15; }
   .fv-tn { white-space: normal; text-align: center; }
   /* choosing on the paper: the paper is what is needed, playing is not */
   .picking .fv-ctl, .picking .fv-tl { display: none; }
@@ -217,11 +222,22 @@
   .fv-resacts { grid-template-columns: minmax(0, 1fr); }
   .fv-toast { bottom: calc(240 * var(--u)); }
 }
+@media (max-width: 430px) {
+  .fv button.fv-pill { gap: calc(5 * var(--u)); }
+  .fv-l .fv-pill, .fv-r .fv-pill { padding: 0 calc(8 * var(--u)); }
+}
+/* the smallest phones: the words say it, the two pictures go */
+@media (max-width: 380px) {
+  .fv-l .fv-pill .fv-ico { display: none; }
+}
 /* a phone on its side: low bars, so the music keeps its room */
 @media (max-height: 480px) {
   .fv-bottom { padding-top: calc(8 * var(--u)); padding-bottom: calc(6 * var(--u)); }
   .fv button.fv-play { width: calc(48 * var(--u)); height: calc(48 * var(--u)); }
   .fv-prac { bottom: 0; max-height: 100%; }
+  /* no room for one more line: the question lies over the paper, right above the buttons, and nothing moves */
+  .fv-resacts { position: relative; }
+  .fv-resacts > .confirm-ask { position: absolute; right: 0; bottom: 100%; max-width: 100%; margin-bottom: calc(8 * var(--u)); }
 }
 @media (prefers-reduced-motion: reduce) {
   .fv *, .fv-score .fv-top, .fv-score .fv-bottom, .fv-score.bare .fv-top, .fv-score.bare .fv-bottom { transition: none; }
