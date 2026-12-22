@@ -15,7 +15,7 @@ function options(o: LayoutOptions) {
     scale,
     pageWidth,
     // one long page for most pieces (the view scrolls), or pages of the view's height
-    pageHeight: paged ? Math.max(500, Math.min(60000, Math.round((o.pageHeight! * 100) / scale))) : 60000,
+    pageHeight: paged || o.chunkHeight ? Math.max(500, Math.min(60000, Math.round(((paged ? o.pageHeight! : o.chunkHeight!) * 100) / scale))) : 60000,
     adjustPageHeight: !paged,
     transpose: tr ? String(tr) : "", // semitones: Verovio spells the new key itself
     breaks: "auto" as const,
@@ -23,6 +23,7 @@ function options(o: LayoutOptions) {
     pageMarginRight: 40,
     pageMarginTop: 40,
     pageMarginBottom: 40,
+    header: o.noHeader ? ("none" as const) : ("auto" as const),
     footer: "none" as const,
   };
 }

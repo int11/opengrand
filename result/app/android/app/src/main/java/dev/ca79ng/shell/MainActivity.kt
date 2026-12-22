@@ -154,6 +154,13 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Back closes the score or recording view first: each is a history entry of the page (src/ui/scoreview/layers.ts). */
+    @Deprecated("the back callback needs API 33; the manifest does not opt in to it, so this is still called")
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        if (web.canGoBack()) web.goBack() else super.onBackPressed()
+    }
+
     override fun onStop() {
         super.onStop()
         if (BuildConfig.PANEL) return
