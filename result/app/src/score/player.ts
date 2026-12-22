@@ -41,6 +41,7 @@ export class ScorePlayer {
   private i = 0; // the next event
   private pre: ScoreEvent[] = []; // count-in and the start point's pedals, in score ms (before the start point)
   private preI = 0;
+  private count: CountIn | null = null; // the count-in of this start
   private floor = 0; // the start point while a count-in plays (the position shown does not go below it)
   private sentUpTo = -Infinity; // every event at or before this score ms has gone out
   private pos = 0; // score ms, while not playing
@@ -81,7 +82,7 @@ export class ScorePlayer {
   /**
    * Other messages for the same score (a staff muted, the metronome on), keeping the place. `restart` silences the
    * piano and goes on from here (a key the new messages never release must not ring); without it the change only
-   * applies to what has not gone out yet.
+   * applies to what has not gone out yet. A count-in still playing starts over (restart) or goes on to its start point.
    */
   setEvents(events: ScoreEvent[], restart: boolean): void {
     if (this.state !== "playing") {
@@ -89,15 +90,16 @@ export class ScorePlayer {
       return;
     }
     if (restart) {
-      this.pos = this.rawPos();
+      const raw = this.rawPos();
+      this.pos = Math.max(this.floor, raw);
       this.halt();
       this.events = events;
       this.state = "paused";
-      this.start(null);
+      this.start(raw < this.floor ? this.count : null);
       return;
     }
     this.events = events;
-    this.i = this.firstAfter(this.sentUpTo);
+    this.i = this.sentUpTo < this.floor ? this.startIndex(this.floor) : this.firstAfter(this.sentUpTo);
   }
 
   get duration(): number { return this.length; }
@@ -146,6 +148,11 @@ export class ScorePlayer {
     this.set("paused");
   }
 
+  /** What releases the keys and pedals now down, for a piano that did not hear the pause (none: nothing is down). */
+  down(): Uint8Array[] {
+    return this.held.size || this.pedalsDown ? silence(this.held, this.ch) : [];
+  }
+
   stop(): void {
     const was = this.state;
     this.halt();
@@ -173,6 +180,7 @@ export class ScorePlayer {
 
   private start(countIn: CountIn | null): void {
     const pos = this.pos;
+    this.count = countIn;
     this.i = this.startIndex(pos);
     const lead = countIn ? Math.max(0, countIn.ms) : 0;
     this.pre = (countIn?.events ?? []).map((e) => ({ t: pos - lead + e.t, msg: e.msg }));

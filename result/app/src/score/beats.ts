@@ -172,8 +172,8 @@ export function trackBeats(gs: Group[], F: Float64Array[], o: TrackOptions = {})
         const g = z > K.cap ? Math.sqrt(K.cap / z) : 1;
         const kT = (g * a) / S, kP = (g * b) / S;
         let P = h.P + kP * e;
-        if (P < 230 || P > 2600) continue;
-        if (o.known) P = Math.min(o.known.period * 1.9, Math.max(o.known.period / 1.7, P));
+        if (o.known) P = Math.min(o.known.period * 1.9, Math.max(o.known.period / 1.7, P)); // however slow: a dotted beat at 30 is 3 s
+        else if (P < 230 || P > 2600) continue;
         const key = ((cls(P) * 8 + (Math.round(Math.log2(P) * 24) & 7)) * 32 + mode) * 64 + f * 1 + (last % 3 === 0 ? 32 : 0);
         const was = best.get(key);
         if (was && was.c <= c) continue;
@@ -181,6 +181,7 @@ export function trackBeats(gs: Group[], F: Float64Array[], o: TrackOptions = {})
       }
     }
     const all = [...best.values()].sort((u, v) => u.c - v.c || u.pos - v.pos || u.P - v.P);
+    if (!all.length) return []; // no reading fits
     const cnt = new Map<number, number>();
     const next: H[] = [];
     const c0 = all[0].c;

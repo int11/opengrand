@@ -426,7 +426,9 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   } else if (found) time = found;
   else {
     const ternary = compound(mt), period = ternary ? qms * 1.5 : qms;
-    const r = trackBeats(groups, F, { known: { origin: origin!, period }, ternary, apart, rigid: o.follow === false })[0] ?? { pos: [], modes: new Map<number, number>() };
+    const r = trackBeats(groups, F, { known: { origin: origin!, period }, ternary, apart, rigid: o.follow === false })[0]
+      // no reading of the playing: the clock it was given, to the nearest quarter of a beat
+      ?? { pos: groups.map((g) => Math.round(((g.t - origin!) / period) * 4) * 6), modes: new Map<number, number>() };
     time = timing(groups, r, period, ternary ? 18 : DIV, ternary);
     if (o.follow === false) time.tickAt = (t) => ((t - origin!) / qms) * DIV;
   }
