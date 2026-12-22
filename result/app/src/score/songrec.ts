@@ -99,8 +99,8 @@ export function smfToSong(smf: Uint8Array, o: SongScoreOptions = {}): SongScore 
       else map.push({ tick: t.tick, us: t.us, at });
     }
     ms = (tick) => {
-      let i = map.length - 1;
-      while (i > 0 && map[i].tick > tick) i--;
+      let i = 0, hi = map.length;
+      while (hi - i > 1) { const m = (i + hi) >> 1; if (map[m].tick <= tick) i = m; else hi = m; }
       return map[i].at + ((tick - map[i].tick) * map[i].us) / ppq / 1000;
     };
   }

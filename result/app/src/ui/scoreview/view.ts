@@ -482,8 +482,33 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   }
   function relayout() {
     if (!engine || !marks || dead) return;
-    draw(engine.layout(opts()));
+    try {
+      draw(engine.layout(opts()));
+    } catch (e) {
+      return void reload(e);
+    }
     applyLoop();
+  }
+  /** The engine broke down on the open score: once more with a new one. */
+  async function reload(why: unknown) {
+    console.error(why);
+    engine = null;
+    try {
+      const e = await loadEngine();
+      if (dead) return;
+      const r = e.load(doc!.xml, opts());
+      if (!r) throw new Error("not read");
+      engine = e;
+      take(r);
+      cur = -1;
+      draw(r.pages);
+      applyLoop();
+    } catch (e) {
+      console.error(e);
+      if (dead) return;
+      player.pause();
+      say(t("This score could not be read."), true);
+    }
   }
   function setZoom(z: number) {
     const v = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(z * 100) / 100));
@@ -499,7 +524,12 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     prefs.transpose = to;
     keep();
     const pos = player.position, was = player.state;
-    const r = engine.load(doc.xml, opts());
+    let r: Rendered | null;
+    try {
+      r = engine.load(doc.xml, opts());
+    } catch (e) {
+      return void reload(e);
+    }
     if (!r) return;
     take(r);
     player.load(events(), marks!.end);
@@ -712,6 +742,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
         r = engine.load(d.xml, opts());
       } catch (e) {
         console.error(e);
+        engine = null; // loadEngine() makes a new one
       }
       if (!r) return say(t("This score could not be read."), true);
       doc = d;

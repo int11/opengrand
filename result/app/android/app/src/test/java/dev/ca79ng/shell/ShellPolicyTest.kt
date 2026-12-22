@@ -3,6 +3,7 @@ package dev.ca79ng.shell
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,6 +30,14 @@ class ShellPolicyTest {
         assertFalse(l.releaseDue(20_000)) // file chooser, quick switch
         assertFalse(l.onStart()) // nothing to reconnect
         assertFalse(l.releaseDue(40_000)) // a check posted before onStart does nothing
+    }
+
+    @Test fun severalChosenFilesAllArrive() {
+        assertEquals(listOf("a", "b"), ShellPolicy.chosenFiles(true, null, listOf("a", "b")))
+        assertEquals(listOf("a", "b"), ShellPolicy.chosenFiles(true, "a", listOf("a", null, "b", "b")))
+        assertEquals(listOf("a"), ShellPolicy.chosenFiles(true, "a", emptyList()))
+        assertNull(ShellPolicy.chosenFiles<String>(true, null, emptyList()))
+        assertNull(ShellPolicy.chosenFiles(false, "a", listOf("a")))
     }
 
     @Test fun longStopReleasesOnceAndForegroundReconnects() {

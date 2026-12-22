@@ -363,3 +363,28 @@ test("the texts of a kept recording are in every language", async () => {
     assert.deepEqual(i18n.untranslated(lang), []);
   }
 });
+
+test("a kept playing is the user's own when it is written down later: however long, and not for ever", async () => {
+  const { WRITE_LIMIT, rawTake, storedTake, SLOW_NOTES } = await import("../src/ui/scoreview/written.ts");
+  const { recordingOf } = await import("../src/score/capture.ts");
+  await setup();
+  const meter = { bpm: 120, beats: 4, beatType: 4 };
+  const note = (t: number, k: number) => [{ t, msg: Uint8Array.of(0x90, k, 80) }, { t: t + 400, msg: Uint8Array.of(0x80, k, 0) }];
+  const keep = async (events: { t: number; msg: Uint8Array }[], length: number) => {
+    const w = rawTake({ rec: recordingOf(events, { countIn: 0, meter, length }), title: "Long", opts: { meter, origin: 0 } });
+    return (await recordings()!.add({ info: w.info, xml: w.xml, smf: w.smf })).id;
+  };
+  const DAY = 24 * 3600_000;
+  const id = await keep([...note(0, 60), ...note(DAY, 64)], DAY + 1000); // left alone with the recording running
+  assert.match((await storedTake(id))!.xml, /<step>C<[\s\S]*<step>E</);
+  const ms = WRITE_LIMIT.ms;
+  try {
+    WRITE_LIMIT.ms = 20;
+    _setWriteWorkerForTests(() => ({ postMessage() {}, terminate() {} }) as unknown as Worker);
+    const many = await keep(Array.from({ length: SLOW_NOTES }, (_, i) => note(i * 500, 60 + (i % 12))).flat(), SLOW_NOTES * 500);
+    await assert.rejects(storedTake(many), /The playing itself is safe/);
+    assert.ok((await recordings()!.get(many))!.info.raw, "still there to try again");
+  } finally {
+    WRITE_LIMIT.ms = ms;
+  }
+});

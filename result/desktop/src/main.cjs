@@ -59,7 +59,7 @@ function serveApp(root) {
     if (!file) return new Response("not found", { status: 404 });
     try {
       const body = await fs.promises.readFile(file);
-      return new Response(body, { headers: { "content-type": policy.mimeType(file), "cache-control": "no-cache" } });
+      return new Response(body, { headers: policy.headersFor(file) });
     } catch {
       return new Response("not found", { status: 404 });
     }

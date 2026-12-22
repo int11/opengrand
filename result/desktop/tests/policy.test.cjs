@@ -51,6 +51,9 @@ test("app:// requests stay inside the app folder", () => {
   assert.equal(p.resolveAppFile(root, "https://ca79ng/index.html"), null);
   assert.equal(p.mimeType("x/app-1.js"), "text/javascript; charset=utf-8");
   assert.equal(p.mimeType("manifest.webmanifest"), "application/manifest+json");
+  const page = p.headersFor("dist/index.html");
+  assert.equal(page["content-security-policy"], "script-src 'self' 'wasm-unsafe-eval'", "no inline script, no eval");
+  assert.equal(p.headersFor("dist/app-1.js")["content-type"], "text/javascript; charset=utf-8");
 });
 
 test("automation picks only a matching name, never an arbitrary device", () => {

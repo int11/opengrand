@@ -11,6 +11,8 @@ export interface ScoreSource {
   title: string;
   /** what 「MIDI 저장」 saves; default the recording as SMF (capture.ts toSmf) */
   smf?: Uint8Array;
+  /** played by the user: written down however long it is (score/writescore.ts); default when there is no `smf` */
+  own?: boolean;
   /** what kind of score it is, in words; default 「녹음한 악보」 */
   label?: string;
 }
