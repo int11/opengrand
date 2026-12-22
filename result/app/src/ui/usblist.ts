@@ -183,5 +183,5 @@ export function pianoFileName(name: string): string {
   const clean = (x: string) => x.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]+|["*/:<>?\\|]/g, "_");
   const dot = name.lastIndexOf(".");
   const base = clean(dot > 0 ? name.slice(0, dot) : name).trim();
-  return (/[A-Za-z0-9]/.test(base) ? base : "SONG") + (dot > 0 ? clean(name.slice(dot)).trimEnd() : "");
+  return (/[A-Za-z0-9]/.test(base) ? base : "SONG") + (dot > 0 ? clean(name.slice(dot)).replace(/ +$/, "") : "");
 }
