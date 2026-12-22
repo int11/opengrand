@@ -204,6 +204,22 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
     onDispose(() => back.disconnect());
   }
 
+  // a score that plays or a recording that starts there ends what these players have running (never the piano's recording)
+  if (typeof __NO_SCORE__ === "undefined" && ctx.views) {
+    const hush = () => {
+      builtin.stopOwn();
+      return rec.running() ? rec.quiet() : null;
+    };
+    ctx.hush = hush;
+    // the lists use the whole width of a wide window (styles/musicapp.css); the other tabs keep the page's
+    document.body.classList.add("mu-wide");
+    onDispose(() => {
+      if (ctx.hush !== hush) return; // the tab was built again before this one went
+      ctx.hush = undefined;
+      document.body.classList.remove("mu-wide");
+    });
+  }
+
   // files dropped on the screen (desktop, tablet with a file manager beside it) go to the import sheet
   if (typeof __NO_SCORE__ === "undefined" && ctx.views) {
     const over = (on: boolean) => (e: Event) => {

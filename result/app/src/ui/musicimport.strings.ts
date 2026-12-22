@@ -1,4 +1,5 @@
-// Japanese and Korean of the import sheet and the imported scores (musicimport.ts, musicimported.ts, importstore.ts).
+// Japanese and Korean of the import sheet, the imported scores (musicimport.ts, musicimported.ts, importstore.ts), the
+// card of the last score (musiclast.ts) and the wait for a long recording's score (scoreview/).
 // Not in i18n.strings.ts: that table is also in the piano panel's bundle, which has no import and a size limit. A
 // function, not a side effect of loading the module: the panel's bundle would keep the side effect.
 import { STRINGS } from "../i18n.strings.ts";
@@ -19,6 +20,8 @@ export const IMPORT_ROWS: readonly (readonly [string, string, string])[] = [
   ["This browser cannot keep imported scores (no IndexedDB).", "このブラウザは読み込んだ楽譜を保存できません(IndexedDB なし)。", "이 브라우저는 가져온 악보를 저장하지 못합니다(IndexedDB 없음)."],
   ["The browser does not let the app keep imported scores: {e}", "ブラウザが楽譜の保存を許可しません: {e}", "브라우저가 악보 저장을 막았습니다: {e}"],
   ["This device has no room left for the score.", "この端末に楽譜を保存する空きがありません。", "이 기기에 악보를 저장할 공간이 없습니다."],
+  ["from bar {n}", "{n} 小節目から", "{n}마디부터 이어서"],
+  ["Writing the score…", "楽譜にしています…", "악보로 바꾸는 중…"],
   ["The score is no longer there.", "この楽譜はもうありません。", "이 악보는 이제 없습니다."],
 ];
 

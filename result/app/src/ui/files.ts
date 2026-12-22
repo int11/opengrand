@@ -188,6 +188,17 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
   };
   // the search words: the rows whose name holds all of them
   let words: string[] = [];
+  // the file being renamed; its name is typed in the row (the desktop app has no window.prompt). One form for the pane:
+  // what is typed stays when the rows are drawn again
+  let naming: string | null = null;
+  const nameIn = h("input", { type: "text", "aria-label": t("Name") }) as HTMLInputElement;
+  const nameForm = h("form", { class: "mu-naming", onsubmit: (e: Event) => {
+    e.preventDefault();
+    const name = naming!;
+    naming = null;
+    render();
+    rename(name, nameIn.value.trim());
+  } }, nameIn, h("button", { type: "submit", "data-act": "rename-save" }, t("Save")));
   const found = () => ctx.usbFiles.filter((n) => words.every((w) => n.toLowerCase().includes(w)));
   const render = () => {
     const files = ctx.usbFiles;
@@ -197,6 +208,7 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
       return;
     }
     if (open !== null && !files.includes(open)) open = null;
+    const typing = document.activeElement === nameIn;
     if (chosen !== null && !files.includes(chosen)) chosen = null;
     list.replaceChildren(
       ...found().map((name) => {
@@ -218,15 +230,22 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
                 k ? h("span", { class: "file-sub" }, kindText(!notes, !!opts.score)) : null)),
             iconButton("more", t("More"), { class: "row-more", "data-act": "file-more", "aria-expanded": String(isOpen), onclick: () => { open = isOpen ? null : name; render(); } })),
           h("div", { class: "row-acts", hidden: !isOpen },
+            naming === name ? nameForm : null,
             notes && opts.score ? h("button", { "data-act": "usb-score", onclick: (e: Event) => opts.score!(name, e.currentTarget as HTMLButtonElement) }, t("View as score")) : null,
             // the piano takes only its own KSO into a recorder song (24 09: the stock and the OpenGrand cave answer
             // 0xF0 for MID / MP3 / WAV) - no button that can only fail (owner 2026-11-23: 「가져오기 → 곡 1」 on an mp3)
             caps(name)?.intoPiano && opts.intoPiano ? h("button", { "data-act": "import", onclick: () => opts.intoPiano!(name, false) }, t("Into the piano")) : null,
-            h("button", { "data-act": "rename", onclick: () => void rename(name) }, t("Rename")),
+            h("button", { "data-act": "rename", onclick: () => {
+              naming = naming === name ? null : name;
+              nameIn.value = name;
+              render();
+              if (naming) nameIn.select();
+            } }, t("Rename")),
             h("button", { class: "danger", "data-act": "delete", onclick: (e: Event) => del(name, e.currentTarget) }, t("Delete"))),
         );
       }),
     );
+    if (typing) nameIn.focus();
   };
 
   // report: show "reading…" and then the count (tab open, ↻, stick inserted); false after a file operation,
@@ -319,8 +338,7 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
   };
   const stop = () => tp.request(() => stopNow(false), { kind: "stop" }).then(() => {});
 
-  const rename = (name: string) => {
-    const to = typeof prompt === "function" ? prompt(t("New name for {name}", { name }), name) : null;
+  const rename = (name: string, to: string) => {
     if (!to || to === name) return;
     const dir = name.includes("\\") ? name.slice(0, name.lastIndexOf("\\") + 1) : "";
     void run(t("Rename"), () => ctx.files()!.rename(name, to.includes("\\") ? to : dir + to));

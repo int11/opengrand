@@ -13,6 +13,7 @@ import { RATE_MAX, RATE_MIN, ScorePlayer, type CountIn, type PlayerState } from 
 import {
   type Marks, COUNTIN_KEY, beatQ, clickEvents, clickTimes, lastAt, meterOf, mergeEvents, qToMs, smfStaves, smfToEvents, timemapMarks,
 } from "../../score/timeline.ts";
+import { type LastScore, saveLast } from "../../state/lastscore.ts";
 import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
 import { exportFile, exportNames, type Written } from "./exports.ts";
@@ -38,6 +39,8 @@ export interface ScoreDoc {
   keep?: () => Promise<boolean>;
   /** start at this drawn bar (0-based) */
   bar?: number;
+  /** what the Music tab's card offers to go on with */
+  last?: Omit<LastScore, "hash">;
 }
 
 export interface ScoreView {
@@ -66,6 +69,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   const view = loadViewPrefs();
   let firstPass = new Map<string, number>(); // drawn bar -> its first place in the playing order
   let cur = -1; // the bar at the playing position (playing order)
+  let moved = false; // since it was opened: only then the bar it is left at is a new one
   let page = 0; // page layouts: the first page shown
   let spread = 1;
   let laidW = 0, laidH = 0;
@@ -229,8 +233,18 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     turner.cancel();
     if (!session()) toast(t("Not connected: the score plays without sound."));
     prac.toggle(false);
-    player.play(countIn());
+    // a piano song or a USB file still playing ends first; a second tap meanwhile takes the play back
+    if (waiting) return void (waiting = null);
+    const quiet = ctx.hush?.();
+    if (!quiet) return player.play(countIn());
+    const me1 = (waiting = {});
+    void quiet.catch((e) => console.warn("[score]", e)).then(() => {
+      if (waiting !== me1) return;
+      waiting = null;
+      if (!dead && marks && !document.hidden) player.play(countIn());
+    });
   }
+  let waiting: object | null = null;
   function stepBar(d: -1 | 1) {
     if (!marks) return;
     const l = marks.measures;
@@ -247,6 +261,15 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     drawControls();
   }
   const keep = () => savePrefs(hash, prefs);
+  /** Keep the bar it is left at (played to its end: none), for 「from bar n」 on the Music tab's card. */
+  function remember(ended = false) {
+    if (!(moved || ended) || !marks || dead) return;
+    const bar = ended ? 0 : marks.measures[cur]?.bar ?? 0;
+    if (bar === (prefs.bar ?? 0)) return;
+    prefs.bar = bar || undefined;
+    prefs.barName = bar ? String(names[bar] ?? bar + 1) : undefined;
+    keep();
+  }
   function applyLoop() {
     const ms = marks?.measures;
     const on = !!ms && prefs.a !== null && prefs.b !== null;
@@ -299,6 +322,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       keepInView(true);
     } else showBars(true);
     if (s === "stopped") pic.silence();
+    if (!on) remember(s === "stopped");
   }
   function drawStar() {
     star.hidden = !doc?.piece;
@@ -326,6 +350,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     const i = lastAt(marks.measures, ms + 0.5);
     const m = marks.measures[Math.max(0, i)];
     if (i !== cur) {
+      moved ||= cur >= 0;
       cur = Math.max(0, i);
       strip.setPos(cur);
       pic.setBar(m?.id ?? null);
@@ -613,12 +638,17 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   }
 
   // ---- life ----
-  const onVis = () => { if (document.hidden) player.pause(); };
-  const onLeave = () => player.pause();
+  const onLeave = () => {
+    waiting = null;
+    player.pause();
+    remember();
+  };
+  const onVis = () => { if (document.hidden) onLeave(); };
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("pagehide", onLeave);
 
   const me: Mounted = mountView(root, () => {
+    remember();
     dead = true;
     player.stop();
     turner.cancel();
@@ -691,7 +721,9 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       drawControls();
       const start = d.bar === undefined ? 0 : Math.max(0, marks!.measures.findIndex((m) => m.bar === d.bar));
       player.seek(marks!.measures[start]?.t ?? 0);
+      moved = false;
       if (!start) paper.scrollTop = 0;
+      if (d.last) saveLast({ ...d.last, hash });
     },
     close: () => me.close(),
   };

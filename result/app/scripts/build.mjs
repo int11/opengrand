@@ -15,7 +15,7 @@ const DIST = process.env.CA79_DIST || "dist"; // tests build into a temporary fo
 mkdirSync(DIST, { recursive: true });
 // drop the previous build's hashed files (and the old unhashed names)
 for (const f of readdirSync(DIST)) {
-  if (/^(app|styles|score-engine|score-verovio|audio-worker|audio-ort)(-[\w]+)?\.(js|mjs|css|wasm)(\.map)?$/.test(f)) rmSync(join(DIST, f));
+  if (/^(app|styles|score-engine|score-verovio|score-worker|audio-worker|audio-ort)(-[\w]+)?\.(js|mjs|css|wasm)(\.map)?$/.test(f)) rmSync(join(DIST, f));
 }
 
 // The score engine is its own file, loaded by the app only when a score is opened (src/score/load.ts); the app names
@@ -71,6 +71,20 @@ const models = Object.values(AUDIO_MODELS).filter((m) => m.files.every((f) => ex
 for (const f of [...readdirSync("audio-models").filter((f) => f.endsWith(".txt")), ...models.flatMap((m) => m.files)]) copyFileSync(join("audio-models", f), join(DIST, "audio-models", f));
 writeFileSync(join(DIST, "audio-models", "models.json"), JSON.stringify(models.map((m) => m.id)));
 
+// writing a long recording down as a score, beside the page (src/ui/scoreview/written.ts); fetched on use, not precached
+const wrt = await build({
+  entryPoints: ["src/score/writeworker.ts"],
+  bundle: true,
+  format: "iife",
+  target: ["es2020", "chrome80"],
+  minify: true,
+  outdir: DIST,
+  entryNames: "score-worker-[hash]",
+  metafile: true,
+  logLevel: "warning",
+});
+const writeJs = basename(Object.keys(wrt.metafile.outputs).find((f) => f.endsWith(".js")));
+
 const res = await build({
   entryPoints: ["src/main.ts"],
   bundle: true,
@@ -82,7 +96,7 @@ const res = await build({
   entryNames: "app-[hash]",
   metafile: true,
   logLevel: "info",
-  define: { __APP_VERSION__: JSON.stringify(pkg.version), __SCORE_ENGINE__: JSON.stringify(`./${engineJs}`), __AUDIO_WORKER__: JSON.stringify(`./${workerJs}`), __AUDIO_WASM__: JSON.stringify(`./${ortWasm}`) },
+  define: { __APP_VERSION__: JSON.stringify(pkg.version), __SCORE_ENGINE__: JSON.stringify(`./${engineJs}`), __SCORE_WORKER__: JSON.stringify(`./${writeJs}`), __AUDIO_WORKER__: JSON.stringify(`./${workerJs}`), __AUDIO_WASM__: JSON.stringify(`./${ortWasm}`) },
 });
 const appJs = basename(Object.keys(res.metafile.outputs).find((f) => f.endsWith(".js")));
 

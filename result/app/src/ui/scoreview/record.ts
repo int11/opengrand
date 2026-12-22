@@ -23,7 +23,7 @@ import { roll } from "./roll.ts";
 import { layoutFor, sheet } from "./sheet.ts";
 import { canSendToPiano, sendToPiano } from "./topiano.ts";
 import type { ScoreDoc } from "./view.ts";
-import { keepTake, originOf, stamp, takeSummary, writeDown, type Take } from "./written.ts";
+import { keepTake, originOf, retitle, slow, stamp, takeSummary, writeDown, writeDownAsync, type Take } from "./written.ts";
 
 const REC_KEY = "ca79ng.scoreRec";
 interface RecPrefs { metronome: boolean; countIn: boolean; bpm: number; beats: number; beatType: number }
@@ -55,6 +55,8 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   let t0 = 0, lead = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
   let res: Result | null = null;
+  let writing: ScoreSource | null = null; // a long one on its way to becoming `res`
+  let starting = false;
   let dead = false;
 
   const clicker = new RecClicker({
@@ -133,7 +135,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     h("div", { class: "fv-resacts" },
       h("div", { class: "fv-acts" }, saveBtn, btn("rec-open", t("Open as score"), () => {
         if (!res) return;
-        openScore({ xml: res.take.xml, title: res.take.title, written: res.take }, () => { if (!dead) void engrave(); });
+        openScore({ xml: res.take.xml, title: res.take.title, written: res.take, last: res.id ? { kind: "recording", id: res.id } : undefined }, () => { if (!dead) void engrave(); });
       })),
       h("div", { class: "fv-acts" }, btn("rec-xml", exportNames().xml, file("xml")), btn("rec-mid", exportNames().mid, file("mid")), pianoBtn),
       h("div", { class: "fv-acts" }, againBtn, dropBtn)));
@@ -147,12 +149,13 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     if (!res || res.id) return run();
     confirmTap(e.currentTarget, question, run);
   }
-  function state(s: "setup" | "countin" | "rec" | "result") {
+  function state(s: "setup" | "countin" | "rec" | "writing" | "result") {
     root.dataset.state = s;
     mid.hidden = foot.hidden = s === "result";
     result.hidden = s !== "result";
     const on = s === "countin" || s === "rec";
-    hint.hidden = on;
+    hint.hidden = on || s === "writing";
+    shutter.hidden = opts.hidden = s === "writing";
     opts.classList.toggle("off", on);
     for (const c of opts.querySelectorAll<HTMLInputElement>("button, input, select")) c.disabled = on;
     if (!on) setBpm(prefs.bpm);
@@ -160,6 +163,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     shutter.setAttribute("aria-label", on ? t("Stop") : t("Start recording"));
     awake.set(on);
     if (s === "setup") setText(title, t("New recording"));
+    if (s === "writing") setText(title, t("Writing the score…"));
     if (s === "result") setText(title, "");
     if (!on) setText(count, "");
   }
@@ -182,8 +186,18 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     setText(title, t("Recording · {time} · {n} notes", { time: mmss(at - lead), n: live.count }));
   };
   function start() {
-    if (cap) return;
+    if (cap || starting) return;
     if (!session()) return toast(t("Connect to the piano to record."));
+    // a piano song or a USB file still playing ends first, or it would be under the playing
+    const quiet = ctx.hush?.();
+    if (!quiet) return begin();
+    starting = true;
+    void quiet.catch((e) => console.warn("[record]", e)).then(() => {
+      starting = false;
+      if (!dead && session()) begin();
+    });
+  }
+  function begin() {
     meter = { bpm: prefs.bpm, beats: prefs.beats, beatType: prefs.beatType };
     const countInBars = prefs.countIn ? 1 : 0;
     lead = countInBars * barMs(meter);
@@ -198,9 +212,9 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     timer = setInterval(tick, 50);
     tick();
   }
-  /** End the recording and write it down; false = nothing was played. */
-  function finish(): boolean {
-    if (!cap) return false;
+  /** End the recording; null = nothing was played. */
+  function end(): ScoreSource | null {
+    if (!cap) return null;
     const c = cap;
     cap = null;
     ctx.midi.removeEventListener("midi", onMidi);
@@ -209,16 +223,33 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     if (timer) clearInterval(timer);
     timer = null;
     const rec = c.stop();
-    if (!rec.notes.length) return false;
+    if (!rec.notes.length) return null;
     // neither clicks nor a count-in: the player followed no tempo, so the setup's bpm is only a guess (score/transcribe.ts free)
-    const src: ScoreSource = { rec, title: t("Recording {date}", { date: stamp(new Date()) }), opts: { follow: true, meter, origin: originOf(rec, meter, prefs.metronome), free: !prefs.metronome && rec.countIn <= 0 } };
+    return { rec, title: t("Recording {date}", { date: stamp(new Date()) }), opts: { follow: true, meter, origin: originOf(rec, meter, prefs.metronome), free: !prefs.metronome && rec.countIn <= 0 } };
+  }
+  /** End the recording, or the wait for its score, with the result at once; false = there is none. */
+  function finish(): boolean {
+    const src = writing ?? end();
+    writing = null;
+    if (!src) return false;
     res = { src, take: writeDown(src), id: null };
     return true;
   }
   function stop() {
-    if (finish()) return showResult();
-    setup();
-    toast(t("Nothing was recorded."));
+    const src = end();
+    if (!src) {
+      setup();
+      return toast(t("Nothing was recorded."));
+    }
+    writing = src;
+    if (!slow(src)) return void (finish() && showResult());
+    state("writing");
+    void writeDownAsync(src).then((take) => {
+      if (writing !== src) return; // the view was closed, or the page went away: finished there
+      writing = null;
+      res = { src, take, id: null };
+      showResult();
+    });
   }
 
   function showResult() {
@@ -265,10 +296,8 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
       if (res && !name) nameIn.value = res.take.title;
       return;
     }
-    const created = res.take.info.created;
     res.src = { ...res.src, title: name };
-    res.take = writeDown(res.src); // the title is written in the files too
-    res.take.info.created = created;
+    res.take = retitle(res.take, name); // the title is written in the files too
     if (res.id) await recordings()?.rename(res.id, name).catch(() => toast(t("The recording could not be saved.")));
   }
   function keepNow(r: Result): Promise<boolean> {
@@ -293,24 +322,40 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
 
   /** What is on the way out and not kept yet is kept. */
   function keepOnLeave() {
-    finish();
+    const src = writing ?? end();
+    writing = null;
+    if (src && slow(src)) return void keepLater(src);
+    if (src) res = { src, take: writeDown(src), id: null };
     const name = nameIn.value.trim();
     if (res && !result.hidden && name && name !== res.take.title) void rename();
-    const r = res;
-    if (!r || r.id) return;
+    if (res && !res.id) keepAway(res);
+  }
+  /** A long one is written down after the view has closed - at once should the page go away meanwhile. */
+  function keepLater(src: ScoreSource) {
+    let done = false;
+    const have = (take: Take) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("pagehide", now);
+      keepAway({ src, take, id: null });
+    };
+    const now = () => have(writeDown(src));
+    window.addEventListener("pagehide", now);
+    void writeDownAsync(src).then(have);
+  }
+  function keepAway(r: Result) {
     draft = r; // until it is known to be kept
     void keepNow(r).then((ok) => {
       if (ok && draft === r) draft = null;
       toast(ok ? t("Saved to recordings.") : t("The recording is kept until the app closes. Open Record to see it again."), 5000);
     });
   }
-  const onLeave = () => { if (cap && finish()) showResult(); if (res && !res.id && recordings()) void keepNow(res).then(() => { if (!dead) drawSaved(); }); };
+  const onLeave = () => { if ((cap || writing) && finish()) showResult(); if (res && !res.id && recordings()) void keepNow(res).then(() => { if (!dead) drawSaved(); }); };
   window.addEventListener("pagehide", onLeave);
 
   const me = mountView(root, () => {
     keepOnLeave();
     dead = true;
-    if (cap) finish();
     if (timer) clearInterval(timer);
     live.stop();
     awake.dispose();

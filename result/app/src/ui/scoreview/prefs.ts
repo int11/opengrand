@@ -22,7 +22,9 @@ export function scoreHash(xml: string): string {
 }
 
 /** What is kept per score. `mute` = staves left out (0 = top), a / b = bars (0-based). */
-export interface ScorePrefs { rate: number; transpose: number; mute: number[]; a: number | null; b: number | null; used?: number }
+export interface ScorePrefs { rate: number; transpose: number; mute: number[]; a: number | null; b: number | null;
+  /** the bar it was left at (0-based, as drawn; not kept for the first one) and the number the score prints there */
+  bar?: number; barName?: string; used?: number }
 const PREFS_KEY = "ca79ng.scorePrefs";
 const PREFS_MAX = 40;
 export const DEFAULT_PREFS: ScorePrefs = { rate: 1, transpose: 0, mute: [], a: null, b: null };
@@ -38,6 +40,7 @@ export function loadPrefs(hash: string): ScorePrefs {
     mute: Array.isArray(p.mute) ? p.mute.filter((x) => Number.isInteger(x) && x >= 0 && x < 64) : [],
     a: bar(p.a),
     b: bar(p.b),
+    ...(bar(p.bar) ? { bar: p.bar, barName: String(p.barName ?? p.bar! + 1) } : {}),
   };
 }
 

@@ -49,6 +49,9 @@
 .music .file-ext { width: 52px; height: 32px; margin-right: 14px; border: 0; background: var(--s1); font-size: 12px; }
 /* sound is told from notes by its colour too, not by the words only */
 .file-row[data-kind="audio"] .file-ext { background: var(--deep); color: #fff; }
+/* a name typed in the row's menu */
+.mu-naming { display: flex; flex: 1 0 100%; padding: 0 3px 6px; }
+.mu-naming input { flex: 1; min-width: 0; min-height: 44px; margin-right: 8px; }
 .file-txt { display: block; flex: 1; min-width: 0; }
 .file-txt > .file-name { display: block; }
 .file-sub { display: block; margin-top: 2px; color: var(--dim); font-size: var(--fs-sub); }

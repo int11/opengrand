@@ -54,6 +54,22 @@ function drawNotes(box: HTMLElement, path: string): void {
   box.replaceChildren(svg);
 }
 
+/** Draw the notes of the recording `id` into `box`. */
+export async function drawRecording(box: HTMLElement, id: string): Promise<void> {
+  let path = pictures.get(id);
+  if (path === undefined) {
+    try {
+      const r = await recordings()!.get(id);
+      path = r ? notesPath(r.smf) : "";
+    } catch (e) {
+      console.error(e);
+      path = "";
+    }
+    pictures.set(id, path);
+  }
+  drawNotes(box, path);
+}
+
 export interface RecsPane {
   el: HTMLElement;
   /** only the recordings whose title or key holds these words; how many (null: not read yet) */
@@ -72,25 +88,11 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
   };
   const failed = (e: unknown) => say((e as Error)?.message || String(e));
 
-  const load = async (box: HTMLElement, id: string) => {
-    let path = pictures.get(id);
-    if (path === undefined) {
-      try {
-        const r = await store!.get(id);
-        path = r ? notesPath(r.smf) : "";
-      } catch (e) {
-        console.error(e);
-        path = "";
-      }
-      pictures.set(id, path);
-    }
-    drawNotes(box, path);
-  };
   const seen = typeof IntersectionObserver === "function"
     ? new IntersectionObserver((es) => {
       for (const e of es) if (e.isIntersecting) {
         seen!.unobserve(e.target);
-        void load(e.target as HTMLElement, (e.target as HTMLElement).dataset.pic!);
+        void drawRecording(e.target as HTMLElement, (e.target as HTMLElement).dataset.pic!);
       }
     }, { rootMargin: "300px" })
     : null;
@@ -115,7 +117,7 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
   const row = (r: RecordingInfo): HTMLElement => {
     const box = h("span", { class: "mu-inc mu-notes", "data-pic": r.id });
     if (seen) seen.observe(box);
-    else void load(box, r.id);
+    else void drawRecording(box, r.id);
     return make({
       id: r.id, title: r.title, picture: box, acts: ["rec-open", "rec-more"],
       sub: [day(r.created), t("{n} bars", { n: r.bars }), keyWord(r.key), clock(r.durationMs)].filter(Boolean).join(" · "),

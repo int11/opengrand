@@ -7,6 +7,7 @@ import { staffSmf } from "./fixtures/smf2.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 
+(globalThis as unknown as Record<string, unknown>).MutationObserver ??= (window as unknown as { MutationObserver: unknown }).MutationObserver;
 const { musicScreen, _resetMusicForTests } = await import("../src/ui/screens/music.ts");
 const { _resetMusicScoresForTests } = await import("../src/ui/musicscores.ts");
 const { IMPORTERS, takerOf } = await import("../src/ui/musicimport.ts");
@@ -233,4 +234,61 @@ test("no score view: no import; Japanese and Korean are complete", async () => {
   m.press('[data-act="import"]');
   assert.deepEqual([...document.querySelectorAll("#import-sheet .mu-import-kind b")].map((b) => b.textContent), ["악보 파일", "피아노 음원"]);
   assert.ok(byText(m.q("#import-sheet"), "button", "닫기"));
+});
+
+test("the card goes on with an imported score where it was left, under its name in the list; gone when it is deleted", async () => {
+  const m = await music();
+  await m.pick(file("waltz.musicxml", xmlOf("Inside", ["1", "2", "3"])));
+  m.act("next");
+  await m.back();
+  assert.ok(!m.q(".mu-last").hidden);
+  assert.equal(m.q(".mu-cap-name").textContent, "Inside");
+  assert.equal(m.q(".mu-cap-sub").textContent, "MusicXML · from bar 2");
+  await importStore().rename((await importStore().list())[0].id, "Mine");
+  await tick(20);
+  assert.equal(m.q(".mu-cap-name").textContent, "Mine");
+  m.press('[data-act="score-last"]');
+  await tick(40);
+  assert.equal(top().querySelector(".fv-tt")!.textContent, "Mine");
+  assert.equal(m.q("#fv-bar").textContent, "Bar 2");
+  await m.back();
+  m.press('[data-act="import-open"]');
+  await tick(40);
+  assert.equal(m.q("#fv-bar").textContent, "Bar 1", "a row opens it at its start");
+  await m.back();
+  await importStore().remove((await importStore().list())[0].id);
+  await tick(20);
+  assert.ok(m.q(".mu-last").hidden);
+});
+
+test("a converter's bar is where it opens this time, and is not kept", async () => {
+  IMPORTERS.push({ ...converter(), mount(done) {
+    const el = document.createElement("div");
+    el.id = "conv";
+    el.onclick = () => done({ kind: "file", name: "Etude.musicxml", data: new TextEncoder().encode(xmlOf("E")), bar: 2 }, "PDF");
+    return { el, add() {}, dispose() {} };
+  } });
+  const m = await music();
+  m.press('[data-act="import"]');
+  m.press('[data-kind="sheet"]');
+  m.q("#conv").click();
+  await tick(40);
+  assert.equal(m.q("#fv-bar").textContent, "Bar 3");
+  const [i] = await importStore().list();
+  assert.ok(!("bar" in (await importStore().get(i.id))!.data.open));
+});
+
+test("the players of this tab are ended through ctx.hush while the tab is there", async () => {
+  const { createScope, inScope } = await import("../src/ui/scope.ts");
+  const s = await setup();
+  const a = createScope(), b = createScope();
+  inScope(a, () => musicScreen(s.ctx.store, s.ctx));
+  assert.equal(s.ctx.hush!(), null, "nothing plays");
+  assert.ok(document.body.classList.contains("mu-wide"));
+  // the next screen is built before this one is disposed
+  inScope(b, () => musicScreen(s.ctx.store, s.ctx));
+  a.dispose();
+  assert.ok(s.ctx.hush && document.body.classList.contains("mu-wide"));
+  b.dispose();
+  assert.ok(!s.ctx.hush && !document.body.classList.contains("mu-wide"));
 });

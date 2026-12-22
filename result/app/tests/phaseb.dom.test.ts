@@ -235,9 +235,21 @@ test("USB file manager lists files, deletes / renames by name, formats, reports 
   const names = () => [...el.querySelectorAll(".file-row")].map((n) => n.getAttribute("data-file"));
   assert.deepEqual(names(), ["A.MID", "LONG_NAME_FOR_TWO_PACKETS.MID", "C.MID"]);
 
-  (el.querySelector('[data-file="C.MID"] [data-act="rename"]') as HTMLElement).click(); // prompt() returns the default -> no change
-  (globalThis as unknown as { prompt: () => string }).prompt = () => "Z.MID";
-  (el.querySelector('[data-file="C.MID"] [data-act="rename"]') as HTMLElement).click();
+  const before = sent.length;
+  const renameTo = async (to: string) => {
+    (el.querySelector('[data-file="C.MID"] [data-act="rename"]') as HTMLElement).click();
+    const form = el.querySelector('[data-file="C.MID"] .mu-naming')!;
+    const field = form.querySelector("input")!;
+    assert.equal(field.value, "C.MID");
+    field.value = to;
+    form.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event("submit", { bubbles: true, cancelable: true }));
+    assert.equal(el.querySelector(".mu-naming"), null);
+    await tick(20);
+  };
+  await renameTo("C.MID");
+  await renameTo("  ");
+  assert.equal(sent.length, before, "the same name, no name: nothing is sent");
+  await renameTo("Z.MID");
   await tick(40);
   assert.ok(sent.includes("acked: end of list"), "24 1F acknowledged (the stock unbinds otherwise)");
   assert.ok(sent.includes("F0 40 7F 24 08 02 07 F7"), "rename by name (24 07), which the stock answers");

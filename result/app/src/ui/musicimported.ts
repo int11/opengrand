@@ -13,11 +13,14 @@ import { onDispose } from "./scope.ts";
 /** In 「Everything」 only the newest ones. */
 const SHORT = 3;
 
-/** What is opened, under the name the user gave it. A MusicXML file that names itself keeps its own name inside. */
-export function renamed(open: Extract<ScoreOpen, { kind: "file" | "source" }>, title: string): ScoreOpen {
-  if (open.kind === "source") return { kind: "source", source: { ...open.source, title } };
-  return { ...open, name: title + (/\.[^.]+$/.exec(open.name)?.[0] ?? "") };
+/** The kept score `id` under the name it has in the list, or null when it is no longer there. */
+export async function keptOpen(id: string, bar?: number): Promise<ScoreOpen | null> {
+  const got = await importStore().get(id);
+  if (!got) return null;
+  const { open } = got.data, { title } = got.info;
+  return open.kind === "source" ? { kind: "source", source: { ...open.source, title }, kept: id, bar } : { ...open, title, kept: id, bar };
 }
+export const importKind = (r: ImportInfo): string => (r.from === "audio" ? t("Piano audio") : r.from);
 
 export interface ImportedPane {
   el: HTMLElement;
@@ -44,25 +47,24 @@ export function importedPane(ctx: AppContext, d: { more(): void; changed(): void
     say((e as Error)?.message || String(e));
     el.hidden = false;
   };
-  const kindOf = (r: ImportInfo) => (r.from === "audio" ? t("Piano audio") : r.from);
   const open = async (r: ImportInfo) => {
     try {
-      const got = await store.get(r.id);
+      const got = await keptOpen(r.id);
       if (!got) return failed(new Error(t("The score is no longer there.")));
-      ctx.views!.openScore(renamed(got.data.open, got.info.title));
+      ctx.views!.openScore(got);
     } catch (e) {
       failed(e);
     }
   };
   const make = keptRows(rows, "data-import");
-  const match = () => infos.filter((r) => words.every((w) => fold(`${r.title} ${kindOf(r)}`).includes(w)));
+  const match = () => infos.filter((r) => words.every((w) => fold(`${r.title} ${importKind(r)}`).includes(w)));
   const draw = () => {
     const hit = match();
     const shown = all || words.length ? hit : hit.slice(0, SHORT);
     rows.replaceChildren(...shown.map((r) => make({
       id: r.id, title: r.title, acts: ["import-open", "import-more"],
       sub: new Date(r.created).toLocaleDateString(getLang(), { month: "short", day: "numeric" }),
-      picture: h("span", { class: "mu-inc mu-kind", "data-none": "1" }, kindOf(r)),
+      picture: h("span", { class: "mu-inc mu-kind", "data-none": "1" }, importKind(r)),
       open: () => void open(r),
       rename: (to) => void store.rename(r.id, to).catch(failed),
       ask: t("Delete the score {name}?", { name: r.title }),

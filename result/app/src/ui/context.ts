@@ -35,6 +35,9 @@ export interface AppContext {
   showTab?(id: string): void;
   /** the full-screen score and recording views; unset where there is no score view (the panel) */
   views?: FullViews;
+  /** end what the piano or the panel plays (a piano song, a USB file, a built-in song) before this app plays or records;
+   *  null when nothing does. Set by the Music tab, which owns those players, while it is shown */
+  hush?(): Promise<void> | null;
 }
 
 export interface AppHooks {

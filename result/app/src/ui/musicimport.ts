@@ -5,7 +5,7 @@
 //     (import/audiopanel.ts). One more kind is one more entry in IMPORTERS; for PDF and photos (import/omrpanel.ts):
 //       { id: "sheet", title: () => t("PDF or photo of sheet music"), hint: "PDF, PNG, JPG", ext: /^(pdf|png|jpe?g|webp|bmp)$/, mime: /^(application\/pdf|image\/)/,
 //         mount: (done) => {
-//           const p = sheetImport({ onOpen: (f) => done({ kind: "file", name: f.name, data: f.data }, "PDF") });
+//           const p = sheetImport({ onOpen: (f, bar) => done({ kind: "file", name: f.name, data: f.data, bar }, "PDF") });
 //           return { el: p.el, dispose: p.dispose, add: async (fs) => p.add(await Promise.all(fs.map(async (f) => ({ name: f.name, data: await bytesOf(f) })))) };
 //         } },
 // What was opened from here stays in 「Sheet music」 (state/importstore.ts, ui/musicimported.ts). When it cannot be kept
@@ -17,6 +17,8 @@ import { ScoreFileError, readScoreFile, scoreTitle } from "../score/mxl.ts";
 import { type ImportData, importStore } from "../state/importstore.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
+import type { ScoreOpen } from "./fullviews.ts";
+import { keptOpen } from "./musicimported.ts";
 import { songFileScore } from "./recscore.ts";
 
 type Kept = ImportData["open"];
@@ -72,16 +74,17 @@ async function titleOf(name: string, data: Uint8Array): Promise<string> {
 }
 
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
-/** Keep it, unless the very same file is there already. */
-async function keep(open: Kept, title: string, from: string): Promise<void> {
+/** Keep it, unless the very same file is there already; the id it is kept under. */
+async function keep(given: Kept, title: string, from: string): Promise<string> {
   const store = importStore();
+  const { bar: _once, ...open } = given; // where to start is for this time only
   if (open.kind === "file") {
     for (const i of await store.list()) {
       const old = i.from === from ? (await store.get(i.id))?.data.open : undefined;
-      if (old?.kind === "file" && same(old.data, open.data)) return;
+      if (old?.kind === "file" && same(old.data, open.data)) return i.id;
     }
   }
-  await store.add({ title, created: Date.now(), from }, { open });
+  return (await store.add({ title, created: Date.now(), from }, { open })).id;
 }
 
 let sheet: { add(files: File[]): void } | null = null;
@@ -110,18 +113,20 @@ function build(ctx: AppContext): { add(files: File[]): void } {
   };
   /** Keep, then open: the list behind the score is right when the user comes back. */
   const finish = async (open: Kept, title: string, from: string) => {
-    const go = () => {
+    const go = (o: ScoreOpen) => {
       close();
-      ctx.views!.openScore(open);
+      ctx.views!.openScore(o);
     };
+    let id: string;
     try {
-      await keep(open, title, from);
+      id = await keep(open, title, from);
     } catch (e) {
       status.replaceChildren(`${t("The score cannot be kept here.")} ${(e as Error)?.message || e} `,
-        h("button", { type: "button", "data-act": "import-open-anyway", onclick: go }, t("Open it once")));
+        h("button", { type: "button", "data-act": "import-open-anyway", onclick: () => go(open) }, t("Open it once")));
       return;
     }
-    go();
+    // as the list opens it: the same file may be there already under a name the user gave it
+    go((await keptOpen(id, open.bar).catch(() => null)) ?? open);
   };
   const done: Done = (open, from) => void finish(open, open.kind === "source" ? open.source.title : open.name.replace(/\.[^.]+$/, ""), from);
 

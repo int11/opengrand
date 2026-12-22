@@ -1,4 +1,4 @@
-// The sheet music part of the Music tab (ui/screens/music.ts): the piece played last as a sheet of paper, and the
+// The sheet music part of the Music tab (ui/screens/music.ts): the piece played last (musiclast.ts), and the
 // score library as rows with the first bars of each piece, with the user's own imported scores (musicimported.ts) above. Not in the panel's bundle (__NO_SCORE__), and only where
 // there is a full score view to open a piece in (ctx.views).
 //
@@ -15,7 +15,7 @@ import { h } from "./dom.ts";
 import { openImport } from "./musicimport.ts";
 import { addImportStrings } from "./musicimport.strings.ts";
 import { importedPane } from "./musicimported.ts";
-import { icon } from "./screens/songctl.ts";
+import { lastCard } from "./musiclast.ts";
 
 /** Fields newer score lists have (Korean names); an older list leaves them out. */
 type Piece = LibraryPiece & { titleKo?: string; composerKo?: string };
@@ -36,7 +36,7 @@ const readCatalog = (): Promise<Piece[]> => (catalog ??= fetchCatalog((u) => fet
 }));
 
 export interface ScoresPane {
-  /** 「치던 곡」: the piece opened last; hidden while there is none */
+  /** 「치던 곡」: the score opened last; hidden while there is none */
   card: HTMLElement;
   el: HTMLElement;
   /** only the pieces these words are in; how many (null: the list is not read yet) */
@@ -82,7 +82,11 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
 
   addImportStrings();
   const imported = importedPane(ctx, { more: d.more, changed: d.changed });
-  const card = h("section", { class: "mu-last", hidden: true });
+  const byId = (id: string | undefined) => known?.find((p) => p.id === id);
+  const last = lastCard(ctx, (id) => {
+    const p = byId(id) ?? (known ? knownIds(recent, known).map(byId)[0] : undefined);
+    return p ? { id: p.id, title: title(p), by: by(p), picture: picture(p, false) } : null;
+  });
   const status = h("p", { class: "muted mu-status", id: "scores-status", role: "status" });
   const favBtn = h("button", { type: "button", class: "chip", "data-act": "scores-fav", "aria-pressed": "false", onclick: () => { favOnly = !favOnly; draw(); } }, `★ ${t("Favorites")}`);
   const composerSel = h("select", { id: "scores-composer", "aria-label": t("Composer") }) as HTMLSelectElement;
@@ -141,18 +145,6 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
     }
     const pieces = known;
     const id = (list: string[]) => list.map((x) => pieces.find((p) => p.id === x)).filter((p): p is Piece => !!p);
-    // the card: the piece opened last
-    const last = words.length ? undefined : id(recent)[0];
-    if (last && card.getAttribute("data-piece") !== last.id) {
-      card.setAttribute("data-piece", last.id);
-      card.replaceChildren(h("button", { type: "button", "data-act": "score-last", onclick: () => { const p = pieces.find((x) => x.id === last.id); if (p) open(p); } },
-        h("span", { class: "mu-paper" }, picture(last, false)),
-        h("span", { class: "mu-cap" },
-          h("span", { class: "mu-cap-txt" }, h("span", { class: "mu-cap-name mu-serif" }, title(last)), h("span", { class: "mu-cap-sub" }, `${t("Played last")} · ${by(last)}`)),
-          h("span", { class: "mu-go", "aria-hidden": "true" }, icon("play")))));
-    }
-    card.hidden = !last;
-
     filters.hidden = !all;
     favBtn.classList.toggle("on", favOnly);
     favBtn.setAttribute("aria-pressed", String(favOnly));
@@ -192,8 +184,10 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
       status.replaceChildren(t("The library could not be loaded."), " ", h("button", { type: "button", "data-act": "scores-retry", onclick: () => void load() }, t("Try again")));
     }
     draw();
+    last.refresh();
     d.changed();
   };
+  last.refresh();
   if (known) draw();
   else void load();
 
@@ -201,9 +195,10 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
     h("div", { class: "mu-ghead" }, h("h2", {}, t("Sheet music")), importBtn),
     imported.el, filters, status, rows, moreBtn);
   return {
-    card, el,
+    card: last.el, el,
     filter(q) {
       words = fold(q).split(/\s+/).filter(Boolean);
+      last.hide(!!words.length);
       draw();
       const own = imported.filter(words);
       return failed ? own : hits === null ? null : hits + own;
@@ -215,9 +210,10 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
       draw();
     },
     refresh() {
+      if (known) recent = knownIds(loadIds(RECENT_KEY), known);
+      last.refresh();
       if (!known) return;
       favs = knownIds(loadIds(FAVORITES_KEY), known);
-      recent = knownIds(loadIds(RECENT_KEY), known);
       draw();
       for (const b of Array.from(rows.querySelectorAll<HTMLElement>("[data-fav]"))) star(b, favs.includes(b.dataset.fav!));
     },

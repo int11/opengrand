@@ -276,3 +276,114 @@ test("into the piano: written to the USB memory, read back and compared, then im
   assert.deepEqual(log, ["write", "read", "delete"]);
   assert.equal(disk.size, 1);
 });
+
+// ---- a long recording is written down beside the page ----
+
+const { _setWriteWorkerForTests, SLOW_NOTES, retitle, writeDown, writeDownAsync } = await import("../src/ui/scoreview/written.ts");
+const { toMusicXml } = await import("../src/score/musicxml.ts");
+type Job = import("../src/score/writeworker.ts").WriteJob;
+
+/** Workers that answer when told to. */
+function workers() {
+  const w: { job: Job | null; ended: boolean; answer(): void; fail(): void }[] = [];
+  _setWriteWorkerForTests(() => {
+    const me = { onmessage: null as unknown as (e: object) => void, onerror: null as unknown as (e: object) => void };
+    const it = {
+      job: null as Job | null, ended: false,
+      answer: () => me.onmessage({ data: structuredClone(toMusicXml(it.job!.rec, it.job!.opts)) }),
+      fail: () => me.onerror({ message: "no worker" }),
+    };
+    w.push(it);
+    return Object.assign(me, { postMessage: (j: Job) => { it.job = structuredClone(j); }, terminate: () => { it.ended = true; } }) as unknown as Worker;
+  });
+  return w;
+}
+const long = async (s: Awaited<ReturnType<typeof setup>>) => {
+  s.views.openRecord();
+  s.act("rec-shutter");
+  for (let i = 0; i < SLOW_NOTES; i++) {
+    s.piano.send(Uint8Array.of(0x90, 40 + (i % 40), 90));
+    s.piano.send(Uint8Array.of(0x80, 40 + (i % 40), 0));
+    if (i % 5 === 4) await tick(1);
+  }
+  await tick(30);
+};
+
+test("a long recording: the screen says it is being written, the worker's score is the page's; without a worker the page does it", async (t) => {
+  t.after(() => _setWriteWorkerForTests(null));
+  const w = workers();
+  prefs({});
+  const s = await setup();
+  await long(s);
+  s.act("rec-shutter");
+  assert.equal(state(), "writing");
+  assert.equal(s.q(".fv-tt").textContent, "Writing the score…");
+  assert.ok(s.q('[data-act="rec-shutter"]').hidden);
+  assert.equal(w[0].job!.rec.notes.length, SLOW_NOTES);
+  w[0].answer();
+  await tick(30);
+  assert.equal(state(), "result");
+  assert.ok(w[0].ended);
+  const { rec, opts } = w[0].job!;
+  assert.equal(s.log.xml.at(-1), toMusicXml(rec, opts).xml);
+  // the fallback, and a new name without writing all of it again
+  const { title: _t, ...rest } = opts;
+  const src = { rec, title: "A", opts: rest };
+  const got = writeDownAsync(src);
+  w[1].fail();
+  const plain = writeDown(src);
+  assert.equal((await got).xml, plain.xml);
+  const name = 'R&B <"$&">';
+  assert.equal(retitle(plain, name).xml, writeDown({ ...src, title: name }).xml);
+});
+
+test("closing or leaving the page while a long recording is being written keeps it, once", async (t) => {
+  t.after(() => _setWriteWorkerForTests(null));
+  const w = workers();
+  const kept = store();
+  prefs({});
+  const s = await setup();
+  await long(s);
+  s.act("rec-shutter"); // writing
+  document.dispatchEvent(new W.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await tick(20);
+  assert.equal(views(), 0, "closes at once");
+  w.at(-1)!.answer();
+  await tick(20);
+  assert.equal(kept.length, 1);
+  w[0].answer();
+  await tick(20);
+  assert.equal(kept.length, 1, "the first worker's late answer is not a second recording");
+  // closed while it records, and the page goes away before the worker is done
+  await long(s);
+  document.dispatchEvent(new W.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await tick(20);
+  assert.equal(kept.length, 1);
+  window.dispatchEvent(new W.Event("pagehide"));
+  await tick(20);
+  assert.equal(kept.length, 2);
+  w.at(-1)!.answer();
+  await tick(20);
+  assert.equal(kept.length, 2);
+  // the page goes away while the view shows it is writing
+  await long(s);
+  s.act("rec-shutter");
+  window.dispatchEvent(new W.Event("pagehide"));
+  await tick(20);
+  assert.equal(state(), "result");
+  assert.equal(kept.length, 3);
+});
+
+test("what the piano plays ends before the recording starts", async () => {
+  const s = await setup();
+  prefs({});
+  let ended: () => void = () => {};
+  s.ctx.hush = () => new Promise<void>((ok) => { ended = ok; });
+  s.views.openRecord();
+  s.act("rec-shutter");
+  await tick(20);
+  assert.equal(state(), "setup");
+  ended();
+  await tick(5);
+  assert.equal(state(), "rec");
+});

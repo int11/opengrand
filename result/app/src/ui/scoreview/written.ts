@@ -3,6 +3,7 @@ import { t } from "../../i18n.ts";
 import { barMs, quarterMs, toSmf, type Meter, type Recording } from "../../score/capture.ts";
 import { keyName } from "../../score/key.ts";
 import { toMusicXml } from "../../score/musicxml.ts";
+import type { WriteReply } from "../../score/writeworker.ts";
 import { recordings, type RecordingInfo } from "../../state/recordings.ts";
 import type { ScoreSource } from "../scorerec.ts";
 import { barCount, type Written } from "./exports.ts";
@@ -27,9 +28,54 @@ export function originOf(rec: Recording, m: Meter, metronome: boolean): number |
   return Math.max(0, Math.floor((first + quarterMs(m) / 2) / bar)) * bar;
 }
 
+type Score = ReturnType<typeof toMusicXml>;
+const jobOf = ({ rec, title, opts }: ScoreSource) => ({ rec, opts: { title, grid: "auto" as const, pedal: true, ...opts } });
+
 export function writeDown(src: ScoreSource): Take {
+  const { rec, opts } = jobOf(src);
+  return takeOf(src, toMusicXml(rec, opts));
+}
+
+declare const __SCORE_WORKER__: string | undefined;
+const WORKER_URL: string = typeof __SCORE_WORKER__ === "string" ? __SCORE_WORKER__ : "";
+let startWorker: (() => Worker) | null = WORKER_URL && typeof Worker === "function" ? () => new Worker(new URL(WORKER_URL, document.baseURI)) : null;
+export function _setWriteWorkerForTests(w: (() => Worker) | null): void { startWorker = w; }
+
+/** From this many notes on it is work the screen would stand still for: 0.1 s on a desktop PC, several times that on a
+ *  tablet (2000 notes: 0.8 s on the PC). */
+export const SLOW_NOTES = 150;
+export const slow = (src: ScoreSource): boolean => !!startWorker && src.rec.notes.length >= SLOW_NOTES;
+
+/** writeDown() beside the page when it is long: `busy` is called first. Where the worker cannot run, on the page. */
+export async function writeDownAsync(src: ScoreSource, busy?: () => void): Promise<Take> {
+  if (!slow(src)) return writeDown(src);
+  busy?.();
+  let w: Worker | null = null;
+  try {
+    const got = await new Promise<WriteReply>((ok, no) => {
+      w = startWorker!();
+      w.onmessage = (e: MessageEvent<WriteReply>) => ok(e.data);
+      w.onerror = (e) => no(new Error(e.message || "the worker did not start"));
+      w.postMessage(jobOf(src));
+    });
+    if ("error" in got) throw new Error(got.error);
+    return takeOf(src, got);
+  } catch (e) {
+    console.warn("[score] written down on the page:", e);
+    return writeDown(src);
+  } finally {
+    (w as Worker | null)?.terminate();
+  }
+}
+
+/** The same score under another name. */
+export function retitle(w: Take, title: string): Take {
+  const esc = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return { ...w, title, xml: w.xml.replace(/<movement-title>[^<]*</, () => `<movement-title>${esc}<`), info: { ...w.info, title } };
+}
+
+function takeOf(src: ScoreSource, { xml, transcription: tr }: Score): Take {
   const { rec, title } = src;
-  const { xml, transcription: tr } = toMusicXml(rec, { title, grid: "auto", pedal: true, ...src.opts });
   return {
     title,
     xml,
