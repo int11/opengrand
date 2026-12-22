@@ -18,6 +18,15 @@ const PATHS = {
   hands: '<path d="M7 20c-2-1.5-3-4-3-6V8.5a1.2 1.2 0 0 1 2.4 0V12M6.4 11V5.5a1.2 1.2 0 0 1 2.4 0V11M8.8 11V6.5a1.2 1.2 0 0 1 2.4 0V20M17 20c2-1.5 3-4 3-6V8.5a1.2 1.2 0 0 0-2.4 0V12M17.6 11V5.5a1.2 1.2 0 0 0-2.4 0V11M15.2 11V6.5a1.2 1.2 0 0 0-2.4 0V20"/>',
   minus: '<path d="M6 12h12"/>',
   plus: '<path d="M6 12h12M12 6v12"/>',
+  pencil: '<path d="M4 20l1-4.5L16.5 4l3.5 3.5L8.5 19zM14 6.5l3.5 3.5"/>',
+  undo: '<path d="M8 5L4 9l4 4M4 9h10a6 6 0 0 1 0 12H9"/>',
+  redo: '<path d="M16 5l4 4-4 4M20 9H10a6 6 0 0 0 0 12h5"/>',
+  bin: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/>',
+  up: '<path d="M12 19V6M6.5 11.5L12 6l5.5 5.5"/>',
+  down: '<path d="M12 5v13M6.5 12.5L12 18l5.5-5.5"/>',
+  up8: '<path d="M6.5 12L12 6.5l5.5 5.5M6.5 18.5L12 13l5.5 5.5"/>',
+  down8: '<path d="M6.5 5.5L12 11l5.5-5.5M6.5 12l5.5 5.5 5.5-5.5"/>',
+  dot: '<ellipse cx="8.5" cy="17" rx="3.6" ry="2.7" transform="rotate(-20 8.5 17)" fill="currentColor"/><path d="M12 16V4"/><circle cx="17.5" cy="17.5" r="1.6" fill="currentColor" stroke="none"/>',
 } as const;
 export type IconName = keyof typeof PATHS;
 

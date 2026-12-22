@@ -1036,3 +1036,19 @@ export function staffPitch(s: EditScore, id: string, line: number): { step: stri
   const step = pos + 7 * c.octave + (5 - (c.line || on)) * 2 - line;
   return { step: STEPS[((step % 7) + 7) % 7], octave: Math.floor(step / 7) };
 }
+
+/** The note before or after `id` on its staff, in the same voice where that goes on: the highest of its chord. */
+export function nextNote(s: EditScore, id: string, dir: -1 | 1): string | null {
+  const w = new Work(s), x = w.find([id])[0];
+  if (!x) return null;
+  const { staff } = x.note;
+  for (let b = x.b; ; b += dir) {
+    const bar = w.bar(x.p, b);
+    if (!bar) return null;
+    const list = bar.voices.flatMap((v) => v.list).filter((e) => !e.grace && (b !== x.b || (e.at - x.ev.at) * dir > 0) && e.notes.some((n) => n.pitched && n.staff === staff));
+    if (!list.length) continue;
+    const at = list.reduce((a, e) => (dir * (e.at - a) < 0 ? e.at : a), list[0].at), here = list.filter((e) => e.at === at);
+    const e = here.find((k) => k.voice.name === x.ev.voice.name) ?? here[0];
+    return e.notes.filter((n) => n.pitched && n.staff === staff).reduce((a, n) => (n.midi > a.midi ? n : a)).id;
+  }
+}

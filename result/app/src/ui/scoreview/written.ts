@@ -82,7 +82,7 @@ export async function writeDownAsync(src: ScoreSource, busy?: () => void): Promi
 }
 
 /** MusicXML under another title. */
-function titled(xml: string, title: string): string {
+export function titled(xml: string, title: string): string {
   const esc = title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   return xml.replace(/<movement-title>[^<]*</, () => `<movement-title>${esc}<`);
 }

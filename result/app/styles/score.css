@@ -99,6 +99,10 @@
 .busy .fv-pages { opacity: .45; } /* another drawing is on its way (view.ts redraw) */
 .fv-page g.measure { cursor: pointer; }
 .fv-page g.note.sounding { color: #0a7f8b; fill: #0a7f8b; stroke: #0a7f8b; }
+.fixing:not(.playing) .fv-page g.note.sounding:not(.picked) { color: inherit; fill: currentColor; stroke: currentColor; }
+.fv-page .picked { color: #c2410c; fill: #c2410c; stroke: #c2410c; }
+.fv-page .picked g.notehead, .fv-page g.rest.picked, .fv-page g.mRest.picked { stroke: #fbbf24; stroke-width: 150; stroke-linejoin: round; paint-order: stroke; }
+.changing .picked { opacity: .4; }
 .fv-page g.staff.muted { opacity: .35; }
 .fv-mark { position: absolute; left: 0; top: 0; border-radius: 6px; background: var(--fteal); opacity: .2; pointer-events: none; }
 .fv-shade { position: absolute; border-radius: 6px; box-shadow: inset 0 0 0 2px rgba(53, 181, 193, .55); background: rgba(53, 181, 193, .06); pointer-events: none; }
@@ -183,6 +187,17 @@
   [data-state=setup] .fv-rectempo .fv-slide { flex: none; width: calc(240 * var(--u)); }
 }
 
+/* ---- correcting (editmode.ts) ---- */
+.fixing .fv-bottom > :not(.fv-edit), .fixing .fv-top > [data-act=edit], .fixing .fv-top > [data-act=export], .fixing .fv-top > [data-act=favorite], .fixing .fv-thin, .fixing:not(.playing) .fv-mark, .fv-edit[hidden] { display: none; }
+.fixing .fv-bottom { padding-top: calc(6 * var(--u)); padding-bottom: calc(8 * var(--u) + env(safe-area-inset-bottom, 0px)); }
+.fv-edit { display: grid; gap: calc(6 * var(--u)); outline: none; }
+.fv-ehead, .fv-eacts, .fv-egroup { display: flex; align-items: center; gap: calc(6 * var(--u)); }
+.fv-eacts { flex-wrap: wrap; justify-content: space-between; }
+.fv-edittext { flex: 1 1 0; min-width: 0; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+.fv button.fv-tool { display: grid; justify-items: center; align-content: center; gap: calc(1 * var(--u)); min-width: calc(60 * var(--u)); height: calc(54 * var(--u)); padding: 0 calc(4 * var(--u)); }
+.fv-tool b { min-height: calc(24 * var(--u)); font-size: calc(18 * var(--u)); line-height: calc(24 * var(--u)); }
+.fv-tool small { color: var(--fdim); font-size: calc(13 * var(--u)); line-height: 1.2; white-space: nowrap; }
+
 /* ---- small window, message ---- */
 .fv.fv-ask { background: none; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
 .fv-ask .fv-scrim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0, 0, 0, .6); }
@@ -216,12 +231,23 @@
   .fv-recpills { justify-content: center; }
   .fv-resacts { grid-template-columns: minmax(0, 1fr); }
   .fv-toast { bottom: calc(240 * var(--u)); }
+  .fv-tools { flex: 1 0 100%; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; }
+  .fv-eacts .fv-egroup:first-child { flex: 1 0 100%; }
+  .fv button.fv-tool { min-width: 0; height: calc(44 * var(--u)); padding: 0; }
+  .fv-tool small { display: none; }
+  .fv-eacts .fv-pill { flex: 1 1 auto; justify-content: center; min-width: 0; padding: 0 calc(8 * var(--u)); font-size: calc(14 * var(--u)); }
+  .fv-ehead { gap: 0; }
+  .fv-edittext { font-size: calc(14 * var(--u)); }
 }
 /* a phone on its side: low bars, so the music keeps its room */
 @media (max-height: 480px) {
   .fv-bottom { padding-top: calc(8 * var(--u)); padding-bottom: calc(6 * var(--u)); }
   .fv button.fv-play { width: calc(48 * var(--u)); height: calc(48 * var(--u)); }
   .fv-prac { bottom: 0; max-height: 100%; }
+  .fixing .fv-bottom { padding-top: calc(2 * var(--u)); padding-bottom: calc(4 * var(--u)); }
+  .fv-edit { gap: calc(2 * var(--u)); }
+  .fv button.fv-tool { min-width: calc(44 * var(--u)); height: calc(44 * var(--u)); }
+  .fv-tool small { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .fv *, .fv-score .fv-top, .fv-score .fv-bottom, .fv-score.bare .fv-top, .fv-score.bare .fv-bottom { transition: none; }

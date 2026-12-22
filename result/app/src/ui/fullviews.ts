@@ -17,7 +17,9 @@ export type ScoreOpen =
   | { kind: "source"; source: ScoreSource; bar?: number; kept?: string }
   /** a file the user picked: MusicXML, MXL, MIDI, KSO. `title`: the name it has in the list, over the file's own.
    *  `check`: its bars to look at (a converted PDF or photo) */
-  | { kind: "file"; name: string; data: Uint8Array; title?: string; bar?: number; kept?: string; check?: BarCheck[] };
+  | { kind: "file"; name: string; data: Uint8Array; title?: string; bar?: number; kept?: string; check?: BarCheck[];
+    /** a copy of a library piece: what the library said of it */
+    from?: { composer?: string; about?: string; attribution?: string; bpm?: number; estimated?: boolean } };
 
 export interface FullViews {
   openScore(o: ScoreOpen): void;
