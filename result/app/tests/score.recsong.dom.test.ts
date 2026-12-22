@@ -56,6 +56,7 @@ function setup(o: { saveFails?: number } = {}) {
   const store = new ParamStore();
   const usb = new Map<string, Uint8Array>();
   const log: string[] = [];
+  const shown: string[] = []; // the status line while the file is read
   // the piano's "save as SMF" of song 3 (one empty lead bar, as the piano writes it)
   const pianoSmf = ksoToSmf(smfToKso(songSmf()).kso);
   const files = {
@@ -65,8 +66,10 @@ function setup(o: { saveFails?: number } = {}) {
       usb.set(name, pianoSmf);
       return 0;
     },
-    async read(name: string) {
+    async read(name: string, progress?: (got: number, length: number) => void) {
       log.push(`read ${name}`);
+      progress?.(425, 1000);
+      shown.push(rec.querySelector("#songs-status")!.textContent!);
       const d = usb.get(name);
       if (!d) throw new FileAccessError(0xe2);
       return d;
@@ -91,7 +94,7 @@ function setup(o: { saveFails?: number } = {}) {
   };
   const rec = recorderScreen(ctx);
   document.body.append(rec);
-  return { ctx, rec, usb, log, loaded, saved, pianoSmf, music: () => music! };
+  return { ctx, rec, usb, log, shown, loaded, saved, pianoSmf, music: () => music! };
 }
 
 test("a piano song row's 「View as score」 fetches the song and opens it in the score view as a transcription", async () => {
@@ -105,6 +108,7 @@ test("a piano song row's 「View as score」 fetches the song and opens it in th
   assert.equal(s.rec.querySelector("#songs-status")!.textContent, "View as score…");
   await tick(40);
   assert.deepEqual(s.log, [`save 2 SCORE_03_2.MID ${FILE_TYPE.MID}`, "read SCORE_03_2.MID", "delete SCORE_03_2.MID"]);
+  assert.deepEqual(s.shown, ["View as score… 42%"], "how far the read is");
   assert.equal(s.usb.size, 0, "the temporary file is gone");
   const el = s.music();
   assert.ok(el, "the Music tab is shown");

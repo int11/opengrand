@@ -427,8 +427,9 @@ export class FileAccessClient {
   }
 
   /** Read a whole file (24 04 + name -> 01 / 02… / 7B, each packet acknowledged, TopOfData and 7B too). */
-  read(name: string): Promise<Uint8Array> {
-    return busyRetry(() => this.readOp(name)).then((r) => r.data);
+  /** `progress` gets the bytes read so far and the file's length (a read runs at a few hundred bytes a second). */
+  read(name: string, progress?: (got: number, length: number) => void): Promise<Uint8Array> {
+    return busyRetry(() => this.readOp(name, Infinity, progress)).then((r) => r.data);
   }
 
   /** The first `maxBytes` (rounded up to whole packets) and the full length, then Cancel (24 7D): a large file's
@@ -438,7 +439,7 @@ export class FileAccessClient {
     return busyRetry(() => this.readOp(name, maxBytes));
   }
 
-  private readOp(name: string, maxBytes = Infinity): Promise<{ length: number; data: Uint8Array }> {
+  private readOp(name: string, maxBytes = Infinity, progress?: (got: number, length: number) => void): Promise<{ length: number; data: Uint8Array }> {
     return this.serial(async () => {
       const top = this.expect((f) => this.isFa(f, FA.Top) || (resultCode(f) ?? 0) !== 0, "top of data");
       top.catch(() => undefined);
@@ -478,6 +479,7 @@ export class FileAccessClient {
         }
         out.push(...v);
         got++;
+        progress?.(out.length, length);
         if (out.length >= maxBytes && out.length < length) {
           // enough: Cancel, then the Ack. The stock sender's ACK wait (FUN_4014B4E0) never looks at the Cancel flag -
           // it only sees it after an Ack (0x4014D9A8) - so a Cancel alone left it resending 16 x 250 ms and dropping

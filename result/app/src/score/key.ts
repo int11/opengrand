@@ -1,4 +1,4 @@
-// Key estimate (Krumhansl-Kessler key profiles against a duration-weighted pitch-class histogram) and spelling of
+// Key estimate (Temperley's key profiles against a duration-weighted pitch-class histogram) and spelling of
 // MIDI keys as note names consistent with that key (line of fifths).
 
 export interface Key {
@@ -9,9 +9,11 @@ export interface Key {
   tonic: number;
 }
 
-// Krumhansl & Kessler (1982) probe-tone profiles, C major / C minor
-const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
-const MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+// Temperley (1999) profiles, C major / C minor. Against the key signatures of the 109 library pieces that keep one:
+// first 4 bars 101 right (Krumhansl-Kessler 79), first 16 bars 99 (71), whole piece 105 (91). Krumhansl-Kessler leans
+// to the dominant: do re mi fa sol sol sol came out as G major.
+const MAJOR = [5, 2, 3.5, 2, 4.5, 4, 2, 4.5, 2, 3.5, 1.5, 4];
+const MINOR = [5, 2, 3.5, 4.5, 2, 4, 2, 4.5, 3.5, 2, 1.5, 4];
 
 function corr(a: number[], b: number[]): number {
   const n = a.length;

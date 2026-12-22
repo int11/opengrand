@@ -22,16 +22,16 @@ export const REC_SCORE_STRINGS = ["View as score", "Recorder song {n}", "Transcr
 /** What the fetch needs of the file channel (protocol/fileaccess.ts FileAccessClient). */
 export interface SongFiles {
   saveSong(song: number, name: string, type?: number): Promise<number>;
-  read(name: string): Promise<Uint8Array>;
+  read(name: string, progress?: (got: number, length: number) => void): Promise<Uint8Array>;
   delete(name: string): Promise<number>;
 }
 
 /** Piano song `n` (0-based) as SMF through a temporary file on the USB memory, which is deleted again. */
-export async function fetchPianoSong(fa: SongFiles, n: number, files: readonly string[]): Promise<Uint8Array> {
+export async function fetchPianoSong(fa: SongFiles, n: number, files: readonly string[], progress?: (got: number, length: number) => void): Promise<Uint8Array> {
   const name = freeName(files, `SCORE_${String(n + 1).padStart(2, "0")}`, "MID");
   await fa.saveSong(n, name, FILE_TYPE.MID);
   try {
-    return await fa.read(name);
+    return await fa.read(name, progress);
   } finally {
     await fa.delete(name).catch(() => {});
   }
@@ -43,8 +43,8 @@ export function songSource(s: SongScore, title: string): ScoreSource {
 }
 
 /** Piano song `n` (0-based) fetched and converted; throws (KsoError text already translated). */
-export async function pianoSongSource(fa: SongFiles, n: number, files: readonly string[]): Promise<ScoreSource> {
-  const smf = await fetchPianoSong(fa, n, files);
+export async function pianoSongSource(fa: SongFiles, n: number, files: readonly string[], progress?: (got: number, length: number) => void): Promise<ScoreSource> {
+  const smf = await fetchPianoSong(fa, n, files, progress);
   let s: SongScore;
   try {
     s = songFileToScore("song.mid", smf);
@@ -95,7 +95,11 @@ export async function viewSongAsScore(ctx: AppContext, n: number, btn: HTMLButto
   btn.setAttribute("aria-busy", "true");
   d.out.textContent = t("{op}…", { op: what });
   try {
-    const src = await pianoSongSource(fa, n, ctx.usbFiles);
+    // a long song takes a minute or more over Bluetooth: show how far it is
+    const src = await pianoSongSource(fa, n, ctx.usbFiles, (got, length) => {
+      const text = `${t("{op}…", { op: what })} ${Math.floor((got / length) * 100)}%`;
+      if (d.out.textContent !== text) d.out.textContent = text;
+    });
     d.out.textContent = "";
     queueScoreSource(src);
     d.open();

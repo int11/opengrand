@@ -157,6 +157,8 @@ test("key and spelling: Eb major is spelled with flats, A minor's leading tone i
   assert.equal(amx.transcription.report.key, "A minor");
   const amMelody = [69, 72, 76, 69, 71, 72, 74, 76, 77, 76, 74, 72, 71, 68, 69];
   assert.equal(keyName(estimateKey([...amMelody.map((p) => ({ pitch: p })), { pitch: 45, weight: 4 }, { pitch: 57, weight: 2 }])), "A minor");
+  // a tune that rests on the fifth stays in C (device test 2026-12-22)
+  assert.equal(keyName(estimateKey([60, 62, 64, 65, 67, 67, 67].map((p, i) => ({ pitch: p, weight: i === 6 ? 2 : 1 })))), "C major");
   const gs = readNotes(amx.xml).notes.filter((n) => n.step === "G");
   assert.deepEqual(gs.map((n) => [n.mi, n.alter, n.accidental]), [[0, 1, "sharp"], [1, 1, "sharp"], [1, 1, null]]);
 });
