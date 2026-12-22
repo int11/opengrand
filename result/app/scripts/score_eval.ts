@@ -363,12 +363,12 @@ export function compare(t: Truth, take: Take, xml: string, placed: Placed[]): Sc
   const oa = t.notes.filter((x) => x.grace || x.orn), ob = got.notes.filter((x) => x.grace || x.orn);
   let orn = NaN;
   if (oa.length >= 3) {
-    const playedAs = new Map<number, number>(); // truth note -> written time
-    take.of.forEach((ti, i) => { const p = where.get(i); if (ti >= 0 && p && !playedAs.has(ti)) playedAs.set(ti, p.on); });
+    // where the note at that place of the piece was written (grace notes have the place of their main note)
+    const placeOf = new Map(pairs.map((p) => [`${Math.round(p.a.on * 96)}|${p.a.staff}`, p.b.on]));
     const left = new Set(ob);
     let hit = 0;
     for (const x of oa) {
-      const w = playedAs.get(t.notes.indexOf(x));
+      const w = placeOf.get(`${Math.round(x.on * 96)}|${x.staff}`);
       if (w === undefined) continue;
       for (const y of left) if (y.midi === x.midi && Math.abs(y.on - w) < 0.51 && !!y.grace === !!x.grace) { left.delete(y); hit++; break; }
     }

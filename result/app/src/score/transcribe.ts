@@ -12,11 +12,12 @@
 //     where it was + a stretch penalty (> a fifth, steep > an octave) + a pull to its side of middle C + a jump
 //     penalty - a bonus for cutting at the chord's widest gap.
 //  5. voices and written lengths (voices.ts): a second voice where keys are held against moving ones.
-//  6. key: Temperley's profiles on the duration-weighted pitch classes (key.ts).
+//  6. key: Temperley's profiles on the duration-weighted pitch classes; a long part in another key gets its own signature
+//     (key.ts).
 //  7. damper pedal: CC 64 crossing 64 = down / up, snapped to the grid.
 import { findMeter, onsetFeatures, trackBeats, type Group } from "./beats.ts";
 import type { Meter, PerfNote, PerfPedal, Recording } from "./capture.ts";
-import { estimateKey, keyName, keyOf, type Key } from "./key.ts";
+import { keyName, keyOf, keySections, type Key } from "./key.ts";
 import { DIV, noteValues, onTriplet } from "./notevalues.ts";
 import { foldOrnaments, type FoldedNote, type OrnamentMark } from "./ornaments.ts";
 import { splitVoices, writtenEnd, type VoiceOnset } from "./voices.ts";
@@ -63,7 +64,10 @@ export interface QChord {
 export interface Transcription {
   meter: Meter;
   origin: number;
+  /** key signature at the start */
   key: Key;
+  /** parts with their own key signature, when there is more than one (the first at the start) */
+  keys?: { tick: number; key: Key }[];
   /** ticks of the pickup before bar 1 (0 = none; whole beats) */
   pickup: number;
   /** ticks of a beat: a quarter, in 3/8, 6/8, 9/8, 12/8 a dotted quarter */
@@ -520,11 +524,6 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
     return chords.sort((a, b) => a.start - b.start || (a.voice ?? 1) - (b.voice ?? 1));
   }) as [QChord[], QChord[]];
 
-  // key
-  const key = o.key
-    ? keyOf(o.key.fifths, o.key.minor)
-    : estimateKey(notes.map((n) => ({ pitch: n.pitch, weight: Math.min(2000, Math.max(50, n.off - n.on)) })));
-
   // bars
   const countTicks = time.ternary && mt.beatType === 8 ? beat / 3 : (DIV * 4) / mt.beatType;
   const first = Math.min(0, ...staves.map((s) => s[0]?.start ?? 0));
@@ -538,6 +537,20 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   }
   const placed: { note: number; tick: number; staff: 0 | 1 }[] = [];
   columns.forEach((c, i) => c.forEach((n, j) => { for (const x of n.all) placed.push({ note: x, tick: ticks[i] + shift, staff: hands[i][j] as 0 | 1 }); }));
+
+  // key: one for the piece, more when parts of it stand in their own
+  let keys: { tick: number; key: Key }[];
+  if (o.key) keys = [{ tick: -pickup, key: keyOf(o.key.fifths, o.key.minor) }];
+  else {
+    const lead = pickup > 0 ? 1 : 0;
+    const last = ticks.length ? ticks[ticks.length - 1] + shift : 0;
+    const perBar: { pitch: number; weight: number }[][] = Array.from({ length: Math.floor(last / measureTicks) + 1 + lead }, () => []);
+    columns.forEach((c, i) => {
+      for (const n of c) perBar[Math.floor((ticks[i] + shift) / measureTicks) + lead].push({ pitch: n.pitch, weight: Math.min(2000, Math.max(50, n.off - n.on)) / qms });
+    });
+    keys = keySections(perBar).map((k) => ({ tick: k.bar ? (k.bar - lead) * measureTicks : -pickup, key: k.key }));
+  }
+  const key = keys[0].key;
 
   // pedal
   const pedals: { tick: number; down: boolean }[] = [];
@@ -567,6 +580,7 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
     meter: mt,
     origin: origin!,
     key,
+    ...(keys.length > 1 ? { keys } : {}),
     pickup,
     beatTicks: beat,
     measureTicks,

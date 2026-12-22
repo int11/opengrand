@@ -31,7 +31,9 @@ const fdiv = (a: number, b: number) => Math.floor(a / b);
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function transcriptionToMusicXml(tr: Transcription, o: { title?: string } = {}): string {
-  const { meter, key, pickup, measureTicks } = tr;
+  const { meter, pickup, measureTicks } = tr;
+  const keys = tr.keys ?? [{ tick: -pickup, key: tr.key }];
+  let key = keys[0].key;
   const beat = tr.beatTicks;
   // bars
   let lastEnd = 0;
@@ -85,7 +87,7 @@ export function transcriptionToMusicXml(tr: Transcription, o: { title?: string }
   };
   const voices = tr.staves.map((s) => [cut(s.filter((c) => c.voice !== 2)), s.some((c) => c.voice === 2) ? cut(s.filter((c) => c.voice === 2)) : null]);
 
-  const sig = signatureAlters(key.fifths);
+  let sig = signatureAlters(key.fifths);
   const lines: string[] = [];
   const L = (s: string) => lines.push(s);
   const voiceBar = (bar: (typeof bars)[number], bi: number, pieces: Piece[], st: number, v: number, alterAt: (at: number, id: string, step: string) => number, mark: (at: number, id: string, alter: number) => void) => {
@@ -184,6 +186,12 @@ export function transcriptionToMusicXml(tr: Transcription, o: { title?: string }
   L('  <part id="P1">');
   bars.forEach((bar, bi) => {
     L(`    <measure number="${bar.number}"${bar.implicit ? ' implicit="yes"' : ""}>`);
+    const change = bi > 0 && keys.find((k) => k.tick === bar.start);
+    if (change) {
+      key = change.key;
+      sig = signatureAlters(key.fifths);
+      L(`      <attributes><key><fifths>${key.fifths}</fifths><mode>${key.minor ? "minor" : "major"}</mode></key></attributes>`);
+    }
     if (bi === 0) {
       L(`      <attributes><divisions>${DIV * D}</divisions><key><fifths>${key.fifths}</fifths><mode>${key.minor ? "minor" : "major"}</mode></key>` +
         `<time><beats>${meter.beats}</beats><beat-type>${meter.beatType}</beat-type></time><staves>2</staves>` +
