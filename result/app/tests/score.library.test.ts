@@ -188,6 +188,15 @@ test("index.json: every entry is well formed, its file exists, its license is ac
   }
 });
 
+test("the pictures of the first bars carry their score's license: said in NOTICE and SOURCES.md", () => {
+  assert.match(readFileSync(join(APP, "score-library", "NOTICE"), "utf8"), /incipits\/<id>\.svg[\s\S]*same license and the same credit/);
+  assert.match(readFileSync(join(APP, "score-library", "SOURCES.md"), "utf8"), /## Pictures of the first bars/);
+});
+
+test("a Mutopia link names a piece number (a date in its place leads to an error page)", () => {
+  for (const p of L.parseCatalog(INDEX)) if (p.source.includes("piece-info.cgi")) assert.match(p.source, /\?id=\d+$/, p.id);
+});
+
 test("CC BY and CC BY-SA files: full credit in index.json, SOURCES.md, NOTICE and the file itself", async () => {
   const { readScoreFile } = await import("../src/score/mxl.ts");
   const sources = readFileSync(join(APP, "score-library", "SOURCES.md"), "utf8");
@@ -211,6 +220,7 @@ test("CC BY and CC BY-SA files: full credit in index.json, SOURCES.md, NOTICE an
     assert.ok(notice.includes(p.file) && notice.includes(p.attribution), `${p.id}: credit in NOTICE`);
     const xml = await readScoreFile(new Uint8Array(readFileSync(join(APP, p.file))));
     assert.ok(xml.includes(label), `${p.id}: license in the file's <rights>`);
+    if (!nifc) assert.ok(xml.includes(p.source), `${p.id}: source link in the file's <rights>`);
   }
   assert.equal(L.licenseLabel("PD"), "");
   assert.equal(L.licenseLabel("CC0-1.0"), "");
