@@ -288,10 +288,13 @@ test("practice: tempo and its reset, transpose loads again (an octave at most) a
   assert.equal(s.log.load.length, 1);
   s.act("transpose-up");
   s.act("transpose-up");
-  assert.deepEqual(s.log.load.map((o) => o.transpose), [0, 1, 2]);
+  await tick(20);
+  assert.deepEqual(s.log.load.map((o) => o.transpose), [0, 2], "only what was asked last is drawn");
   s.act("transpose-down");
+  await tick(20);
   const n = s.log.layout.length, was = s.log.load.at(-1)!.scale;
   s.act("zoom-up");
+  await tick(20);
   assert.ok(s.log.layout[n].scale > was, "engraved larger");
   const k = s.sent.length;
   s.act("play");
@@ -300,6 +303,7 @@ test("practice: tempo and its reset, transpose loads again (an octave at most) a
   assert.ok(s.notes(k).includes("90 49 50") && s.notes(k).includes("90 31 50"), "a semitone up in both hands");
   s.act("play");
   for (let i = 0; i < 20; i++) s.act("transpose-down");
+  await tick(20);
   assert.equal(s.log.load.at(-1)!.transpose, -12);
 });
 

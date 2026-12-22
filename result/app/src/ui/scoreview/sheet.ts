@@ -1,7 +1,10 @@
-// The engraved score on the page: Verovio's SVG pages, where each bar and system is on them (measured once per
-// layout), the box over the playing bar, the shade over the repeated bars, and the sounding notes. Nothing here is
-// searched or measured while the score plays: a bar change moves one box, a note change sets a class.
-import type { LayoutOptions } from "../../score/load.ts";
+// The engraved score on the page: Verovio's SVG pages, where each bar and system is on them (score/places.ts), the box
+// over the playing bar, the shade over the repeated bars, and the sounding notes. Every page has its place and size from
+// the start; its picture is put in when it comes near the screen, and the ones farthest away are taken out again, so a
+// long score weighs no more than a short one. While the score plays a bar change moves one box, a note change sets a
+// class.
+import type { LayoutOptions, ScorePage } from "../../score/load.ts";
+import { places } from "../../score/places.ts";
 import { cleanSvg } from "../../score/svgclean.ts";
 import { lastAt, type Marks } from "../../score/timeline.ts";
 import { h } from "../dom.ts";
@@ -13,10 +16,14 @@ export interface Sheet {
   el: HTMLElement;
   pages: HTMLElement[];
   boxes: Map<string, Box>;
-  systems: System[];
-  /** new pictures (a load or another layout) */
+  /** how high system `i` reaches, with its slurs and pedal marks (its page's picture is put in for that) */
+  system(i: number): System | undefined;
+  /** new pictures (a load or another layout): all of them, or none yet and then one at a time with add() */
   draw(svgs: string[], marks: Marks): void;
+  add(p: ScorePage): void;
   clear(): void;
+  /** the pictures in sight, now (else they come with the next frames) */
+  look(): void;
   /** the pages shown (null = all, one long sheet) */
   show(first: number | null, count: number): void;
   setBar(id: string | null): void;
@@ -51,37 +58,95 @@ export function layoutFor(o: { width: number; height: number; layout: "scroll" |
   return { ...base, pageHeight: Math.max(240, o.height - 24), spread };
 }
 
+/** pictures kept in the page; beyond that the farthest from the one put in last go */
+const KEPT = 16;
+
 export function sheet(): Sheet {
   const el = h("div", { class: "fv-pages" });
   const mark = h("div", { class: "fv-mark", "aria-hidden": "true" });
+  /** a page: its picture's text, its bars, the index of its first system, whether the picture is in */
+  interface Leaf { svg: string; ids: string[]; sys: number; full: boolean }
+  let systems: (System & { known: boolean })[] = [];
+  let leaves: Leaf[] = [];
   let marks: Marks | null = null;
-  let notes = new Map<string, Element>();
-  let measures = new Map<string, Element>();
+  let notes = new Map<string, Element>(); // of the pictures that are in
   let shades: HTMLElement[] = [];
-  const sounding = new Set<Element>();
+  let frames: HTMLElement[] = [];
+  let sounding = new Set<string>();
   let idx = 0;
   let at = -Infinity;
   let bar: string | null = null;
   let muted: readonly number[] = [];
   let looped: ReadonlySet<string> | null = null;
-
   let checked: ReadonlySet<string> | null = null;
-  let frames: HTMLElement[] = [];
+  let range: { first: number | null; count: number } = { first: null, count: 1 };
+
+  // pages near the screen, filled when nothing else is to do; the ones in sight at once
+  const near = new Set<number>();
+  let idle = 0;
+  const later: (f: () => void) => number = typeof requestIdleCallback === "function" ? (f) => requestIdleCallback(f, { timeout: 500 }) : (f) => setTimeout(f, 30) as unknown as number;
+  function fillNear() {
+    idle = 0;
+    for (const i of near) {
+      near.delete(i);
+      if (!leaves[i] || leaves[i].full) continue;
+      fill(i);
+      break;
+    }
+    if (near.size) idle = later(fillNear);
+  }
+  const soon = (i: number) => {
+    if (!leaves[i] || leaves[i].full) return;
+    near.add(i);
+    idle ||= later(fillNear);
+  };
+  const lazy = typeof IntersectionObserver === "function"; // without it (no browser) every picture is in at once
+  let eye: IntersectionObserver | null = null;
+  const inSight = (r: DOMRectReadOnly) => r.bottom > 0 && r.top < innerHeight;
+  /** Watches for pages coming near the edges of what scrolls them. */
+  function watch(): IntersectionObserver {
+    let root = el.parentElement;
+    while (root && !/auto|scroll/.test(getComputedStyle(root).overflowY)) root = root.parentElement;
+    return new IntersectionObserver((l) => {
+      for (const e of l) {
+        const i = s.pages.indexOf(e.target as HTMLElement);
+        if (i < 0) continue;
+        if (!e.isIntersecting) near.delete(i);
+        else if (inSight(e.boundingClientRect)) fill(i);
+        else soon(i);
+      }
+    }, { root, rootMargin: "120% 0px" });
+  }
 
   const s: Sheet = {
     el,
     pages: [],
     boxes: new Map(),
-    systems: [],
+    system(i) {
+      const sy = systems[i];
+      if (!sy || sy.known) return sy;
+      const page = s.pages[sy.page];
+      fill(sy.page);
+      const g = page.querySelectorAll("g.system")[i - leaves[sy.page].sys]?.getBoundingClientRect();
+      if (!g?.height) return sy; // not laid out: as high as its staves
+      const top = page.getBoundingClientRect().top;
+      sy.top = g.top - top;
+      sy.bottom = g.bottom - top;
+      sy.known = true;
+      return sy;
+    },
     clear() {
+      eye?.disconnect();
+      eye = null;
+      near.clear();
       s.pages = [];
       s.boxes = new Map();
-      s.systems = [];
+      systems = [];
+      leaves = [];
       notes = new Map();
-      measures = new Map();
       shades = [];
       frames = [];
-      sounding.clear();
+      sounding = new Set();
       marks = null;
       bar = null;
       el.replaceChildren();
@@ -90,50 +155,62 @@ export function sheet(): Sheet {
       const keep = bar;
       s.clear();
       marks = m;
+      bar = keep;
+      if (lazy) eye = watch();
       idx = 0;
       at = -Infinity;
-      s.pages = svgs.map((svg) => {
-        const p = h("div", { class: "fv-page" });
-        const root = cleanSvg(svg);
-        root.setAttribute("aria-hidden", "true");
-        root.setAttribute("focusable", "false");
-        p.append(root);
-        return p;
-      });
-      el.replaceChildren(...s.pages);
-      for (const p of s.pages) {
-        for (const n of p.querySelectorAll("g.note")) notes.set(n.id, n);
-        for (const g of p.querySelectorAll("g.measure")) measures.set(g.id, g);
+      for (const svg of svgs) s.add({ svg, at: places(svg) });
+    },
+    add({ svg, at: p }) {
+      const page = s.pages.length;
+      const div = h("div", { class: "fv-page" });
+      const leaf: Leaf = { svg, ids: [], sys: systems.length, full: false };
+      for (const sy of p.systems) {
+        systems.push({ page, top: sy.top, bottom: sy.bottom, known: false });
+        for (const { id, ...b } of sy.bars) {
+          leaf.ids.push(id);
+          s.boxes.set(id, { page, ...b, system: systems.length - 1 });
+        }
       }
-      measure();
-      // from here on the browser skips drawing what is not in sight (score.css .fv-page.still)
-      for (const p of s.pages) {
-        const hgt = p.querySelector("svg")?.getBoundingClientRect().height;
-        if (hgt) p.style.height = `${hgt}px`;
-        p.classList.add("still");
+      if (p.height) {
+        // its own size, with or without the picture; the browser skips what is not in sight (score.css .fv-page.still)
+        div.style.width = `${p.width}px`;
+        div.style.height = `${p.height}px`;
+        div.classList.add("still");
       }
-      s.setMuted(muted);
-      s.setLoop(looped);
-      s.setCheck(checked);
-      if (keep) s.setBar(keep);
+      s.pages.push(div);
+      leaves.push(leaf);
+      hide(page);
+      el.append(div);
+      shade(page);
+      frame(page);
+      if (bar && leaf.ids.includes(bar)) putMark();
+      if (!eye) fill(page);
+      else if (range.first === null) eye.observe(div);
+      else if (!div.hidden) fill(page);
+      else turnTo();
+    },
+    look() {
+      if (range.first === null) s.pages.forEach((p, i) => { if (!leaves[i].full && inSight(p.getBoundingClientRect())) fill(i); });
     },
     show(first, count) {
-      s.pages.forEach((p, i) => { p.hidden = first !== null && (i < first || i >= first + count); });
+      const was = range.first;
+      range = { first, count };
+      s.pages.forEach((_, i) => hide(i));
+      if (!eye) return;
+      if (first === null) {
+        if (was !== null) for (const p of s.pages) eye.observe(p);
+        return;
+      }
+      eye.disconnect();
+      near.clear();
+      for (let i = first; i < first + count; i++) fill(i);
+      turnTo();
     },
     setBar(id) {
       if (id === bar) return;
       bar = id;
-      const b = id ? s.boxes.get(id) : undefined;
-      if (!id || !b) {
-        mark.remove();
-        return;
-      }
-      mark.dataset.id = id;
-      mark.style.width = `${b.w}px`;
-      mark.style.height = `${b.h}px`;
-      mark.style.transform = `translate(${b.x}px, ${b.y}px)`;
-      const page = s.pages[b.page];
-      if (mark.parentElement !== page) page.append(mark);
+      putMark();
     },
     setSound(ms) {
       if (!marks) return;
@@ -150,17 +227,17 @@ export function sheet(): Sheet {
       while (idx < list.length && list[idx].t <= ms) {
         const e = list[idx++];
         for (const id of e.off) {
-          const n = notes.get(id);
-          if (n && sounding.delete(n)) n.classList.remove("sounding");
+          if (sounding.delete(id)) notes.get(id)?.classList.remove("sounding");
         }
         for (const id of e.on) {
-          const n = notes.get(id);
-          if (n && !sounding.has(n)) { sounding.add(n); n.classList.add("sounding"); }
+          if (sounding.has(id)) continue;
+          sounding.add(id);
+          notes.get(id)?.classList.add("sounding");
         }
       }
     },
     silence() {
-      for (const n of sounding) n.classList.remove("sounding");
+      for (const id of sounding) notes.get(id)?.classList.remove("sounding");
       sounding.clear();
       at = -Infinity;
       idx = 0;
@@ -169,50 +246,23 @@ export function sheet(): Sheet {
       const was = muted;
       muted = [...list];
       if (!list.length && !was.length) return;
-      for (const m of measures.values()) {
-        let k = 0;
-        for (const c of m.children) if (c.classList.contains("staff")) c.classList.toggle("muted", muted.includes(k++));
-      }
+      s.pages.forEach((p, i) => { if (leaves[i].full) mute(p); });
     },
     setLoop(ids) {
       looped = ids;
       for (const x of shades) x.remove();
       shades = [];
-      if (!ids) return;
-      // one box per stretch of neighbouring bars on a system
-      let cur: { box: Box; right: number } | null = null;
-      const put = () => {
-        if (!cur) return;
-        const b = cur.box;
-        const d = h("div", { class: "fv-shade", "aria-hidden": "true" });
-        d.style.cssText = `left:${b.x}px;top:${b.y}px;width:${cur.right - b.x}px;height:${b.h}px`;
-        s.pages[b.page].append(d);
-        shades.push(d);
-        cur = null;
-      };
-      for (const [id, b] of s.boxes) {
-        if (!ids.has(id)) { put(); continue; }
-        if (cur && cur.box.system === b.system) cur.right = b.x + b.w;
-        else { put(); cur = { box: b, right: b.x + b.w }; }
-      }
-      put();
+      s.pages.forEach((_, i) => shade(i));
     },
     setCheck(ids) {
       checked = ids;
       for (const x of frames) x.remove();
       frames = [];
-      for (const id of ids ?? []) {
-        const b = s.boxes.get(id);
-        if (!b) continue;
-        const d = h("div", { class: "fv-look", "aria-hidden": "true" });
-        d.style.cssText = `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
-        s.pages[b.page].append(d);
-        frames.push(d);
-      }
+      s.pages.forEach((_, i) => frame(i));
     },
     barAt(x, y, target) {
       const g = (target as Element | null)?.closest?.("g.measure");
-      if (g && measures.has(g.id)) return g.id;
+      if (g && s.boxes.has(g.id)) return g.id;
       for (let p = 0; p < s.pages.length; p++) {
         const page = s.pages[p];
         if (page.hidden) continue;
@@ -220,31 +270,92 @@ export function sheet(): Sheet {
         if (y < r.top || y > r.bottom || !r.width) continue;
         const k = r.width / (page.offsetWidth || r.width);
         const px = (x - r.left) / k, py = (y - r.top) / k;
-        for (const [id, b] of s.boxes) if (b.page === p && px >= b.x && px < b.x + b.w && py >= b.y - 14 && py <= b.y + b.h + 14) return id;
+        for (const id of leaves[p].ids) {
+          const b = s.boxes.get(id)!;
+          if (px >= b.x && px < b.x + b.w && py >= b.y - 14 && py <= b.y + b.h + 14) return id;
+        }
       }
       return null;
     },
   };
 
-  /** Where every bar is: the span of its staff lines (slurs and dynamics reach over the neighbours). */
-  function measure() {
-    let lastSys: Element | null = null;
-    const pageRects = s.pages.map((p) => p.getBoundingClientRect());
-    s.pages.forEach((p, pi) => {
-      const pr = pageRects[pi];
-      for (const g of p.querySelectorAll("g.measure")) {
-        const lines = g.querySelectorAll(":scope > g.staff > path");
-        const a = (lines[0] ?? g).getBoundingClientRect();
-        const z = (lines[lines.length - 1] ?? g).getBoundingClientRect();
-        const sys = g.closest("g.system");
-        if (sys !== lastSys || !s.systems.length) {
-          lastSys = sys;
-          const sr = (sys ?? g).getBoundingClientRect();
-          s.systems.push({ page: pi, top: sr.top - pr.top, bottom: sr.bottom - pr.top });
-        }
-        s.boxes.set(g.id, { page: pi, x: a.left - pr.left, y: a.top - pr.top - 8, w: a.width, h: z.bottom - a.top + 16, system: s.systems.length - 1 });
-      }
-    });
+  function fill(i: number) {
+    const leaf = leaves[i], page = s.pages[i];
+    if (!leaf || leaf.full) return;
+    const root = cleanSvg(leaf.svg);
+    root.setAttribute("aria-hidden", "true");
+    root.setAttribute("focusable", "false");
+    for (const n of root.querySelectorAll("g.note")) {
+      notes.set(n.id, n);
+      if (sounding.has(n.id)) n.classList.add("sounding");
+    }
+    if (muted.length) mute(root);
+    page.prepend(root);
+    leaf.full = true;
+    if (eye) drop(i);
+  }
+  function hide(i: number) {
+    s.pages[i].hidden = range.first !== null && (i < range.first || i >= range.first + range.count);
+  }
+  /** The pages a turn away from the ones shown. */
+  function turnTo() {
+    const { first, count } = range;
+    if (first === null) return;
+    for (let i = first - count; i < first + 2 * count; i++) soon(i);
+  }
+  /** Too many pictures: the ones farthest from page `i` go. */
+  function drop(i: number) {
+    const full = leaves.flatMap((l, k) => (l.full ? [k] : []));
+    if (full.length <= KEPT) return;
+    const far = full.reduce((a, k) => (Math.abs(k - i) > Math.abs(a - i) ? k : a));
+    const root = s.pages[far].querySelector("svg");
+    for (const n of root?.querySelectorAll("g.note") ?? []) notes.delete(n.id);
+    root?.remove();
+    leaves[far].full = false;
+    if (range.first !== null) return;
+    eye!.unobserve(s.pages[far]);
+    eye!.observe(s.pages[far]);
+  }
+  function putMark() {
+    const b = bar ? s.boxes.get(bar) : undefined;
+    if (!bar || !b) return mark.remove();
+    mark.dataset.id = bar;
+    mark.style.width = `${b.w}px`;
+    mark.style.height = `${b.h}px`;
+    mark.style.transform = `translate(${b.x}px, ${b.y}px)`;
+    const page = s.pages[b.page];
+    if (mark.parentElement !== page) page.append(mark);
+  }
+  function mute(root: Element) {
+    for (const m of root.querySelectorAll("g.measure")) {
+      let k = 0;
+      for (const c of m.children) if (c.classList.contains("staff")) c.classList.toggle("muted", muted.includes(k++));
+    }
+  }
+  const over = (i: number, cls: string, b: { x: number; y: number; w: number; h: number }) => {
+    const d = h("div", { class: cls, "aria-hidden": "true" });
+    d.style.cssText = `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
+    s.pages[i].append(d);
+    return d;
+  };
+  /** The repeated bars of page `i`: one box per stretch of neighbouring bars on a system. */
+  function shade(i: number) {
+    if (!looped) return;
+    let cur = null as Box | null;
+    const put = () => { if (cur) shades.push(over(i, "fv-shade", cur)); cur = null; };
+    for (const id of leaves[i].ids) {
+      const b = s.boxes.get(id)!;
+      if (!looped.has(id)) { put(); continue; }
+      if (cur && cur.system === b.system) cur = { ...cur, w: b.x + b.w - cur.x };
+      else { put(); cur = b; }
+    }
+    put();
+  }
+  function frame(i: number) {
+    for (const id of checked ?? []) {
+      const b = s.boxes.get(id);
+      if (b?.page === i) frames.push(over(i, "fv-look", b));
+    }
   }
   return s;
 }

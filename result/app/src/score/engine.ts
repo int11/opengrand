@@ -1,8 +1,10 @@
 // Verovio behind the ScoreEngine interface (load.ts). Built as its own file (scripts/build.mjs) and loaded at run time,
-// so the WebAssembly engine (~7 MB, the module embeds it) is fetched only when a score is opened.
+// so the WebAssembly engine (~7 MB, the module embeds it) is fetched only when a score is opened. The same file is the
+// worker the app runs it in: started as one, it does the jobs desk.ts posts to it.
 import createVerovioModule from "verovio/wasm";
 import { VerovioToolkit } from "verovio/esm";
-import type { LayoutOptions, Rendered, ScoreEngine } from "./load.ts";
+import { type Job, type Step, engrave } from "./engrave.ts";
+import type { Head, LayoutOptions, Rendered, ScoreEngine } from "./load.ts";
 import type { ExpansionMap, TimemapEntry } from "./timeline.ts";
 
 /** Verovio's page width in its units for `o` (CSS px = units x scale / 100). */
@@ -38,9 +40,8 @@ function base64Bytes(s: string): Uint8Array {
 
 export async function createEngine(): Promise<ScoreEngine> {
   const tk = new VerovioToolkit(await createVerovioModule());
-  const pages = () => Array.from({ length: tk.getPageCount() }, (_, i) => tk.renderToSVG(i + 1));
-  return {
-    load(xml: string, o: LayoutOptions): Rendered | null {
+  const steps = {
+    load(xml: string, o: LayoutOptions): Head | null {
       tk.setOptions(options(o));
       if (!tk.loadData(xml) || tk.getPageCount() < 1) return null;
       const timemap = tk.renderToTimemap({ includeMeasures: true, includeRests: false }) as TimemapEntry[];
@@ -51,12 +52,67 @@ export async function createEngine(): Promise<ScoreEngine> {
         const e = tk.renderToExpansionMap() as unknown;
         if (e && typeof e === "object" && !Array.isArray(e)) expansion = e as ExpansionMap;
       } catch { /* no expansion: the rend suffix is cut off instead (drawnId) */ }
-      return { pages: pages(), timemap, expansion, midi: base64Bytes(tk.renderToMIDI()) };
+      return { timemap, expansion, midi: base64Bytes(tk.renderToMIDI()) };
     },
-    layout(o: LayoutOptions): string[] {
+    layout(o: LayoutOptions): void {
       tk.setOptions(options(o));
       tk.redoLayout();
+    },
+    count: () => tk.getPageCount(),
+    page: (i: number) => tk.renderToSVG(i + 1),
+  };
+  const pages = () => Array.from({ length: steps.count() }, (_, i) => steps.page(i));
+  return {
+    steps,
+    load(xml: string, o: LayoutOptions): Rendered | null {
+      const head = steps.load(xml, o);
+      return head && { ...head, pages: pages() };
+    },
+    layout(o: LayoutOptions): string[] {
+      steps.layout(o);
       return pages();
     },
   };
 }
+
+/** What a worker says: it can take jobs; a step of job `n`; the job is over (done, or stopped as asked); it broke. */
+export type FromWorker = { ready: true } | { n: number; step: Step } | { n: number; over: true } | { n: number; error: string };
+export type ToWorker = { n: number; job: Job } | { stop: number };
+
+interface WorkerScope {
+  WorkerGlobalScope?: unknown;
+  document?: unknown;
+  postMessage(m: FromWorker): void;
+  onmessage: ((e: MessageEvent<ToWorker>) => void) | null;
+}
+
+/** Do the jobs of the page this worker belongs to, one after another. */
+async function serve(w: WorkerScope): Promise<void> {
+  const e = await createEngine();
+  // a turn of the event loop between two steps: a stop is heard there
+  const turn = new MessageChannel();
+  let go = () => {};
+  turn.port1.onmessage = () => go();
+  const breath = () => new Promise<void>((r) => { go = r; turn.port2.postMessage(0); });
+  let stop = -1;
+  w.onmessage = (m) => {
+    if ("stop" in m.data) return void (stop = m.data.stop);
+    const { n, job } = m.data;
+    void (async () => {
+      try {
+        for (const step of engrave(e, job)) {
+          w.postMessage({ n, step });
+          await breath();
+          if (stop === n) break;
+        }
+        w.postMessage({ n, over: true });
+      } catch (err) {
+        w.postMessage({ n, error: String(err) });
+      }
+    })();
+  };
+  w.postMessage({ ready: true });
+}
+
+const scope = globalThis as unknown as WorkerScope;
+if (scope.WorkerGlobalScope && !scope.document) void serve(scope).catch((e) => setTimeout(() => { throw e; }));
