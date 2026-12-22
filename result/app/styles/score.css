@@ -95,6 +95,8 @@
 .fv-page { position: relative; margin: 0 auto; width: -webkit-max-content; width: max-content; }
 .fv-page.still { content-visibility: auto; contain-intrinsic-size: auto 1000px; contain: layout style; }
 .fv-page svg { display: block; color: #000; }
+.fv-pages { transition: opacity .15s; }
+.busy .fv-pages { opacity: .45; } /* another drawing is on its way (view.ts redraw) */
 .fv-page g.measure { cursor: pointer; }
 .fv-page g.note.sounding { color: #0a7f8b; fill: #0a7f8b; stroke: #0a7f8b; }
 .fv-page g.staff.muted { opacity: .35; }

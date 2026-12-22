@@ -2,6 +2,8 @@
 // card of the last score (musiclast.ts) and the wait for a long recording's score (scoreview/).
 // Not in i18n.strings.ts: that table is also in the piano panel's bundle, which has no import and a size limit. A
 // function, not a side effect of loading the module: the panel's bundle would keep the side effect.
+import { t } from "../i18n.ts";
+import type { ScoreFileError } from "../score/mxl.ts";
 import { STRINGS } from "../i18n.strings.ts";
 
 /** English, Japanese, Korean */
@@ -24,6 +26,7 @@ export const IMPORT_ROWS: readonly (readonly [string, string, string])[] = [
   ["Writing the score…", "楽譜にしています…", "악보로 바꾸는 중…"],
   ["This file lasts too long to be written as a score. It may hold a very long silence.", "このファイルは長すぎて楽譜にできません。とても長い無音が入っているかもしれません。", "이 파일은 너무 길어서 악보로 만들 수 없습니다. 아주 긴 침묵이 들어 있을 수 있습니다."],
   ["This score is too large to open.", "この楽譜は大きすぎて開けません。", "이 악보는 너무 커서 열 수 없습니다."],
+  ["This score is too long to open with all its repeats.", "この楽譜は繰り返しを含めると長すぎて開けません。", "이 악보는 반복까지 더하면 너무 길어서 열 수 없습니다."],
   ["This file could not be opened.", "このファイルを開けませんでした。", "이 파일을 열지 못했습니다."],
   ["This audio file does not say how long it is, and it is too large to try. Save it as MP3 or WAV first.", "この音声ファイルは長さが分からず、大きすぎて試せません。先に MP3 か WAV で保存し直してください。", "이 음원 파일은 길이를 알 수 없고, 그냥 열기에는 너무 큽니다. 먼저 MP3나 WAV로 저장해 주세요."],
   ["The score is no longer there.", "この楽譜はもうありません。", "이 악보는 이제 없습니다."],
@@ -34,4 +37,12 @@ export function addImportStrings(): void {
     STRINGS.ja[en] ??= ja;
     STRINGS.ko[en] ??= ko;
   }
+}
+
+/** What is wrong with a file readScoreFile() refused, for the reader. */
+export function scoreFileProblem(e: ScoreFileError): string {
+  if (e.code === "big") return t("This score is too large to open.");
+  if (e.code === "long") return t("This score is too long to open with all its repeats.");
+  if (e.code === "broken") return t("This score could not be read.");
+  return t("This file is not a MusicXML score.");
 }

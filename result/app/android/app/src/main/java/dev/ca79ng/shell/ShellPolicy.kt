@@ -33,6 +33,20 @@ object ShellPolicy {
         if (!ok) return null
         return several.filterNotNull().distinct().ifEmpty { listOfNotNull(single) }.ifEmpty { null }
     }
+
+    /** Where the app's files are served (WebViewAssetLoader's own host: nothing of it is on the internet). */
+    const val ORIGIN = "https://appassets.androidplatform.net"
+
+    /** A page the WebView may show. Any page in it holds the `ca79ng` bridge, so only the app's own. */
+    fun ownPage(url: String): Boolean = url.startsWith("$ORIGIN/")
+
+    /** A page the system browser may be opened at: those the app links to (the same rule as result/desktop/src/policy.cjs). */
+    fun externalPage(url: String): Boolean = EXTERNAL.matches(url) && url.split('/').none { it == "." || it == ".." }
+
+    private val EXTERNAL = Regex("https://github\\.com/(Audiveris/audiveris|int11/opengrand)/releases(/[A-Za-z0-9_./-]*)?")
+
+    /** The module firmware to flash: only a package the shell itself found, not any file the page names. */
+    fun dfuPackage(path: String, found: List<java.io.File>): java.io.File? = found.firstOrNull { it.absolutePath == path && it.isFile }
 }
 
 /**

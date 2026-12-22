@@ -356,7 +356,9 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   }
   let laidW = 0;
   let undrawn = false;
+  let drawing: AbortController | null = null;
   async function engrave() {
+    drawing?.abort();
     const r0 = res;
     if (!r0) return;
     if (!r0.take.xml) {
@@ -372,11 +374,12 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
       if (undrawn) return; // the score view uses the same engine: drawn when what is over this view closes
       laidW = preview.clientWidth;
       const { spread: _s, ...o } = layoutFor({ width: preview.clientWidth, height: preview.clientHeight, layout: "scroll", zoom: 0.9, transpose: 0 });
-      const r = engine.load(r0.take.xml, o);
-      if (r) {
-        pic.draw(r.pages, timemapMarks(r.timemap, r.expansion));
-        pic.show(null, 1);
-      }
+      const j = (drawing = new AbortController());
+      await engine.load(r0.take.xml, o, { signal: j.signal, more: (p, i, _n, r) => {
+        if (!i) pic.draw([], timemapMarks(r.timemap, r.expansion));
+        pic.add(p);
+        if (!i) pic.look();
+      } }).catch((e) => { if (!j.signal.aborted) throw e; });
     } catch {
       preview.textContent = t("The score engine could not be loaded.");
     }
@@ -481,6 +484,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   const me = mountView(root, () => {
     keepOnLeave();
     dead = true;
+    drawing?.abort();
     unkept = () => false;
     if (timer) clearInterval(timer);
     clearInterval(watchPiano);

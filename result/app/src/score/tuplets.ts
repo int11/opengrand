@@ -101,7 +101,7 @@ function groups(v: Note[]): [number, number][] {
   return out;
 }
 
-const BEAM = /<beam\b([^>]*)>\s*([^<]*?)\s*<\/beam>/g;
+const BEAM = /<beam\b([^>]*)>([^<]*)<\/beam>/g;
 const HIDDEN = '<tuplet type="start" bracket="no" show-number="none"/>', STOP = '<tuplet type="stop"/>';
 
 /** A note's text with `marks` as its only tuplet marks. */
@@ -116,6 +116,7 @@ function remark(note: string, marks: string): string {
 
 const TYPES: [number, string][] = [[4, "whole"], [2, "half"], [1, "quarter"], [0.5, "eighth"], [0.25, "16th"], [0.125, "32nd"], [0.0625, "64th"], [0.03125, "128th"]];
 
+const REST_PARTS = 40;
 /** Rests that are not drawn over `len` quarters, or "" when no written values make it. `within` a tuplet they take its
  *  ratio, else they get marks of their own where they need them. */
 function hiddenRests(len: number, like: Note, v: Voice, divisions: number, within = false): string {
@@ -123,8 +124,8 @@ function hiddenRests(len: number, like: Note, v: Voice, divisions: number, withi
   const ratio = tuplet ? like.ratio : 1;
   let left = len / ratio, out = "", sum = 0;
   const parts: [number, string][] = [];
-  for (const [q, name] of TYPES) while (left > q - EPS) { parts.push([q, name]); left -= q; }
-  if (left > EPS || !parts.length || parts.length > 40) return "";
+  for (const [q, name] of TYPES) while (left > q - EPS && parts.length <= REST_PARTS) { parts.push([q, name]); left -= q; }
+  if (left > EPS || !parts.length || parts.length > REST_PARTS) return "";
   parts.forEach(([q, name], k) => {
     const from = Math.round(sum * divisions);
     sum += q * ratio;
@@ -136,6 +137,9 @@ function hiddenRests(len: number, like: Note, v: Voice, divisions: number, withi
   return out;
 }
 
+/** More notes than any bar has (the library's fullest has 263). What follows takes the square of their number. */
+const BAR_NOTES = 1000;
+
 /** One bar's text with its tuplets marked. `state.divisions` runs on from bar to bar. */
 function bar(s: string, state: { divisions: number }): string {
   if (!s.includes("<time-modification") && !s.includes("<forward")) {
@@ -144,7 +148,7 @@ function bar(s: string, state: { divisions: number }): string {
   }
   const voices = new Map<string, Voice>();
   let cur = 0, far = 0, sounding = 0, last: Note | null = null, lead = -1;
-  for (const m of s.matchAll(/<(attributes|note|backup|forward)(?:\s[^>]*)?>([^]*?)<\/\1>/g)) {
+  for (const m of s.matchAll(/<(attributes|note|backup|forward)(?:\s[^>]*[^/>]|\s)?>([^]*?)<\/\1>/g)) {
     const [, tag, b] = m;
     if (tag === "attributes") { state.divisions = Number(inside(b, "divisions")) || state.divisions; continue; }
     const len = (Number(inside(b, "duration")) || 0) / state.divisions;
@@ -173,8 +177,16 @@ function bar(s: string, state: { divisions: number }): string {
     far = Math.max(far, cur);
     sounding = Math.max(sounding, cur);
   }
+  if ([...voices.values()].reduce((n, v) => n + v.notes.length, 0) > BAR_NOTES) return s;
   const edits: Edit[] = [];
   const tuplets = [...voices.values()].flatMap((v) => v.notes.filter((n) => !same(n.ratio, 1)));
+  /** The note after a gap, the ones before it from the nearest on, then all others: one of each ratio, a few of them. */
+  const likes = (n: Note, voice: Note[], k: number): Iterable<Note> => {
+    const out = new Map<string, Note>();
+    const add = (x: Note) => { const key = `${x.actual}:${x.normal}`; if (!out.has(key)) out.set(key, x); return out.size < 8; };
+    if (add(n)) { for (let i = k - 1; i >= 0 && add(voice[i]); i--); tuplets.every(add); }
+    return out.values();
+  };
   for (const v of voices.values()) {
     const good = counted(v.notes), list = good ? [] : groups(v.notes);
     const within = new Set(list.flatMap(([i, j]) => v.notes.slice(i + 1, j + 1)));
@@ -183,7 +195,7 @@ function bar(s: string, state: { divisions: number }): string {
       if (gap < EPS) return;
       let rests = "";
       if (within.has(n)) rests = hiddenRests(gap, n, v, state.divisions, true);
-      else for (const like of plain(gap) ? [n] : [n, ...v.notes.slice(0, k).reverse(), ...tuplets]) if (rests ||= hiddenRests(gap, like, v, state.divisions)) break;
+      else for (const like of plain(gap) ? [n] : likes(n, v.notes, k)) if (rests ||= hiddenRests(gap, like, v, state.divisions)) break;
       if (rests) edits.push({ from: n.lead, to: n.lead, text: `<backup><duration>${Math.round(gap * state.divisions)}</duration></backup>${rests}` });
     });
     if (good) continue;
@@ -192,7 +204,7 @@ function bar(s: string, state: { divisions: number }): string {
       // the number the file shows at this group's first note stays, unless it counts something else (nested groups)
       const n = v.notes[i], shown = n.marks.filter((m) => m.kind === "start");
       const keep = shown.length === 1 && (!shown[0].ratio || same(shown[0].ratio, n.ratio));
-      starts.set(n, keep ? shown[0].text.replace(/(<tuplet\b[^>]*?)\s+number\s*=\s*["'][^"']*["']/, "$1") : HIDDEN);
+      starts.set(n, keep ? shown[0].text.replace(/(<tuplet\b[^>]*?)\snumber\s*=\s*["'][^"']*["']/, "$1") : HIDDEN);
       stops.add(v.notes[j]);
       if (i === j && n.beam === "begin") { // the beam starts at the next note instead
         unbeam.add(n);
@@ -207,7 +219,7 @@ function bar(s: string, state: { divisions: number }): string {
       if (!marks && !n.marks.length && !unbeam.has(n) && !rebeam.has(n)) continue;
       let own = remark(s.slice(n.from, n.to), marks);
       if (unbeam.has(n)) own = own.replace(BEAM, "");
-      else if (rebeam.has(n)) own = own.replace(BEAM, (m, a, to) => `<beam${a}>${to === "continue" ? "begin" : to === "end" ? "forward hook" : to}</beam>`);
+      else if (rebeam.has(n)) own = own.replace(BEAM, (_, a, is) => { const to = is.trim(); return `<beam${a}>${to === "continue" ? "begin" : to === "end" ? "forward hook" : to}</beam>`; });
       edits.push({ from: n.from, to: n.to, text: own });
     }
   }

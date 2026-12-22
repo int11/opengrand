@@ -10,6 +10,12 @@ import { closeAll, fakeEngine, setup, top, xmlOf } from "./_scoreview.ts";
 import { buildSmf, note, sig } from "./fixtures/kso_cases.ts";
 
 const { MAX_SCORE_BYTES, ScoreFileError, readScoreFile } = await import("../src/score/mxl.ts");
+const { shortGraces } = await import("../src/score/graces.ts");
+const { markTuplets } = await import("../src/score/tuplets.ts");
+const { startRepeats } = await import("../src/score/repeats.ts");
+const { tempoUnit, withTempo } = await import("../src/score/tempo.ts");
+const { meterOf } = await import("../src/score/timeline.ts");
+const { playLength } = await import("../src/score/playlength.ts");
 const { cleanSvg } = await import("../src/score/svgclean.ts");
 const { createEngine } = await import("../src/score/engine.ts");
 const { _setEngineLoaderForTests } = await import("../src/score/load.ts");
@@ -27,26 +33,35 @@ const SAMPLE = readFileSync(join(import.meta.dirname, "..", "score-samples", "mi
 const MEI = `<?xml version="1.0" encoding="UTF-8"?>
 <mei xmlns="http://www.music-encoding.org/ns/mei" meiversion="5.1"><!-- <score-partwise> --><meiHead><fileDesc><titleStmt><title>t</title></titleStmt><pubStmt/></fileDesc></meiHead><music><body><mdiv><score><scoreDef meter.count="4" meter.unit="4"><symbolTable><symbolDef xml:id="sy1"><svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><image href="x" onerror="window.PWN=1"/><rect width="100" height="100" onclick="1"/></svg></symbolDef></symbolTable><staffGrp><staffDef n="1" lines="5" clef.shape="G" clef.line="2"/></staffGrp></scoreDef><section><measure n="1" xml:id="m1"><staff n="1"><layer n="1"><note xml:id="n1" pname="c" oct="5" dur="1"/></layer></staff><trill staff="1" startid="#n1" altsym="#sy1"/></measure></section></score></mdiv></body></music></mei>`;
 
-/** A ZIP of one deflated entry. */
-function mxl(text: Buffer): Uint8Array {
-  const name = Buffer.from("s.xml"), data = deflateRawSync(text);
-  const head = (sign: number, central: boolean) => {
-    const b = Buffer.alloc(central ? 46 : 30), o = central ? 2 : 0;
-    b.writeUInt32LE(sign, 0);
-    b.writeUInt16LE(8, 8 + o);
-    b.writeUInt32LE(data.length, 18 + o);
-    b.writeUInt32LE(text.length, 22 + o);
-    b.writeUInt16LE(name.length, 26 + o);
-    return Buffer.concat([b, name]);
-  };
-  const local = Buffer.concat([head(0x04034b50, false), data]), dir = head(0x02014b50, true), end = Buffer.alloc(22);
+/** A ZIP of deflated entries. */
+function zip(files: Record<string, Buffer | string>): Uint8Array {
+  const locals: Buffer[] = [], dirs: Buffer[] = [];
+  let at = 0;
+  for (const [file, body] of Object.entries(files)) {
+    const text = Buffer.from(body), name = Buffer.from(file), data = deflateRawSync(text);
+    const head = (sign: number, central: boolean) => {
+      const b = Buffer.alloc(central ? 46 : 30), o = central ? 2 : 0;
+      b.writeUInt32LE(sign, 0);
+      b.writeUInt16LE(8, 8 + o);
+      b.writeUInt32LE(data.length, 18 + o);
+      b.writeUInt32LE(text.length, 22 + o);
+      b.writeUInt16LE(name.length, 26 + o);
+      if (central) b.writeUInt32LE(at, 42);
+      return Buffer.concat([b, name]);
+    };
+    dirs.push(head(0x02014b50, true));
+    locals.push(head(0x04034b50, false), data);
+    at += 30 + name.length + data.length;
+  }
+  const dir = Buffer.concat(dirs), end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(1, 8);
-  end.writeUInt16LE(1, 10);
+  end.writeUInt16LE(dirs.length, 8);
+  end.writeUInt16LE(dirs.length, 10);
   end.writeUInt32LE(dir.length, 12);
-  end.writeUInt32LE(local.length, 16);
-  return new Uint8Array(Buffer.concat([local, dir, end]));
+  end.writeUInt32LE(at, 16);
+  return new Uint8Array(Buffer.concat([...locals, dir, end]));
 }
+const mxl = (text: Buffer) => zip({ "s.xml": text });
 
 test("only the root element makes a MusicXML score: not a mention of one, and at any distance from the start", async () => {
   await assert.rejects(readScoreFile(bytes(MEI)), refused("notxml"));
@@ -54,13 +69,80 @@ test("only the root element makes a MusicXML score: not a mention of one, and at
   const far = SAMPLE.replace("<score-partwise", () => `<!-- ${"licence ".repeat(3000)} -->\n<score-partwise`);
   assert.equal(await readScoreFile(bytes(far)), far);
   const dtd = '<?xml version="1.0"?>\n<!DOCTYPE score-timewise PUBLIC "-//x > y//" "http://x/y.dtd" [ <!ENTITY a "b"> ]>\n<score-timewise/>';
-  assert.equal(await readScoreFile(bytes(dtd)), dtd);
+  assert.equal(await readScoreFile(bytes(dtd)), '<?xml version="1.0"?>\n\n<score-timewise/>'); // (nothing reads the DOCTYPE)
 });
 
 test("a small .mxl that unpacks to more than a score can be is refused while it is unpacked", async () => {
   const text = Buffer.concat([Buffer.from("<score-partwise>"), Buffer.alloc(MAX_SCORE_BYTES, " "), Buffer.from("</score-partwise>")]);
   await assert.rejects(readScoreFile(mxl(text)), refused("big"));
   assert.equal(await readScoreFile(mxl(Buffer.from(SAMPLE))), SAMPLE);
+});
+
+test("the .mxl directory is read in one go, however its tags are written", async () => {
+  const opened = async (container: string) => {
+    const t0 = performance.now();
+    const xml = await readScoreFile(zip({ "a.xml": "<html/>", "META-INF/container.xml": container, "b/s.xml": SAMPLE }));
+    assert.ok(performance.now() - t0 < 1000, `${Math.round(performance.now() - t0)} ms`);
+    return xml === SAMPLE;
+  };
+  assert.ok(await opened('<container><rootfiles><rootfile media-type="x" full-path="b/s.xml"/><rootfile full-path="a.xml"/></rootfiles></container>'));
+  assert.ok(await opened("<container><rootfiles><rootfile\n  full-path = 'b/s.xml' ></rootfile></rootfiles></container>"));
+  for (const filler of ["<rootfile ", "<rootfile full-path", "<rootfile full-path=", " full-path", " full-path=", "\n"])
+    await assert.rejects(opened("<rootfile " + filler.repeat(200_000)), refused("notxml")); // no path in it: the first .xml
+});
+
+test("a DOCTYPE of any length does not break the reader", async () => {
+  await assert.rejects(readScoreFile(bytes("<!DOCTYPE " + "a".repeat(10_000_000))), refused("notxml"));
+});
+
+/** `n` bars of four notes, `at` adds barlines to a bar (0-based). */
+const bars = (n: number, at: (i: number) => { left?: string; right?: string; in?: string } = () => ({})) => `<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>x</part-name></score-part></part-list><part id="P1">${
+  Array.from({ length: n }, (_, i) => {
+    const b = at(i), line = (l: string, s?: string) => (s ? `<barline location="${l}">${s}</barline>` : "");
+    return `<measure number="${i + 1}">${line("left", b.left)}${b.in ?? ""}${"<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>".repeat(4)}${line("right", b.right)}</measure>`;
+  }).join("")}</part></score-partwise>`;
+const back = (times?: string) => `<repeat direction="backward"${times === undefined ? "" : ` times="${times}"`}/>`;
+const DC = '<direction><direction-type><words>D.C.</words></direction-type><sound dacapo="yes"/></direction>';
+
+test("a score that is endless once its repeats are played is refused before the engraver gets it", async () => {
+  const bad: [string, string][] = [
+    ["one bar a million times", bars(1, () => ({ right: back("1000000") }))],
+    ["the number written as a reference", bars(1, () => ({ right: back("&#49;000000") }))],
+    ["in single quotes", bars(1, () => ({ right: "<repeat times = '1000000' direction='backward'/>" }))],
+    ["a hundred bars a thousand times", bars(100, (i) => (i === 99 ? { right: back("1000") } : {}))],
+    ["every bar da capo", bars(1000, () => ({ in: DC }))],
+    ["thousands of short repeats", bars(5000, () => ({ left: '<repeat direction="forward"/>', right: back() }))],
+    ["no repeats, too many bars", bars(60_000)],
+    ["bars full of other things than notes", bars(200, (i) => ({ in: "<direction/>".repeat(2000), right: i === 199 ? back("9") : "" }))],
+  ];
+  for (const [what, xml] of bad) await assert.rejects(readScoreFile(bytes(xml)), refused("long"), what);
+  const good: [string, string][] = [
+    ["2,000 bars, each half twice", bars(2000, (i) => ({ right: i % 1000 === 999 ? back() : "", left: i % 1000 ? "" : '<repeat direction="forward"/>' }))],
+    ["every bar twice, no start signs", bars(1000, () => ({ right: back() }))],
+    ["an ostinato: 4 bars, 100 times", bars(4, (i) => (i === 3 ? { right: back("100") } : {}))],
+    ["a dance of 60 short repeats, then da capo", bars(240, (i) => ({ left: i % 4 ? "" : '<repeat direction="forward"/>', right: i % 4 === 3 ? back() : "", in: i === 239 ? DC : "" }))],
+  ];
+  for (const [what, xml] of good) assert.equal(await readScoreFile(bytes(xml)), xml, what);
+});
+
+test("the length the reader counts is the engraver's", async () => {
+  const eng = await createEngine();
+  const fwd = '<repeat direction="forward"/>';
+  for (const xml of [
+    bars(3), bars(2, (i) => (i ? { right: back("5") } : {})), bars(6, (i) => ({ left: i === 2 ? fwd : "", right: i % 3 === 2 ? back() : "" })),
+    bars(5, (i) => ({ right: i ? back() : "" })), bars(4, (i) => ({ in: i === 3 ? DC : "", left: i === 1 ? fwd : "", right: i === 1 ? back() : "" })),
+  ]) {
+    const r = eng.load(xml.replace("<note>", "<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><note>"), { width: 800, scale: 40 })!;
+    assert.equal(playLength(startRepeats(xml)).bars, r.timemap.filter((e) => e.measureOn).length);
+  }
+});
+
+test("the reader is told that such a score is too long", async (t) => {
+  t.after(closeAll);
+  const s = await setup();
+  s.views.openScore({ kind: "file", name: "x.musicxml", data: bytes(bars(1, () => ({ right: back("1000000") }))) });
+  await tick(30);
+  assert.match(top().textContent!, /too long to open with all its repeats/);
 });
 
 test("the engraver reads MusicXML and nothing else", async () => {
@@ -82,6 +164,13 @@ test("the picture is built from what scores are drawn with: no code, no other fi
   assert.deepEqual([...pic.querySelectorAll("style")].map((s) => s.textContent), ["#p g.a, #p text {font-weight:bold}", "", "", ""]);
   assert.equal(pic.querySelector("#n1.note path")!.getAttribute("d"), "M0 0");
   assert.equal(pic.querySelector("text")!.textContent, "A <b>");
+});
+
+test("a rule of the picture reaches nothing beside the picture", () => {
+  const css = (rule: string) => cleanSvg(`<svg xmlns="http://www.w3.org/2000/svg" id="p"><style>${rule.replace(/>/g, "&gt;")}</style></svg>`).querySelector("style")!.textContent;
+  for (const s of ["#p ~ *", "#p + div", "#p ~ div button", "#p g, #p ~ g", "#p:has(g) ~ *", "#p :is(g, body)", "#p > g", "#p || g", "#p", "#p ", "#q g", "#pp g", "body #p g", "#p [x]", "#p/**/~/**/*", "#p g/**/", "#p *", "#p g +div", ""])
+    assert.equal(css(`${s} {display:none}`), "", s);
+  for (const s of ["#p g", "#p g.a.b, #p text", "#p .a", "#p g.x path"]) assert.equal(css(`${s} {fill:red}`), `${s} {fill:red}`, s);
 });
 
 test("a real score's picture comes through whole", async () => {
@@ -162,3 +251,73 @@ test("a file the worker cannot finish in time is given up, not begun again on th
   assert.ok(ended);
 });
 
+test("a number no score has is refused before the engraver gets it", async () => {
+  // each of these ran without end or took the engraver to its 2 GB
+  const put = (from: RegExp, to: string) => { const x = SAMPLE.replace(from, to); assert.notEqual(x, SAMPLE); return bytes(x); };
+  for (const v of ["400000", "99999999", "4294967296", "-2147483648"]) {
+    await assert.rejects(readScoreFile(put(/<duration>\d+</, `<duration>${v}<`)), refused("long"), v);
+  }
+  for (const v of ["<![CDATA[99999999]]>", "<!-- -->99999999", "&#57;9999999"]) {
+    await assert.rejects(readScoreFile(put(/<duration>\d+</, `<duration>${v}<`)), refused("broken"), v);
+  }
+  await assert.rejects(readScoreFile(put(/<duration>\d+</, '<duration x="a>1">99999999<')), refused("long"));
+  await assert.rejects(readScoreFile(put(/<\/note>/, "</note><forward><duration>99999999</duration></forward>")), refused("long"));
+  await assert.rejects(readScoreFile(put(/<beat-type>\d+</, "<beat-type>-2147483648<")), refused("broken"));
+  for (const v of ["0", "-8", "0.5"]) await assert.rejects(readScoreFile(put(/<divisions>\d+</, `<divisions>${v}<`)), refused("broken"), v);
+  for (const x of ["<staves>20000000</staves>", "<staff-details><staff-lines>100000</staff-lines></staff-details>", "<measure-style><multiple-rest>-2147483648</multiple-rest></measure-style>"]) {
+    await assert.rejects(readScoreFile(put(/<\/attributes>/, x + "</attributes>")), refused("broken"), x);
+  }
+  await assert.rejects(readScoreFile(put(/<\/note>/, "<notations><technical><fret>20000000</fret></technical></notations></note>")), refused("broken"));
+  // what music has: a long free bar, five-line staves, a rest of many bars, an empty element
+  await readScoreFile(put(/<duration>\d+</, "<duration>200<"));
+  await readScoreFile(put(/<\/attributes>/, "<staff-details><staff-lines>5</staff-lines></staff-details><measure-style><multiple-rest>120</multiple-rest></measure-style></attributes>"));
+  await readScoreFile(put(/<duration>\d+<\/duration>/, "<duration/>"));
+});
+
+test("a few notes with hours between them are written down beside the page", async (t) => {
+  t.after(() => { _setWriteWorkerForTests(null); WRITE_LIMIT.ms = 300_000; });
+  let started = 0;
+  _setWriteWorkerForTests(() => { started++; return { postMessage() {}, terminate() {} } as unknown as Worker; });
+  WRITE_LIMIT.ms = 10;
+  const at = (gap: number) => ({ ...smfToSong(buildSmf(0, 96, [[...note(0, 0, 40, 60), ...note(0, gap, 40, 62)]])), title: "x" });
+  await writeDownAsync(at(960));
+  assert.equal(started, 0); // a short one stays on the page
+  await assert.rejects(writeDownAsync(at(96 * 2 * 3600)), ScoreTooLongError); // an hour at 120
+  assert.equal(started, 1);
+});
+
+
+test("tags that do not match, or stand in a comment, do not keep the text searches busy", async () => {
+  const put = (what: string) => SAMPLE.replace(/<\/note>/, `</note><forward><duration>1</duration></forward>${what}`);
+  const lots = (s: string) => s.repeat(60_000);
+  const read = async (s: string) => { const x = await readScoreFile(bytes(s)); meterOf(x); tempoUnit(x); withTempo(x, 90); return startRepeats(markTuplets(shortGraces(x).xml)); };
+  const t0 = performance.now();
+  for (const x of [lots("<note >"), lots("<beam "), lots("<grace/><note "), lots("<sound "), lots("<measure"), "</note>", "<a></b>", "<note", "<!-- ", "<![CDATA[", "<a x='<b>'/>", "a < b"]) {
+    await assert.rejects(read(put(x)), refused("broken"), x.slice(0, 20));
+  }
+  await assert.rejects(read(SAMPLE + "<part >".repeat(60_000)), refused("broken"));
+  for (const x of [lots("<attributes />"), `<!--${lots("<measure number='1'>")}-->`, lots("<!--<note >-->"), `<attributes>${lots("<time><senza-misura/></time>")}</attributes>`]) await read(put(x));
+  // one bar of thousands of tuplet notes, each after a gap
+  const tm = "<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>";
+  await read(put(`<forward><duration>1</duration></forward><note><rest/><duration>1</duration><voice>1</voice>${tm}</note>`.repeat(15_000)));
+  assert.ok(performance.now() - t0 < 15_000, `${performance.now() - t0} ms`); // (minutes, one by one)
+  for (const v of ["1e300", "0xffffffffff", "3e9"]) await assert.rejects(read(put(`<forward><duration>${v}</duration></forward>`)), refused("broken"), v);
+});
+
+test("comments, CDATA, a DOCTYPE and instructions of an honest file are no obstacle", async () => {
+  const x = SAMPLE.replace(/^(<\?xml[^>]*>\s*)?(<!DOCTYPE[^>]*>\s*)?/, `<?xml version="1.0"?><!DOCTYPE score-partwise [<!ENTITY a "<note>">]><!-- a --><?b <c?>`)
+    .replace("</note>", "</note><!-- <note> --><!-- kept -->").replace(/<measure\b/, "$&  a = 'x>y'  ").replace(/<\/part-name>/, "<![CDATA[A <b> & c]]></part-name>");
+  const y = await readScoreFile(bytes(x));
+  assert.ok(y.includes("A &lt;b&gt; &amp; c</part-name>"));
+  assert.ok(!y.includes("<note> -->") && y.includes("<!-- kept -->") && !y.includes("ENTITY"));
+  assert.equal(await readScoreFile(bytes(SAMPLE)), SAMPLE, "an ordinary text stays as it is");
+});
+
+test("a repeat without a start sign is counted as it is played: |: A :| B :| = A A B B", async () => {
+  const bar = (n: number, sign = "") => `<measure number="${n}">${n === 1 ? "<attributes><divisions>1</divisions></attributes>" : ""}<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><voice>1</voice><type>whole</type></note>${sign}</measure>`;
+  const back = (times = 2) => `<barline location="right"><repeat direction="backward" times="${times}"/></barline>`;
+  const score = (body: string) => `<score-partwise><part-list><score-part id="P1"><part-name>x</part-name></score-part></part-list><part id="P1">${body}</part></score-partwise>`;
+  assert.equal(playLength(startRepeats(score(bar(1, back()) + bar(2, back()) + bar(3, back())))).bars, 6);
+  // 1,500 of them are 3,000 bars; counted from the beginning each they would be a million
+  await readScoreFile(bytes(score(Array.from({ length: 1500 }, (_, i) => bar(i + 1, back())).join(""))));
+});

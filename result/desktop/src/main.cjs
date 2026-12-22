@@ -1,7 +1,7 @@
 // OpenGrand desktop shell (Electron main process).
 // Serves the built web app (result/app/dist) from the privileged app://ca79ng origin and keeps Web
-// Bluetooth, Web MIDI (SysEx) and WebUSB working: device choosers and permission handlers live here. Bluetooth
-// devices are listed in the app's own connection dialog (in-app list below); the USB chooser is a small window.
+// Bluetooth and Web MIDI (SysEx) working: device choice and permission handlers live here. Bluetooth devices are
+// listed in the app's own connection dialog (in-app list below).
 // Pure decisions: ./policy.cjs.
 "use strict";
 
@@ -36,7 +36,7 @@ if (opt.automation) log(`automation: Bluetooth chooser auto-picks /${opt.btPatte
 // minimized / hidden: no timer throttling, no renderer backgrounding (OTA and BLE pacing, auto-reconnect) - policy.cjs
 for (const sw of policy.NO_THROTTLE_SWITCHES) app.commandLine.appendSwitch(sw);
 
-// app:// = standard + secure origin: a secure context (Web Bluetooth / MIDI / USB need one), ES modules
+// app:// = standard + secure origin: a secure context (Web Bluetooth / MIDI need one), ES modules
 // and fetch with a real origin (file:// gives an opaque one), relative URLs resolve like on the web server,
 // localStorage / permissions keyed to one stable origin. Service workers are allowed by the scheme; the
 // app itself does not register one here (src/pwa.ts swAllowed: http(s) only).
@@ -74,7 +74,7 @@ function guardPermissions(ses) {
     callback(ok);
   });
   ses.setPermissionCheckHandler((_wc, permission, origin) => policy.permissionAllowed(permission, origin));
-  ses.setDevicePermissionHandler((d) => policy.devicePermissionAllowed(d.deviceType, d.origin));
+  ses.setDevicePermissionHandler(() => false); // USB / HID / serial devices: the app uses none (USB-MIDI goes through Web MIDI)
   // Windows / Linux: pairing prompts during Web Bluetooth connect (BLE-MIDI is normally "just works")
   if (typeof ses.setBluetoothPairingHandler === "function") {
     ses.setBluetoothPairingHandler((details, callback) => {
@@ -97,11 +97,10 @@ function guardPermissions(ses) {
   }
 }
 
-// ---- device chooser window (WebUSB; Web Bluetooth only for an app build without the in-app list, see below) ----
-// One request at a time per kind. The renderer's requestDevice() waits until finish() calls Electron's callback.
+// ---- device chooser window (only for an app build without the in-app list, see below) ----
+// One request at a time. The renderer's requestDevice() waits until finish() calls Electron's callback.
 class Chooser {
-  constructor(parent, kind, pattern) {
-    this.kind = kind;
+  constructor(parent, pattern) {
     this.pattern = pattern;
     this.done = false;
     this.onFinish = null;
@@ -114,7 +113,7 @@ class Chooser {
       minimizable: false,
       maximizable: false,
       autoHideMenuBar: true,
-      title: kind === "bluetooth" ? "Bluetooth MIDI" : "USB",
+      title: "Bluetooth MIDI",
       show: false,
       webPreferences: { preload: path.join(__dirname, "picker-preload.cjs"), contextIsolation: true, sandbox: true },
     });
@@ -122,7 +121,6 @@ class Chooser {
     this.ready = false;
     this.win.webContents.once("did-finish-load", () => {
       this.ready = true;
-      this.win.webContents.send("picker:init", { kind });
       this.push();
       this.win.show();
     });
@@ -302,7 +300,7 @@ function handleBluetooth(win) {
       } else if (route === "inapp") {
         pending.inApp = true; // listed in the app's connection dialog
       } else {
-        const c = new Chooser(win, "bluetooth", opt.btPattern);
+        const c = new Chooser(win, opt.btPattern);
         c.onFinish = (id) => finishBluetooth(id);
         choosers.add(c);
         pending.chooser = c;
@@ -326,24 +324,10 @@ function handleBluetooth(win) {
   win.webContents.on("destroyed", () => finishBluetooth(""));
 }
 
-function handleUsb(ses) {
-  ses.on("select-usb-device", (event, details, callback) => {
-    event.preventDefault();
-    const parent = BrowserWindow.getFocusedWindow() || mainWindow;
-    const list = details.deviceList.map((d) => ({ deviceId: d.deviceId, deviceName: d.productName || `USB ${d.vendorId.toString(16)}:${d.productId.toString(16)}` }));
-    const c = new Chooser(parent, "usb", opt.btPattern);
-    choosers.add(c);
-    c.onFinish = (id) => {
-      choosers.delete(c);
-      callback(id || undefined);
-    };
-    c.update(list);
-  });
-}
-
 function guardNavigation(win) {
   const external = (url) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    if (policy.externalAllowed(url)) void shell.openExternal(url);
+    else log(`not opened: ${url}`);
   };
   win.webContents.on("will-navigate", (e, url) => {
     if (!policy.isAppOrigin(url)) {
@@ -415,7 +399,7 @@ ipcMain.handle("upd:apply", (e) => (fromApp(e) && updater ? updater.apply({ rela
 ipcMain.handle("upd:open", (e) => {
   if (!fromApp(e)) return false;
   const page = updater && updater.state().page;
-  void shell.openExternal(typeof page === "string" && page.startsWith("https://github.com/") ? page : updatePolicy.RELEASES_PAGE);
+  void shell.openExternal(policy.externalAllowed(page) ? page : updatePolicy.RELEASES_PAGE);
   return true;
 });
 
@@ -512,7 +496,6 @@ if (!app.requestSingleInstanceLock()) {
     serveApp(root);
     const ses = session.defaultSession;
     guardPermissions(ses);
-    handleUsb(ses);
     startUpdater();
     createWindow(root);
   });

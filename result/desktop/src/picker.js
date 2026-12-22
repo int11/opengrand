@@ -3,16 +3,11 @@
 
 const list = document.getElementById("list");
 const state = document.getElementById("state");
-const title = document.getElementById("title");
 const PIANO = /CA79|KAWAI/i;
 
 document.getElementById("cancel").addEventListener("click", () => window.picker.choose(""));
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") window.picker.choose("");
-});
-
-window.picker.onInit(({ kind }) => {
-  title.textContent = kind === "bluetooth" ? "Bluetooth MIDI 장치 고르기 · Choose a device" : "USB 장치 고르기 · Choose a USB device";
 });
 
 window.picker.onDevices((devices) => {

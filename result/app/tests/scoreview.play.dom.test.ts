@@ -1,13 +1,12 @@
 // The score view while it plays: the bars and the place after a jump, a transposition or a broken engine; the note the
 // tempo is counted in; what a message offers while something is being recorded.
-import { closeAll, fakeEngine, setup, top, xmlOf, W, type Log } from "./_scoreview.ts";
+import { type Engine, closeAll, fakeEngine, setup, top, xmlOf, W, type Log } from "./_scoreview.ts";
 import { tick } from "./_dom.ts";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 
 const { loadPrefs } = await import("../src/ui/scoreview/prefs.ts");
 const { loadLast } = await import("../src/state/lastscore.ts");
-const { _setEngineLoaderForTests } = await import("../src/score/load.ts");
 const { keptRows } = await import("../src/ui/keptrow.ts");
 const i18n = await import("../src/i18n.ts");
 beforeEach(() => { localStorage.clear(); i18n.setLang("en"); });
@@ -62,12 +61,13 @@ test("transposed: the bar it is left at stays kept, stopped or playing", async (
 test("the engine breaks down on a new layout while it plays: the new one's notes, the same place, and it plays on", async () => {
   const log = newLog();
   const bad = { ...fakeEngine(log), layout: () => { throw new Error("broken"); } };
-  const s = await setup({ engine: bad });
+  const o: { engine: Engine } = { engine: bad };
+  const s = await setup(o);
   await s.open();
   s.act("next");
   s.act("play");
   const good = newLog();
-  _setEngineLoaderForTests(async () => fakeEngine(good));
+  o.engine = fakeEngine(good); // the next one that is loaded
   const quiet = console.error;
   console.error = () => {};
   try {

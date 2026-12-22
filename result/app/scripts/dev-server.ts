@@ -4,8 +4,9 @@
 // localhost is a secure context: Web MIDI, Web Bluetooth and the PWA service worker work over plain http here.
 // Minimal RFC 6455 implementation (binary frames only), no dependencies.
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
 import { extname, join, normalize, resolve } from "node:path";
 
@@ -13,7 +14,9 @@ import { toHex } from "../src/protocol/sysex.ts";
 import { SimProcessLink } from "./sim-link.ts";
 
 const PORT = Number(process.env.PORT ?? 8079);
-const ROOT = resolve("dist");
+const ROOT = resolve(process.env.CA79_DIST || "dist");
+// the page's policy (index.html) does not let it open sockets: only the page served here may, to the simulator below
+const withSimulator = (html: string): string => html.replace("connect-src 'self' data: blob:", "$& ws://localhost:* ws://127.0.0.1:*");
 const TYPES: Record<string, string> = {
   ".html": "text/html",
   ".js": "text/javascript",
@@ -34,7 +37,8 @@ const server = createServer((req, res) => {
   // index.html and sw.js must not be served stale (the service worker does its own caching)
   const fresh = /(^|\/)(index\.html|sw\.js)$/.test(file) ? { "cache-control": "no-cache" } : {};
   res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", ...fresh });
-  createReadStream(file).pipe(res);
+  if (file === join(ROOT, "index.html")) res.end(withSimulator(readFileSync(file, "utf8")));
+  else createReadStream(file).pipe(res);
 });
 
 function wsSend(sock: Duplex, payload: Uint8Array): void {
@@ -87,4 +91,4 @@ server.on("upgrade", (req, sock) => {
   sock.on("error", () => sim.close());
 });
 
-server.listen(PORT, () => console.log(`OpenGrand dev server: http://localhost:${PORT}  (ws /midi -> firmware simulator)`));
+server.listen(PORT, () => console.log(`OpenGrand dev server: http://localhost:${(server.address() as AddressInfo).port}  (ws /midi -> firmware simulator)`));

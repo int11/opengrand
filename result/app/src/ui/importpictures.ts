@@ -1,9 +1,10 @@
 // The first bars of the imported scores, drawn once by the app's own engraver and kept with them (state/importstore.ts),
 // as the library's pieces have theirs from scripts/incipits.ts. One score after the other, and only while no score or
-// recording view is open: the engraver holds one score, and a view lays out the one it opened again and again.
+// recording view is open: the engraver (desk.ts) does one job at a time and holds one score, so a picture in between
+// would make the open score wait and be read again at its next zoom.
 import { MAX_BARS, firstBars, firstLine } from "../score/incipit.ts";
 import { loadEngine } from "../score/load.ts";
-import { checkScore, readScoreFile } from "../score/mxl.ts";
+import { readScoreFile } from "../score/mxl.ts";
 import { type ImportData, type ImportInfo, importStore } from "../state/importstore.ts";
 import { h } from "./dom.ts";
 import { songFileScore } from "./recscore.ts";
@@ -22,9 +23,7 @@ async function xmlOf({ open }: ImportData): Promise<string> {
     if (typeof s === "string") throw new Error(s);
     return (await writeDownAsync(s)).xml;
   }
-  const xml = await readScoreFile(open.data);
-  checkScore(xml);
-  return xml;
+  return readScoreFile(open.data);
 }
 
 /** a view is open, or a name is being typed in the list (every picture draws it again) */

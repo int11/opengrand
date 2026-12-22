@@ -3,6 +3,7 @@
 // passed its boot check, was played by the stock player with every note / pedal / tempo at its tick, and was
 // saved back as SMF by the stock exporter - the bytes compared here.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { checkKso, KsoError, ksoToSmf, parseKso, smfToKso } from "../src/protocol/kso.ts";
@@ -157,4 +158,44 @@ test("checkKso refuses what the stock importer would store and then format away 
   assert.equal(edit((b) => void (b[track + 4] = 0xfa)), "track 1 has a data byte the bar counter would misread");
   assert.equal(edit((b) => void (b[0x3f] = 0xff)), "track 1 offset out of range");
   assert.throws(() => ksoToSmf(good.subarray(0, 40)), KsoError);
+});
+
+/** `body` in a process of its own, which is stopped after 10 s: a loop without an end fails the test, not the run. */
+function inTime(body: string): string {
+  const r = spawnSync(process.execPath, ["--max-old-space-size=1024", "--input-type=module", "-e", `
+    const { checkKso, ksoToSmf, smfToKso } = await import(${JSON.stringify(new URL("../src/protocol/kso.ts", import.meta.url).href)});
+    const { buildSmf, note, KSO_CASES } = await import(${JSON.stringify(new URL("./fixtures/kso_cases.ts", import.meta.url).href)});
+    const said = (f) => { try { f(); return "ok"; } catch (e) { return e.code ?? String(e); } };
+    ${body}`], { encoding: "utf8", timeout: 10_000 });
+  assert.equal(r.signal, null, "it ended by itself");
+  return r.stdout.trim();
+}
+
+test("a damaged song file is refused, not read for ever: a bar without a length, a tempo list past its end, bars without end", () => {
+  const kso = smfToKso(KSO_CASES[0].smf).kso;
+  const dv = new DataView(kso.buffer);
+  const track = dv.getUint32(0x10 + 0x2c);
+  assert.equal(kso[track], 0xfa);
+  const bar = kso.slice();
+  bar[track + 1] = 0xc1; // the note value of a beat is 0-3 in the top bits: 6 is none
+  assert.match(checkKso(bar) ?? "", /time signature/);
+  assert.equal(inTime(`const k = smfToKso(KSO_CASES[0].smf).kso; k[${track + 1}] = 0xc1; console.log(said(() => ksoToSmf(k)))`), "kso");
+  // a list whose end mark is inside its last entry: the reader would step over it and past the file
+  const list = `const k0 = smfToKso(KSO_CASES[0].smf).kso, k = Uint8Array.from([...k0, 1, 0xfc, 1, 1]);
+    new DataView(k.buffer).setUint32(0x10 + 0x24, k0.length);`;
+  assert.equal(inTime(`${list} console.log(said(() => ksoToSmf(k)), checkKso(k))`), "kso tempo list has no end");
+  // 100,000 bars of 32 half notes: 200 kB, 600 million ticks
+  assert.equal(inTime(`const k0 = smfToKso(KSO_CASES[0].smf).kso, t = ${track};
+    const k = new Uint8Array(t + 200_004 - (t & 3)); k.set(k0.subarray(0, t));
+    for (let i = 0; i < 100_000; i++) k.set([0xfa, 0x1f], t + 2 * i);
+    k[t + 200_000] = 0xfc; new DataView(k.buffer).setUint32(0x10 + 0x30, 0); new DataView(k.buffer).setUint32(0x10 + 0x6c, t + 200_000);
+    console.log(said(() => ksoToSmf(k)))`), "kso");
+});
+
+test("a MIDI file with an endless gap is refused before its bars are made", () => {
+  // two notes 0x0fffffff quarter notes apart: 40 bytes that asked for gigabytes of empty bars
+  assert.equal(inTime(`
+    const track = [0, 0x90, 60, 64, 1, 0x80, 60, 64, 0xff, 0xff, 0xff, 0x7f, 0x90, 60, 64, 1, 0x80, 60, 64, 0, 0xff, 0x2f, 0];
+    const smf = Uint8Array.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, 1, 0x4d, 0x54, 0x72, 0x6b, 0, 0, 0, track.length, ...track]);
+    console.log(said(() => smfToKso(smf)))`), "size");
 });

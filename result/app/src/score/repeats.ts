@@ -8,7 +8,7 @@ const SIGN = '<barline location="left"><bar-style>heavy-light</bar-style><repeat
 export function startRepeats(xml: string): string {
   const all = [...xml.matchAll(REPEAT)].map((m) => m[1]);
   if (all.filter((d) => d === "backward").length < 2) return xml;
-  return xml.replace(/(<part\s[^>]*>)([\s\S]*?)(?=<\/part>)/g, (_, head: string, body: string) => {
+  return xml.replace(/(<part\s[^>]*[^/>]>)([\s\S]*?)(?=<\/part>)/g, (_, head: string, body: string) => {
     const bars = body.split(/(?=<measure\b)/);
     const turns = bars.map((b) => [...b.matchAll(REPEAT)].map((m) => m[1]));
     let from = -1; // where the section after the last repeat begins, until a start sign says so itself

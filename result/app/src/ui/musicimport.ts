@@ -12,6 +12,7 @@ import { audioImport } from "../import/audiopanel.ts";
 import { sheetImport } from "../import/omrpanel.ts";
 import { t } from "../i18n.ts";
 import { ScoreFileError, readScoreFile, scoreTitle } from "../score/mxl.ts";
+import { scoreFileProblem } from "./musicimport.strings.ts";
 import { type ImportData, importStore } from "../state/importstore.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
@@ -86,7 +87,7 @@ const extOf = (name: string) => /\.([^.]+)$/.exec(name)?.[1]!.toLowerCase() ?? "
 /** Who takes a file: "score", one of the importers, or null. */
 export function takerOf(f: { name: string; type?: string }): "score" | Importer | null {
   const ext = extOf(f.name);
-  if (Object.hasOwn(SCORE_EXT, ext)) return "score";
+  if (Object.prototype.hasOwnProperty.call(SCORE_EXT, ext)) return "score";
   return IMPORTERS.find((i) => i.ext.test(ext)) ?? IMPORTERS.find((i) => !!f.type && i.mime.test(f.type)) ?? null;
 }
 
@@ -97,7 +98,7 @@ async function titleOf(name: string, data: Uint8Array): Promise<string> {
     try {
       return scoreTitle(await readScoreFile(data)) || plain;
     } catch (e) {
-      throw e instanceof ScoreFileError ? new Error(e.code === "big" ? t("This score is too large to open.") : t("This file is not a MusicXML score.")) : e;
+      throw e instanceof ScoreFileError ? new Error(scoreFileProblem(e)) : e;
     }
   }
   const s = songFileScore(name, data);

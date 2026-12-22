@@ -7,7 +7,8 @@
 //  - pause, closing and the app going to the background silence the piano.
 import { t } from "../../i18n.ts";
 import { FAVORITES_KEY, loadIds, saveIds, toggleId } from "../../score/library.ts";
-import { loadEngine, type Rendered, type ScoreEngine } from "../../score/load.ts";
+import type { ScoreDesk } from "../../score/desk.ts";
+import { loadEngine, type LayoutOptions, type Rendered, type ScorePage } from "../../score/load.ts";
 import { PageTurner } from "../../score/pageturn.ts";
 import { RATE_MAX, RATE_MIN, ScorePlayer, type CountIn, type PlayerState } from "../../score/player.ts";
 import { type Ending, barEndings, lastOf, repeatOf, repeatSpans } from "../../score/repeat.ts";
@@ -25,7 +26,7 @@ import { lost, onLost, releaseLater } from "./link.ts";
 import { fvIcon, iconBtn, keepAwake, pianoRecords, reducedMotion, setIcon, setText, toast } from "./parts.ts";
 import { pickBar } from "./pickbar.ts";
 import { drawSpeed, handName, handOf, muteFor, practice, speedName, type Hand } from "./practice.ts";
-import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, savePrefs, saveViewPrefs, scoreHash, type ScorePrefs } from "./prefs.ts";
+import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, prefsKey, savePrefs, saveViewPrefs, type ScorePrefs, type ViewPrefs } from "./prefs.ts";
 import { fitsSpread, layoutFor, sheet } from "./sheet.ts";
 import { barLabel, barNames, barStrip } from "./strip.ts";
 import { hasTempo, tempoUnit } from "../../score/tempo.ts";
@@ -71,7 +72,8 @@ export const BARS_MS = 2500;
 const LEAD = 36;
 
 export function openScoreView(ctx: AppContext, title: string, closed: () => void): ScoreView {
-  let engine: ScoreEngine | null = null;
+  let engine: ScoreDesk | null = null;
+  let score: Rendered | null = null; // what is on the screen
   let doc: ScoreDoc | null = null;
   let hash = "";
   let marks: Marks | null = null;
@@ -89,7 +91,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   let cur = -1; // the bar at the playing position (playing order)
   let moved = false; // since it was opened: only then the bar it is left at is a new one
   let page = 0; // page layouts: the first page shown
-  let spread = 1;
+  let laid: ViewPrefs["layout"] = view.layout, spread = 1; // how the picture on the screen is laid out
   let laidW = 0, laidH = 0;
   let dead = false;
   const session = () => ctx.session();
@@ -208,7 +210,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       if (l === view.layout) return;
       view.layout = l;
       saveViewPrefs(view);
-      relayout();
+      void redraw();
       drawControls();
     },
     toggled: (on) => {
@@ -379,11 +381,15 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     loopBtn.setAttribute("aria-pressed", String(on));
     drawSpeed(tempoText, speed());
     tempoBtn.setAttribute("aria-label", `${t("Tempo")} ${speedName(speed())}`);
-    const paged = view.layout !== "scroll" && pic.pages.length > spread;
-    edgeL.hidden = !paged || page <= 0;
-    edgeR.hidden = !paged || page + spread >= pic.pages.length;
+    drawEdges();
     for (const b of [...goBtns, playBtn, loopBtn]) b.disabled = !marks;
     if (prac.open) prac.sync();
+  }
+
+  function drawEdges() {
+    const paged = laid !== "scroll" && pic.pages.length > spread;
+    edgeL.hidden = !paged || page <= 0;
+    edgeR.hidden = !paged || page + spread >= pic.pages.length;
   }
 
   function follow(ms: number) {
@@ -440,11 +446,11 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     const m = marks?.measures[cur];
     const b = m && pic.boxes.get(m.id);
     if (!b) return;
-    if (view.layout !== "scroll" && (b.page < page || b.page >= page + spread)) {
+    if (laid !== "scroll" && (b.page < page || b.page >= page + spread)) {
       page = Math.floor(b.page / spread) * spread;
       showPages();
     }
-    const s = pic.systems[b.system];
+    const s = pic.system(b.system);
     const H = paper.clientHeight;
     if (!s || !H) return;
     const y = pic.pages[b.page].offsetTop + paperIn.offsetTop;
@@ -455,9 +461,9 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     const fits = s.bottom - s.top + 16 <= free;
     const y0 = y + (fits ? s.top : b.y), y1 = y + (fits ? s.bottom : b.y + b.h);
     const at0 = y0 - paper.scrollTop, at1 = y1 - paper.scrollTop;
-    const low = playing && view.layout === "scroll" ? topPad + free * 0.66 : H - lowPad;
+    const low = playing && laid === "scroll" ? topPad + free * 0.66 : H - lowPad;
     if (at0 >= topPad && at1 <= Math.max(low, topPad + (y1 - y0) + 1)) return;
-    if (view.layout !== "scroll") {
+    if (laid !== "scroll") {
       // the page as a whole when it fits, else as little as needed
       const need = at0 < topPad ? at0 - topPad - 8 : at1 - (H - lowPad) + 8;
       const pageTop = y - (H - pic.pages[b.page].offsetHeight) / 2;
@@ -467,7 +473,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     scrollTo(y0 - topPad - lead, !jump);
   }
   function showPages() {
-    const paged = view.layout !== "scroll";
+    const paged = laid !== "scroll";
     root.classList.toggle("paged", paged);
     root.classList.toggle("spread", paged && spread > 1);
     pic.show(paged ? page : null, spread);
@@ -476,7 +482,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   }
   function turnPage(d: -1 | 1): boolean {
     if (!marks) return false;
-    if (view.layout === "scroll") {
+    if (laid === "scroll") {
       const free = paper.clientHeight - (shown() ? top.offsetHeight + bottom.offsetHeight : 0);
       scrollTo(paper.scrollTop + d * Math.max(120, free * 0.85), true);
       return true;
@@ -496,65 +502,101 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   };
   ctx.midi.addEventListener("midi", onMidi);
 
-  // ---- layout ----
-  const opts = (d = doc) => {
-    const o = layoutFor({ width: paper.clientWidth, height: paper.clientHeight, layout: view.layout, zoom: view.zoom, transpose: prefs.transpose });
-    spread = o.spread;
-    const { spread: _s, ...l } = o;
-    return { ...l, bpm: d?.bpm };
-  };
-  function draw(svgs: string[]) {
+  // ---- drawing ----
+  // The engraver works beside the page. What is on the screen stays, and can be played, until the page with the playing
+  // bar is there; the other pages follow. A new wish or closing ends the drawing under way: only the last one counts.
+  let job: AbortController | null = null;
+  let busyTimer: ReturnType<typeof setTimeout> | null = null;
+  function begin(): AbortController {
+    job?.abort();
+    if (busyTimer) clearTimeout(busyTimer);
+    busyTimer = setTimeout(() => root.classList.add("busy"), 350);
+    return (job = new AbortController());
+  }
+  function calm() {
+    if (busyTimer) clearTimeout(busyTimer);
+    busyTimer = null;
+    root.classList.remove("busy");
+  }
+  function ended(j: AbortController) {
+    if (job !== j) return;
+    job = null;
+    calm();
+  }
+  const plan = (d = doc) => {
     laidW = paper.clientWidth;
     laidH = paper.clientHeight;
-    pic.show(null, 1);
-    pic.draw(svgs, marks!);
-    pic.setMuted(prefs.mute);
-    const id = marks!.measures[Math.max(0, cur)]?.id;
-    pic.setBar(id ?? null);
-    const b = id ? pic.boxes.get(id) : undefined;
-    page = b ? Math.floor(b.page / spread) * spread : 0;
-    showPages();
-    keepInView(true);
+    const { spread, ...o } = layoutFor({ width: laidW, height: laidH, layout: view.layout, zoom: view.zoom, transpose: prefs.transpose });
+    return { o: { ...o, bpm: d?.bpm } as LayoutOptions, spread, layout: view.layout };
+  };
+  /** Take the pages of a drawing. When the one with the bar to show is there it replaces what is on the screen; `fresh`
+   *  goes before that when the score was read (again): its ids, times and sound are new. */
+  function pagesTo(p: ReturnType<typeof plan>, bar: (m: Marks) => number, fresh: (s: Rendered, m: Marks) => void) {
+    let wait: ScorePage[] | null = [];
+    let m: Marks | null = null;
+    return (pg: ScorePage, i: number, count: number, s: Rendered) => {
+      if (!wait) return added(pg);
+      m ??= s === score ? marks! : timemapMarks(s.timemap, s.expansion);
+      wait.push(pg);
+      const id = m.measures[Math.max(0, bar(m))]?.id;
+      if (i < count - 1 && !(id && wait.some((x) => holds(x, id)))) return;
+      const pages = wait;
+      wait = null;
+      calm();
+      laid = p.layout;
+      spread = p.spread;
+      const isNew = s !== score;
+      if (isNew) fresh(s, m);
+      pic.show(null, 1);
+      pic.draw([], m);
+      pages.forEach((x) => pic.add(x));
+      pic.setMuted(prefs.mute);
+      const at = m.measures[Math.max(0, cur)]?.id;
+      pic.setBar(at ?? null);
+      if (isNew || player.state !== "stopped") pic.setSound(player.position);
+      const b = at ? pic.boxes.get(at) : undefined;
+      page = b ? Math.floor(b.page / spread) * spread : 0;
+      showPages();
+      if (isNew && !moved && cur <= 0) paper.scrollTop = 0; // opened at its start: with the title
+      else keepInView(true);
+      pic.look();
+    };
   }
-  function relayout() {
-    if (!engine || !marks || dead) return;
-    try {
-      draw(engine.layout(opts()));
-    } catch (e) {
-      return void reload(e);
-    }
-    applyLoop();
+  const holds = (p: ScorePage, id: string) => p.at.systems.some((s) => s.bars.some((b) => b.id === id));
+  /** One more page of the drawing on the screen. */
+  function added(p: ScorePage) {
+    pic.add(p);
+    drawEdges();
+    const id = marks?.measures[cur]?.id;
+    if (id && holds(p, id)) keepInView(true); // it went on to a bar that was not drawn yet
   }
-  /** The engine broke down on the open score: once more with a new one. */
-  async function reload(why: unknown) {
-    console.error(why);
-    engine = null;
+  /** Draw the open score for the size and the settings there are now. */
+  async function redraw(again = false): Promise<void> {
+    if (!engine || !score || dead) return;
+    const j = begin(), p = plan();
     try {
-      const e = await loadEngine();
-      if (dead) return;
-      const r = e.load(doc!.xml, opts());
-      if (!r) throw new Error("not read");
-      engine = e;
-      swap(r);
+      await engine.layout(score, p.o, { signal: j.signal, more: pagesTo(p, () => cur, swap) });
     } catch (e) {
+      if (j.signal.aborted) return;
       console.error(e);
-      if (dead) return;
+      if (!again) return redraw(true); // the engine broke down on the open score: once more with a new one
       player.pause();
       say(t("This score could not be read."), true);
+    } finally {
+      ended(j);
     }
   }
   const markChecks = () => pic.setCheck(root.classList.contains("checking") ? new Set(doc!.check!.flatMap((c) => marks!.measures.find((m) => m.bar === c.bar)?.id ?? [])) : null);
   /** The open score as the engine read it again (transposed, or by a new engine: its bars and notes have new ids). The
    *  place is kept and it plays on. */
-  function swap(r: Rendered) {
+  function swap(r: Rendered, m: Marks) {
     const pos = player.position, on = player.state === "playing";
-    take(r);
+    take(r, m);
     swapping = true;
-    try { player.load(events(), marks!.end); } finally { swapping = false; }
-    cur = -1;
-    draw(r.pages);
+    try { player.load(events(), m.end); } finally { swapping = false; }
     applyLoop();
     markChecks();
+    cur = -1;
     player.seek(pos);
     if (on) player.play();
     if (on && player.state !== "playing") drawState("paused"); // it has nothing to play now
@@ -565,7 +607,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     if (v === view.zoom) return;
     view.zoom = v;
     saveViewPrefs(view);
-    relayout();
+    void redraw();
     drawControls();
   }
   function transpose(v: number) {
@@ -573,17 +615,12 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     if (!engine || !doc || to === prefs.transpose) return;
     prefs.transpose = to;
     keep();
-    let r: Rendered | null;
-    try {
-      r = engine.load(doc.xml, opts());
-    } catch (e) {
-      return void reload(e);
-    }
-    if (!r) return;
-    swap(r);
+    void redraw();
+    drawControls();
   }
-  function take(r: Rendered) {
-    marks = timemapMarks(r.timemap, r.expansion);
+  function take(r: Rendered, m: Marks) {
+    score = r;
+    marks = m;
     names = barNames(doc!.xml, marks.bars);
     endings = barEndings(doc!.xml, marks.bars);
     meters = barMeters(doc!.xml, marks.bars);
@@ -600,7 +637,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     sizeTimer = setTimeout(() => {
       const w = paper.clientWidth, hh = paper.clientHeight;
       if (!w || (Math.abs(w - laidW) < 16 && (view.layout === "scroll" || Math.abs(hh - laidH) < 16))) return void (w && keepInView(false));
-      relayout();
+      void redraw();
     }, 200);
   };
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(onSize) : null;
@@ -631,7 +668,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   const dist = (e: TouchEvent) => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
   paper.addEventListener("touchstart", (e) => {
     stopScroll();
-    swipe = e.touches.length === 1 && view.layout !== "scroll" ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+    swipe = e.touches.length === 1 && laid !== "scroll" ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
     if (e.touches.length !== 2 || !marks) return;
     pinch = { d: Math.max(1, dist(e)), z: view.zoom, k: 1 };
     const r = pic.el.getBoundingClientRect();
@@ -740,6 +777,8 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   const me: Mounted = mountView(root, () => {
     remember();
     dead = true;
+    job?.abort();
+    if (busyTimer) clearTimeout(busyTimer);
     offLost();
     player.stop();
     turner.cancel();
@@ -761,6 +800,42 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     paperIn.hidden = !!text;
     bottom.hidden = !!text;
   };
+  /** The first pages of `d` are there. */
+  function opened(d: ScoreDoc, r: Rendered, m: Marks, start: number) {
+    say("");
+    doc = d;
+    setText(head, d.title);
+    setText(by, d.composer ?? "");
+    credit.replaceChildren(...[d.about, d.attribution, t("Engraving: Verovio (LGPL-3.0).")].filter(Boolean).map((x) => h("span", {}, x)));
+    take(r, m);
+    prefs.mute = prefs.mute.filter((x) => x < staves);
+    if (prefs.mute.length >= staves) prefs.mute = [];
+    if (prefs.from === null && prefs.a != null && prefs.b != null) {
+      const old = m.measures.slice(prefs.a, prefs.b + 1).map((x) => x.bar);
+      if (old.length) { prefs.from = Math.min(...old); prefs.to = Math.max(...old); }
+    }
+    delete prefs.a;
+    delete prefs.b;
+    if (prefs.from === null || prefs.to === null || prefs.to >= m.bars || prefs.from > prefs.to) prefs.from = prefs.to = null;
+    player.load(events(), m.end);
+    player.setRate(prefs.rate);
+    strip.setBars(m.measures, names);
+    checks.set(d.check ?? [], d.bar);
+    root.classList.toggle("checking", !!d.check?.length);
+    applyLoop();
+    markChecks();
+    share.hidden = !d.written;
+    drawStar();
+    drawTimes(true);
+    drawControls();
+    paper.scrollTop = 0;
+    cur = -1;
+    player.seek(m.measures[start]?.t ?? 0);
+    moved = false;
+    if (d.last) saveLast({ ...d.last, hash });
+  }
+
+  void loadEngine().catch(() => {}); // it starts while the score is fetched; show() tells when it cannot
   drawState("stopped");
   drawControls();
   say(t("Loading the score…"));
@@ -780,50 +855,25 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
         }
         if (dead) return;
       }
-      hash = scoreHash(d.xml);
+      hash = prefsKey(d.xml, d.last);
       prefs = loadPrefs(hash);
-      say(""); // the paper has its size only when it is shown
+      const j = begin(), p = plan(d);
+      const start = (m: Marks) => (d.bar === undefined ? 0 : Math.max(0, m.measures.findIndex((x) => x.bar === d.bar)));
       let r: Rendered | null = null;
       try {
-        r = engine.load(d.xml, opts(d));
+        r = await engine.load(d.xml, p.o, { signal: j.signal, more: pagesTo(p, start, (s, m) => {
+          opened(d, s, m, start(m));
+          // the window or the zoom changed while it was read
+          if (JSON.stringify(plan()) !== JSON.stringify(p)) queueMicrotask(() => void redraw());
+        }) });
       } catch (e) {
+        if (j.signal.aborted) return;
         console.error(e);
-        engine = null; // loadEngine() makes a new one
+        if (score) return redraw(true); // some of it is there already
+      } finally {
+        ended(j);
       }
       if (!r) return say(t("This score could not be read."), true);
-      doc = d;
-      setText(head, d.title);
-      setText(by, d.composer ?? "");
-      credit.replaceChildren(...[d.about, d.attribution, t("Engraving: Verovio (LGPL-3.0).")].filter(Boolean).map((x) => h("span", {}, x)));
-      take(r);
-      prefs.mute = prefs.mute.filter((x) => x < staves);
-      if (prefs.mute.length >= staves) prefs.mute = [];
-      if (prefs.from === null && prefs.a != null && prefs.b != null) {
-        const old = marks!.measures.slice(prefs.a, prefs.b + 1).map((m) => m.bar);
-        if (old.length) { prefs.from = Math.min(...old); prefs.to = Math.max(...old); }
-      }
-      delete prefs.a;
-      delete prefs.b;
-      if (prefs.from === null || prefs.to === null || prefs.to >= marks!.bars || prefs.from > prefs.to) prefs.from = prefs.to = null;
-      player.load(events(), marks!.end);
-      player.setRate(prefs.rate);
-      strip.setBars(marks!.measures, names);
-      cur = -1;
-      paper.scrollTop = 0;
-      draw(r.pages);
-      applyLoop();
-      checks.set(d.check ?? [], d.bar);
-      root.classList.toggle("checking", !!d.check?.length);
-      markChecks();
-      share.hidden = !d.written;
-      drawStar();
-      drawTimes(true);
-      drawControls();
-      const start = d.bar === undefined ? 0 : Math.max(0, marks!.measures.findIndex((m) => m.bar === d.bar));
-      player.seek(marks!.measures[start]?.t ?? 0);
-      moved = false;
-      if (!start) paper.scrollTop = 0;
-      if (d.last) saveLast({ ...d.last, hash });
     },
     close: () => me.close(),
   };
