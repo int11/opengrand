@@ -113,7 +113,7 @@ export function openTapsView(ctx: AppContext, o: TapsTask, closed: () => void): 
   function drawFirst() {
     slow.hidden = unit !== 18;
     firstRow.hidden = per() < 2;
-    firstSel.replaceChildren(...Array.from({ length: per() }, (_, i) => h("option", { value: String(i) }, i ? t("Beat {n}", { n: i + 1 }) : t("Beat 1 (no upbeat)"))));
+    firstSel.replaceChildren(...Array.from({ length: per() }, (_, i) => h("option", { value: String(i) }, t("Beat {n}", { n: i + 1 }))));
     firstSel.value = String(beatOf(0) - 1);
   }
 
@@ -289,7 +289,7 @@ export function openTapsView(ctx: AppContext, o: TapsTask, closed: () => void): 
     bars.el.hidden = !tapped || per() < 2;
     const r = take!.taps;
     const some = !!r && r.added + r.removed > 0;
-    setText(repaired, some ? t("Missed taps put in: {a}. Extra taps taken out: {b}.", { a: r.added, b: r.removed }) : "");
+    setText(repaired, [r?.added && t("Missed taps put in: {n}.", { n: r.added }), r?.removed && t("Extra taps taken out: {n}.", { n: r.removed })].filter(Boolean).join(" "));
     exactBtn.hidden = !tapped || !(some || exact);
     exactBtn.setAttribute("aria-pressed", String(exact));
   }

@@ -188,7 +188,7 @@
 /* ---- tapping the beats of a take ---- */
 .fv-taps .fv-hello, .fv-taps [hidden] { display: none; }
 .fv-tapset { grid-row: 2 / -1; align-self: center; justify-self: center; width: 100%; max-width: calc(620 * var(--u)); max-height: 100%; overflow: auto; padding: calc(12 * var(--u)) calc(20 * var(--u)) calc(26 * var(--u) + env(safe-area-inset-bottom, 0px)); }
-.fv-tapset h2 { font-size: calc(28 * var(--u)); line-height: 1.2; }
+.fv-tapset h2 { font-size: calc(28 * var(--u)); line-height: 1.2; word-break: keep-all; }
 .fv-tapset .fv-hint { padding-bottom: calc(12 * var(--u)); }
 .fv-tapset .fv-seg { flex-wrap: wrap; }
 .fv-tapset .fv-acts { margin-top: calc(20 * var(--u)); }
@@ -202,6 +202,26 @@
 .fv-tapfoot .fv-slide { width: 100%; }
 .fv-tapfoot .fv-hint { padding: 0; text-align: center; }
 .fv-tapfoot .fv-acts { justify-content: center; }
+.fv-taps .fv-reshead .fv-seg { width: -webkit-fit-content; width: fit-content; }
+@media (min-width: 1000px) and (min-height: 600px) and (orientation: landscape) {
+  .fv-taps .fv-resacts select { max-width: none; width: 100%; }
+  .fv-taps .fv-resacts .fv-step { justify-content: space-between; }
+  .fv button.fv-pill[data-act=tap-exact] { justify-content: center; text-align: center; }
+}
+/* a phone on its side: the paper beside what to do with it, the number no taller than the pad */
+@media (max-height: 500px) and (orientation: landscape) {
+  .fv-pad .fv-count { font-size: 90px; }
+  .fv-tapfoot { padding-bottom: calc(10 * var(--u)); }
+  .fv-tapset { padding-top: 0; padding-bottom: calc(12 * var(--u)); }
+  .fv-tapset h2 { font-size: calc(20 * var(--u)); }
+  .fv-tapset .fv-hint { padding-top: 0; padding-bottom: calc(4 * var(--u)); }
+  .fv-tapset .row { padding-top: 2px; padding-bottom: 2px; min-height: 0; }
+  .fv-tapset .fv-acts { margin-top: calc(6 * var(--u)); }
+  .fv-taps .fv-result { grid-template-columns: minmax(0, 1fr) calc(290 * var(--u)); grid-template-rows: auto minmax(0, 1fr); padding-bottom: calc(12 * var(--u)); }
+  .fv-taps .fv-reshead { grid-column: 2; grid-row: 1; }
+  .fv-taps .fv-preview { grid-column: 1; grid-row: 1 / -1; }
+  .fv-taps .fv-resacts { grid-column: 2; grid-row: 2; grid-template-columns: minmax(0, 1fr); overflow-y: auto; align-content: start; padding: 4px; }
+}
 
 /* ---- small window, message ---- */
 .fv.fv-ask { background: none; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; }
