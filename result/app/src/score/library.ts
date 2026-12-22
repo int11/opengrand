@@ -163,7 +163,7 @@ export function collections(pieces: readonly LibraryPiece[], composer?: string):
 
 /** Sort for display: composer, collection, number (numeric-aware), title. */
 export function sortPieces(pieces: readonly LibraryPiece[]): LibraryPiece[] {
-  const c = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+  const c = new Intl.Collator(undefined, { numeric: true }).compare; // one for all the comparisons: far faster than localeCompare with options
   return [...pieces].sort((a, b) => c(a.composer, b.composer) || c(a.collection, b.collection) || c(a.number, b.number) || c(a.title, b.title));
 }
 

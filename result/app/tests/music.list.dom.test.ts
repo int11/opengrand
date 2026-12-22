@@ -105,6 +105,31 @@ async function music(o: Parameters<typeof setup>[0] = {}) {
   return { ...s, el, scope, q, press, view, pieces, shown, search, choose, back };
 }
 
+test("Korean: composers in the order of their Korean names, found with and without spaces, narrowed by level", async () => {
+  i18n.setLang("ko");
+  catalog = [
+    { ...THREE[0], titleKo: "인벤션 1번", composerKo: "바흐", seconds: 95 },
+    { ...THREE[2], titleKo: "엘리제를 위하여", composerKo: "베토벤" },
+    { ...piece("mozart", "Mozart, Wolfgang Amadeus", "Sonata", "Sonatas", "1", 4), composerKo: "모차르트" },
+  ];
+  const m = await music();
+  assert.deepEqual(m.pieces(), ["mozart", "bach-772", "lvb-elise"], "ㅁ before ㅂ");
+  assert.match(m.q('[data-piece="bach-772"] .mu-sub').textContent!, /바흐.* · 1:35$/);
+  assert.equal(m.q('[data-fav="lvb-elise"]').getAttribute("aria-label")!.split(": ")[1], "엘리제를 위하여");
+  for (const [q, id] of [["엘리제", "lvb-elise"], ["엘리제를위하여", "lvb-elise"], ["베토벤 엘리제", "lvb-elise"], ["모차르트", "mozart"]]) {
+    await m.search(q);
+    assert.deepEqual(m.pieces(), [id], q);
+  }
+  await m.search("");
+  m.view("scores");
+  assert.deepEqual([...m.q("#scores-composer").querySelectorAll("option")].slice(1).map((o) => o.textContent), ["모차르트 (1)", "바흐 (1)", "베토벤 (1)"]);
+  assert.deepEqual([...m.q("#scores-collection").querySelectorAll("optgroup")].map((o) => o.label), ["모차르트", "바흐"]);
+  m.choose("#scores-level", "3");
+  assert.deepEqual(m.pieces(), ["bach-772"]);
+  m.choose("#scores-level", "");
+  assert.equal(m.pieces().length, 3);
+});
+
 test("the library: order, one line per piece with its license, filters by composer and collection, favorites", async () => {
   const m = await music();
   assert.deepEqual(m.pieces(), ["bach-772", "bach-773", "lvb-elise"], "sorted by composer, collection, number");

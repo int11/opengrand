@@ -7,8 +7,7 @@
 // 0.9 s of work for 125 pieces. A piece without a picture yet shows its title only.
 import { getLang, t } from "../i18n.ts";
 import {
-  collections, composers, FAVORITES_KEY, fetchCatalog, fold, knownIds, type LibraryPiece, licenseLabel, loadIds, RECENT_KEY, saveIds, sortPieces,
-  toggleId,
+  collections, FAVORITES_KEY, fetchCatalog, fold, knownIds, type LibraryPiece as Piece, licenseLabel, loadIds, RECENT_KEY, saveIds, sortPieces, toggleId,
 } from "../score/library.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
@@ -16,12 +15,12 @@ import { openImport } from "./musicimport.ts";
 import { addImportStrings } from "./musicimport.strings.ts";
 import { importedPane } from "./musicimported.ts";
 import { lastCard } from "./musiclast.ts";
-
-/** Fields newer score lists have (Korean names); an older list leaves them out. */
-type Piece = LibraryPiece & { titleKo?: string; composerKo?: string };
+import { onDispose } from "./scope.ts";
 
 /** In 「Everything」 the library is this many rows (what was played last, the favorites, then the list's start). */
 const SHORT = 8;
+/** Rows made at a time in the whole list (789 pieces at once take over a second on a slow tablet). */
+const CHUNK = 40;
 
 // the list is read once per page, not per visit of the tab
 let catalog: Promise<Piece[]> | null = null;
@@ -34,6 +33,8 @@ const readCatalog = (): Promise<Piece[]> => (catalog ??= fetchCatalog((u) => fet
   catalog = null;
   throw e;
 }));
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
 
 export interface ScoresPane {
   /** 「치던 곡」: the score opened last; hidden while there is none */
@@ -55,6 +56,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   let favOnly = false;
   let composer = "";
   let collection = "";
+  let level = 0;
   let words: string[] = [];
   const ko = getLang() === "ko";
   const title = (p: Piece) => (ko && p.titleKo) || p.title;
@@ -62,7 +64,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   const hay = new Map<string, string>();
   const text = (p: Piece) => {
     let s = hay.get(p.id);
-    if (s === undefined) hay.set(p.id, (s = fold([p.title, p.composer, p.collection, p.number, p.titleKo, p.composerKo].filter(Boolean).join(" "))));
+    if (s === undefined) hay.set(p.id, (s = fold([p.title, p.composer, p.collection, p.number, p.titleKo, p.composerKo, p.titleKo?.replace(/\s+/g, "")].filter(Boolean).join(" "))));
     return s;
   };
 
@@ -82,7 +84,17 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
 
   addImportStrings();
   const imported = importedPane(ctx, { more: d.more, changed: d.changed });
-  const byId = (id: string | undefined) => known?.find((p) => p.id === id);
+  // in the order people read: by the composer's name as it is written here. Made once per list
+  let sorted: Piece[] = [];
+  let index = new Map<string, Piece>();
+  const read = () => {
+    if (!known || sorted.length) return;
+    const names = new Intl.Collator(getLang(), { numeric: true });
+    sorted = sortPieces(known);
+    if (ko) sorted = sorted.map((p, i) => ({ p, i })).sort((a, b) => names.compare(by(a.p), by(b.p)) || a.i - b.i).map((x) => x.p);
+    index = new Map(sorted.map((p) => [p.id, p]));
+  };
+  const byId = (id: string | undefined) => index.get(id ?? "");
   const last = lastCard(ctx, (id) => {
     const p = byId(id) ?? (known ? knownIds(recent, known).map(byId)[0] : undefined);
     return p ? { id: p.id, title: title(p), by: by(p), picture: picture(p, false) } : null;
@@ -93,7 +105,9 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   const collectionSel = h("select", { id: "scores-collection", "aria-label": t("Collection") }) as HTMLSelectElement;
   composerSel.addEventListener("change", () => { composer = composerSel.value; collection = ""; draw(); });
   collectionSel.addEventListener("change", () => { collection = collectionSel.value; draw(); });
-  const filters = h("div", { class: "mu-filters", hidden: true }, favBtn, composerSel, collectionSel);
+  const levelSel = h("select", { id: "scores-level", "aria-label": t("Difficulty") }) as HTMLSelectElement;
+  levelSel.addEventListener("change", () => { level = +levelSel.value; draw(); });
+  const filters = h("div", { class: "mu-filters", hidden: true }, favBtn, composerSel, collectionSel, levelSel);
   const rows = h("div", { class: "list mu-list", id: "scores-list" });
   const moreBtn = h("button", { type: "button", class: "mu-more", "data-act": "scores-all", hidden: true, onclick: () => d.more() });
 
@@ -106,13 +120,13 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   const row = (p: Piece): HTMLElement => {
     const fav = favs.includes(p.id);
     // a license that asks for credit is named in the row; its full credit line is shown with the score
-    const sub = [by(p), [p.collection, p.number].filter(Boolean).join(" "), p.difficulty ? t("Level {n}", { n: p.difficulty }) : "", licenseLabel(p.license)]
+    const sub = [by(p), [p.collection, p.number].filter(Boolean).join(" "), p.difficulty ? t("Level {n}", { n: p.difficulty }) : "", p.seconds ? clock(p.seconds) : "", licenseLabel(p.license)]
       .filter(Boolean).join(" · ");
     return h("div", { class: "mu-row", "data-piece": p.id },
       h("button", { type: "button", class: "mu-open", "data-act": "score-open", onclick: () => open(p) },
         picture(p),
         h("span", { class: "mu-txt" }, h("span", { class: "mu-name mu-serif" }, title(p)), h("span", { class: "mu-sub" }, sub))),
-      h("button", { type: "button", class: "mu-star", "data-fav": p.id, "aria-label": t("Favorite"), "aria-pressed": String(fav), onclick: (e: Event) => {
+      h("button", { type: "button", class: "mu-star", "data-fav": p.id, "aria-label": `${t("Favorite")}: ${title(p)}`, "aria-pressed": String(fav), onclick: (e: Event) => {
         favs = toggleId(favs, p.id);
         saveIds(FAVORITES_KEY, favs);
         const on = favs.includes(p.id);
@@ -121,20 +135,46 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
       } }, fav ? "★" : "☆"));
   };
 
-  const fillSelects = (pieces: Piece[]) => {
-    const opt = (value: string, label: string) => h("option", { value }, label);
-    const cs = composers(pieces);
-    const name = (c: string) => { const p = ko ? pieces.find((x) => x.composer === c) : undefined; return p ? by(p) : c; };
-    composerSel.replaceChildren(opt("", t("All composers")), ...cs.map((c) => opt(c.composer, `${name(c.composer)} (${c.count})`)));
+  // what the choices are made of; they are made again only when that changes
+  let filled: string | null = null;
+  const fillSelects = () => {
+    if (filled === composer) return;
+    filled = composer;
+    const opt = (value: string | number, label: string) => h("option", { value }, label);
+    const count = <K,>(key: (p: Piece) => K) => sorted.reduce((m, p) => m.set(key(p), (m.get(key(p)) ?? 0) + 1), new Map<K, number>());
+    const cs = count((p) => p.composer);
+    const name = new Map(sorted.map((p) => [p.composer, by(p)]));
+    composerSel.replaceChildren(opt("", t("All composers")), ...[...cs].map(([c, n]) => opt(c, `${name.get(c)} (${n})`)));
     composerSel.value = composer;
-    composerSel.hidden = cs.length < 2;
-    const cols = collections(pieces, composer || undefined);
-    collectionSel.replaceChildren(opt("", t("All collections")), ...cols.map((c) => opt(c.collection, `${c.collection} (${c.count})`)));
+    composerSel.hidden = cs.size < 2;
+    const cols = collections(sorted, composer || undefined);
+    const colOpt = (c: { collection: string; count: number }) => opt(c.collection, `${c.collection} (${c.count})`);
+    // all composers: over a hundred collections, under the names of their composers
+    collectionSel.replaceChildren(opt("", t("All collections")), ...(composer ? cols.map(colOpt)
+      : [...cs.keys()].map((c) => ({ c, of: cols.filter((x) => x.composer === c) })).filter((g) => g.of.length)
+        .map((g) => h("optgroup", { label: name.get(g.c) }, ...g.of.map(colOpt)))));
     collectionSel.value = collection;
     // one collection that is all the pieces shown is no choice
-    const shown = composer ? pieces.filter((p) => p.composer === composer).length : pieces.length;
-    collectionSel.hidden = cols.length === 0 || (cols.length === 1 && cols[0].count === shown);
+    collectionSel.hidden = cols.length === 0 || (cols.length === 1 && cols[0].count === (composer ? cs.get(composer) : sorted.length));
+    const levels = count((p) => p.difficulty);
+    levelSel.replaceChildren(opt("", t("All levels")), ...[1, 2, 3, 4, 5].filter((n) => levels.has(n)).map((n) => opt(n, `${t("Level {n}", { n })} (${levels.get(n)})`)));
+    levelSel.value = level ? String(level) : "";
+    levelSel.hidden = levels.size < 2;
   };
+
+  // the rows are made as the list is scrolled to: `rest` waits for the line under them to come near
+  let rest: Piece[] = [];
+  const end = h("div", { class: "mu-end", "aria-hidden": "true" });
+  const grow = () => {
+    rows.append(...rest.splice(0, CHUNK).map(row));
+    if (!rest.length) return;
+    // told again when the line is still near after these rows
+    near?.unobserve(end);
+    near?.observe(end);
+  };
+  const near = typeof IntersectionObserver === "undefined" ? null
+    : new IntersectionObserver((e) => { if (e[e.length - 1].isIntersecting && rest.length) grow(); }, { rootMargin: "1500px 0px" });
+  onDispose(() => near?.disconnect());
 
   let drawn = "";
   let hits: number | null = null;
@@ -143,30 +183,34 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
       hits = null;
       return;
     }
-    const pieces = known;
-    const id = (list: string[]) => list.map((x) => pieces.find((p) => p.id === x)).filter((p): p is Piece => !!p);
+    read();
+    const id = (list: string[]) => list.map(byId).filter((p): p is Piece => !!p);
     filters.hidden = !all;
     favBtn.classList.toggle("on", favOnly);
     favBtn.setAttribute("aria-pressed", String(favOnly));
-    let shown = sortPieces(pieces) as Piece[];
+    let shown = sorted;
     if (all) {
-      fillSelects(pieces);
+      fillSelects();
       if (favOnly) shown = id(favs);
       if (composer) shown = shown.filter((p) => p.composer === composer);
       if (collection) shown = shown.filter((p) => p.collection === collection);
+      if (level) shown = shown.filter((p) => p.difficulty === level);
     }
     if (words.length) shown = shown.filter((p) => words.every((w) => text(p).includes(w)));
     hits = shown.length;
     const short = !all && !words.length;
     if (short) shown = [...new Set([...id(recent), ...id(favs), ...shown])].slice(0, SHORT);
-    moreBtn.hidden = !short || pieces.length <= shown.length;
-    moreBtn.textContent = t("All {n} pieces of sheet music", { n: pieces.length });
+    moreBtn.hidden = !short || sorted.length <= shown.length;
+    moreBtn.textContent = t("All {n} pieces of sheet music", { n: sorted.length });
     status.textContent = shown.length || words.length ? "" : favOnly && !favs.length ? t("No favorites yet. Tap ☆ next to a piece.") : t("No piece matches.");
     status.hidden = !status.textContent;
     const key = shown.map((p) => p.id).join("|");
     if (key !== drawn) {
       drawn = key;
-      rows.replaceChildren(...shown.map(row));
+      rows.replaceChildren();
+      rest = [...shown];
+      if (near) grow();
+      else rows.append(...rest.splice(0).map(row));
     }
   }
 
@@ -176,6 +220,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
     status.replaceChildren(h("i", { class: "spinner", "aria-hidden": "true" }), t("Loading the library…"));
     try {
       await readCatalog();
+      read();
       favs = knownIds(favs, known!);
       recent = knownIds(recent, known!);
     } catch (e) {
@@ -187,13 +232,14 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
     last.refresh();
     d.changed();
   };
+  read();
   last.refresh();
   if (known) draw();
   else void load();
 
   const el = h("section", { class: "mu-group", "data-group": "scores" },
     h("div", { class: "mu-ghead" }, h("h2", {}, t("Sheet music")), importBtn),
-    imported.el, filters, status, rows, moreBtn);
+    imported.el, filters, status, rows, end, moreBtn);
   return {
     card: last.el, el,
     filter(q) {
