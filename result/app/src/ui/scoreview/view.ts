@@ -11,7 +11,7 @@ import { loadEngine, type Rendered, type ScoreEngine } from "../../score/load.ts
 import { PageTurner } from "../../score/pageturn.ts";
 import { RATE_MAX, RATE_MIN, ScorePlayer, type CountIn, type PlayerState } from "../../score/player.ts";
 import {
-  type Marks, COUNTIN_KEY, beatQ, clickEvents, clickTimes, lastAt, meterOf, mergeEvents, qToMs, smfStaves, smfToEvents, timemapMarks,
+  type Marks, type Meter, COUNTIN_KEY, barMeters, beatQ, clickEvents, clickTimes, lastAt, meterOf, mergeEvents, qToMs, smfStaves, smfToEvents, timemapMarks,
 } from "../../score/timeline.ts";
 import { type LastScore, saveLast } from "../../state/lastscore.ts";
 import type { AppContext } from "../context.ts";
@@ -20,6 +20,7 @@ import type { BarCheck } from "../fullviews.ts";
 import { checkBar } from "./checkbar.ts";
 import { exportFile, exportNames, type Written } from "./exports.ts";
 import { mountView, openLayer, type Layer, type Mounted } from "./layers.ts";
+import { lost, onLost, releaseLater } from "./link.ts";
 import { fvIcon, iconBtn, keepAwake, pianoRecords, reducedMotion, setIcon, setText, toast } from "./parts.ts";
 import { pickBar } from "./pickbar.ts";
 import { handName, handOf, muteFor, practice, speedText, type Hand } from "./practice.ts";
@@ -68,6 +69,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   let hash = "";
   let marks: Marks | null = null;
   let names: string[] = []; // the numbers printed over the drawn bars
+  let meters: Meter[] = []; // the time signature in each drawn bar
   let midi: Uint8Array | null = null;
   let staves = 0;
   let prefs: ScorePrefs = { ...DEFAULT_PREFS };
@@ -234,14 +236,15 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   // ---- playing ----
   const events = () => {
     if (!midi || !marks || !doc) return [];
-    const notes = smfToEvents(midi, { mute: new Set(prefs.mute) });
-    return view.metronome ? mergeEvents(notes, clickEvents(clickTimes(marks, meterOf(doc.xml)))) : notes;
+    const notes = smfToEvents(midi, { mute: new Set(prefs.mute), at: marks.qt });
+    return view.metronome ? mergeEvents(notes, clickEvents(clickTimes(marks, meters))) : notes;
   };
   const countIn = (): CountIn | null => {
     if (!view.countIn || !marks || !doc) return null;
-    const m = meterOf(doc.xml);
+    const at = marks.measures[Math.max(0, lastAt(marks.measures, player.position))];
+    const m = meters[at?.bar ?? 0] ?? meterOf(doc.xml);
     const bq = beatQ(m);
-    const q = marks.measures[Math.max(0, lastAt(marks.measures, player.position))]?.q ?? 0;
+    const q = at?.q ?? 0;
     const beatMs = qToMs(marks.qt, q + bq) - qToMs(marks.qt, q);
     if (!(beatMs > 0)) return null;
     const n = Math.max(1, Math.round((m.beats * 4) / m.beatType / bq));
@@ -253,7 +256,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     turner.cancel();
     picks.stop();
     if (pianoRecords(ctx)) return;
-    if (!session()) toast(t("Not connected: the score plays without sound."));
+    if (lost(ctx)) toast(t("Not connected: the score plays without sound."));
     prac.toggle(false);
     // a piano song or a USB file still playing ends first; a second tap meanwhile takes the play back
     if (waiting) return void (waiting = null);
@@ -562,6 +565,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   function take(r: Rendered) {
     marks = timemapMarks(r.timemap, r.expansion);
     names = barNames(doc!.xml, marks.bars);
+    meters = barMeters(doc!.xml, marks.bars);
     midi = r.midi;
     staves = smfStaves(r.midi);
     firstPass = new Map();
@@ -701,9 +705,18 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   document.addEventListener("visibilitychange", onVis);
   window.addEventListener("pagehide", onLeave);
 
+  const offLost = onLost(ctx, () => {
+    waiting = null;
+    if (player.state !== "playing") return;
+    releaseLater(ctx, player.down()); // the piano did not hear these end
+    player.pause();
+    toast(t("The connection to the piano was lost: the score is paused."), 6000);
+  });
+
   const me: Mounted = mountView(root, () => {
     remember();
     dead = true;
+    offLost();
     player.stop();
     turner.cancel();
     stopScroll();

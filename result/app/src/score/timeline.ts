@@ -106,6 +106,18 @@ export function meterOf(xml: string): { beats: number; beatType: number } {
   return beats > 0 && beatType > 0 ? { beats, beatType } : { beats: 4, beatType: 4 };
 }
 
+export type Meter = { beats: number; beatType: number };
+
+/** The time signature in force in each drawn bar (`Marks.measures[].bar`), from the score's first part. */
+export function barMeters(xml: string, bars: number): Meter[] {
+  const first = meterOf(xml);
+  const part = /<part\b[\s\S]*?<\/part>/.exec(xml)?.[0] ?? "";
+  const list = part.split(/<measure\s/).slice(1);
+  if (list.length !== bars) return Array.from({ length: bars }, () => first);
+  let now = first;
+  return list.map((m) => (now = /<time[\s>]/.test(m) ? meterOf(m) : now)); // not <time-modification>
+}
+
 export interface Click { t: number; accent: boolean }
 
 /** A beat's length in quarter notes: a dotted quarter in 6/8, 9/8, 12/8, else the beat type. */
@@ -115,23 +127,23 @@ export function beatQ(m: { beats: number; beatType: number }): number {
 
 /**
  * The metronome's beats through the score: the first beat of each bar accented. A short bar (a pickup) is counted
- * back from its end, with no accent.
+ * back from its end, with no accent. `meter` = one for the whole score, or one per drawn bar (barMeters).
  */
-export function clickTimes(marks: Marks, meter: { beats: number; beatType: number }): Click[] {
-  const bq = beatQ(meter);
-  const full = (meter.beats * 4) / meter.beatType;
+export function clickTimes(marks: Marks, meter: Meter | Meter[]): Click[] {
   const out: Click[] = [];
   marks.measures.forEach((m, i) => {
+    const mt = Array.isArray(meter) ? meter[m.bar] ?? { beats: 4, beatType: 4 } : meter;
+    const bq = beatQ(mt), full = (mt.beats * 4) / mt.beatType;
     const q1 = i + 1 < marks.measures.length ? marks.measures[i + 1].q : Math.max(marks.qEnd, m.q + full);
     const len = q1 - m.q;
     const n = Math.max(0, Math.round(len / bq));
     if (len < full - 1e-6) {
       for (let k = n; k >= 1; k--) out.push({ t: qToMs(marks.qt, q1 - k * bq), accent: false });
     } else {
-      for (let k = 0; k < n; k++) out.push({ t: qToMs(marks.qt, m.q + k * bq), accent: k === 0 });
+      for (let k = 0; k < n; k++) out.push({ t: k ? qToMs(marks.qt, m.q + k * bq) : m.t, accent: k === 0 });
     }
   });
-  return out.map((c) => ({ t: Math.round(c.t * 10) / 10, accent: c.accent }));
+  return out;
 }
 
 /** Click notes for `clicks` at velocity `vel`: note on, and note off CLICK_MS later. `key` = one note for every click
@@ -171,6 +183,9 @@ export interface EventOptions {
   channel?: number;
   /** staves left out (0 = the top staff): Verovio writes one track per staff, track 1 first */
   mute?: ReadonlySet<number>;
+  /** the timemap's times (Marks.qt, in time order): the file's ticks are up to a tick off them, and a note struck
+   *  "just before" its bar would be left out of a start or a loop there - so notes and pedals get these times */
+  at?: readonly { t: number }[];
 }
 
 /** The staff (0 = top) a message of a Verovio MIDI file belongs to: its track less the tempo track (format 1). */
@@ -210,22 +225,41 @@ export function smfToEvents(smf: Uint8Array, opts: number | EventOptions = {}): 
     }
     return (t + ((tick - last) * us) / ppq) / 1000;
   };
+  const at = o.at?.length ? o.at : null;
+  /** the timemap's time for one of the file's, when they are the same instant */
+  const snap = (t: number, tick: number): number => {
+    const i = lastAt(at as { t: number }[], t);
+    const a = at![i]?.t ?? -Infinity, b = at![i + 1]?.t ?? Infinity;
+    const near = t - a <= b - t ? a : b;
+    return Math.abs(near - t) <= ms(tick + 1) - t + 1 ? near : t;
+  };
   type Raw = { t: number; order: number; seq: number; kind: "on" | "off" | "cc"; d1: number; d2: number };
+  const time = (tick: number) => (at ? snap(ms(tick), tick) : ms(tick));
   const raw: Raw[] = [];
   for (const e of events) {
     const st = e.status & 0xf0;
     if (e.status === 0xff || e.status >= 0xf0) continue;
     if ((st === 0x80 || st === 0x90) && o.mute?.has(staffOf(format, e))) continue;
-    if (st === 0x90 && e.d2 > 0) raw.push({ t: ms(e.tick), order: 2, seq: e.seq, kind: "on", d1: e.d1, d2: e.d2 });
+    if (st === 0x90 && e.d2 > 0) raw.push({ t: time(e.tick), order: 2, seq: e.seq, kind: "on", d1: e.d1, d2: e.d2 });
     else if (st === 0x80 || st === 0x90) raw.push({ t: ms(e.tick), order: 0, seq: e.seq, kind: "off", d1: e.d1, d2: 0 });
-    else if (st === 0xb0 && (PEDAL_CC as readonly number[]).includes(e.d1)) raw.push({ t: ms(e.tick), order: 1, seq: e.seq, kind: "cc", d1: e.d1, d2: e.d2 });
+    else if (st === 0xb0 && (PEDAL_CC as readonly number[]).includes(e.d1)) raw.push({ t: time(e.tick), order: 1, seq: e.seq, kind: "cc", d1: e.d1, d2: e.d2 });
   }
-  raw.sort((a, b) => a.t - b.t || a.order - b.order || a.seq - b.seq);
+  const inTime = (a: Raw, b: Raw) => a.t - b.t || a.order - b.order || a.seq - b.seq;
+  raw.sort(inTime);
+  if (at) {
+    // the note offs keep their own times, but never pass the strikes around them that moved
+    const next = new Map<number, number>();
+    for (const r of [...raw].reverse()) {
+      if (r.kind === "on") next.set(r.d1, r.t);
+      else if (r.kind === "off") r.t = Math.min(r.t, next.get(r.d1) ?? Infinity);
+    }
+    raw.sort(inTime);
+  }
   const ch = channel & 0x0f;
   const held = new Map<number, number>(); // key -> parts holding it
   const out: ScoreEvent[] = [];
   for (const r of raw) {
-    const t = Math.round(r.t * 10) / 10;
+    const t = at ? r.t : Math.round(r.t * 10) / 10;
     if (r.kind === "cc") out.push({ t, msg: Uint8Array.of(0xb0 | ch, r.d1, r.d2) });
     else if (r.kind === "on") {
       const n = held.get(r.d1) ?? 0;

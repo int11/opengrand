@@ -12,6 +12,7 @@ import { keptRows } from "./keptrow.ts";
 import { fileName, saveBytes, saveMessage } from "./savefile.ts";
 import { clock } from "./screens/songctl.ts";
 import { onDispose } from "./scope.ts";
+import { storedTake } from "./scoreview/written.ts";
 
 const W = 400, H = 64;
 
@@ -99,9 +100,9 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
 
   const exportAs = async (id: string, kind: "xml" | "mid") => {
     try {
-      const r = await store!.get(id);
+      const r = kind === "xml" ? await storedTake(id, () => say(t("Writing the score…"))) : await store!.get(id).then((x) => x && { title: x.info.title, xml: "", smf: x.smf });
       if (!r) return say(t("The recording is no longer there."));
-      const name = fileName(r.info.title, kind === "xml" ? "musicxml" : "mid");
+      const name = fileName(r.title, kind === "xml" ? "musicxml" : "mid");
       const bytes = kind === "xml" ? new TextEncoder().encode(r.xml) : r.smf;
       say(saveMessage(name, await saveBytes(name, bytes, kind === "xml" ? "application/vnd.recordare.musicxml+xml" : "audio/midi")));
     } catch (e) {
@@ -120,7 +121,7 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
     else void drawRecording(box, r.id);
     return make({
       id: r.id, title: r.title, picture: box, acts: ["rec-open", "rec-more"],
-      sub: [day(r.created), t("{n} bars", { n: r.bars }), keyWord(r.key), clock(r.durationMs)].filter(Boolean).join(" · "),
+      sub: [day(r.created), ...(r.raw ? [t("Not a score yet")] : [t("{n} bars", { n: r.bars }), keyWord(r.key)]), clock(r.durationMs)].filter(Boolean).join(" · "),
       open: () => ctx.views!.openScore({ kind: "recording", id: r.id }),
       rename: (to) => void store!.rename(r.id, to).catch(failed),
       ask: t("Delete the recording {name}?", { name: r.title }),
@@ -132,6 +133,7 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
     });
   };
   let hits: number | null = null;
+  let drawn = "";
   const draw = () => {
     if (!infos) return;
     const shown = infos.filter((r) => words.every((w) => `${r.title} ${keyWord(r.key)}`.toLowerCase().includes(w)));
@@ -143,7 +145,11 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
     if (!store) return say(t("Recordings cannot be kept here."));
     if (!infos) say(t("Loading…"));
     try {
-      infos = await store.list();
+      const all = (await store.list()).filter((r) => !r.raw?.live); // not one still being played
+      const is = JSON.stringify(all);
+      if (infos && is === drawn) return; // a recording under way is saved again and again
+      drawn = is;
+      infos = all;
       say(infos.length ? "" : t("Nothing recorded yet. Press Record and play."));
     } catch (e) {
       infos = [];

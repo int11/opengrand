@@ -33,6 +33,21 @@ test("recordings: add, list newest first, get, rename, remove; listeners hear ev
   assert.equal(idb.opens, 1, "one connection");
 });
 
+test("recordings: other contents under the same id; not for one that is gone", async () => {
+  const s = idbRecordingStore(fakeIdb() as never);
+  const a = await s.add({ ...rec("raw", 1000), xml: "" });
+  await s.add(rec("other", 2000));
+  let n = 0;
+  s.onChange(() => n++);
+  await s.update!(a.id, rec("score", 1000));
+  assert.equal(n, 1);
+  assert.deepEqual((await s.list()).map((i) => i.title), ["other", "score"]);
+  assert.equal((await s.get(a.id))!.xml, "<score>score</score>");
+  await s.remove(a.id);
+  await assert.rejects(s.update!(a.id, rec("back", 1000)), /no longer there/);
+  assert.equal((await s.list()).length, 1, "and does not come back");
+});
+
 test("recordings: the reason of a failure is said", async () => {
   await assert.rejects(idbRecordingStore(null).list(), /no IndexedDB/);
   await assert.rejects(idbRecordingStore({ open() { throw new Error("denied"); } } as never).list(), /does not let the app store recordings: denied/);

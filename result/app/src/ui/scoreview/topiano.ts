@@ -83,8 +83,8 @@ export async function putIntoSong(ctx: AppContext, w: Written, n: number, step: 
   return r.warnings;
 }
 
-/** Ask for the song and do it, in a small window over the view. */
-export function sendToPiano(ctx: AppContext, w: Written): void {
+/** Ask for the song and do it, in a small window over the view; `closed` when that is gone again. */
+export function sendToPiano(ctx: AppContext, w: Written, closed?: () => void): void {
   let busy = false;
   let dead = false;
   const status = h("p", { class: "fv-hint", role: "status" }, t("Reading the piano's songs…"));
@@ -94,7 +94,7 @@ export function sendToPiano(ctx: AppContext, w: Written): void {
     h("section", { class: "fv-card" },
       h("div", { class: "fv-ph" }, h("h2", {}, t("Put into the piano")), iconBtn("close", t("Close"), "ask-close", () => me.close())),
       status, list));
-  const me = mountView(root, () => { dead = true; });
+  const me = mountView(root, () => { dead = true; closed?.(); });
   /** Read the piano's songs again; throws when song n may not be written - also when it is not known to be empty and the
    *  user has not agreed to replace it (somebody may have recorded into it since the list was drawn). */
   const check = async (n: number, agreed: boolean) => {

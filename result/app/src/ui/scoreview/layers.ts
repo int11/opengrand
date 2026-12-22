@@ -4,6 +4,14 @@
 // the pending step.
 const KEY = "ogLayer";
 interface Entry { closed(): void }
+/** A view that fails while it closes is still closed, and so is what is under it. */
+const end = (l: Entry): void => {
+  try {
+    l.closed();
+  } catch (e) {
+    console.error("[layer]", e);
+  }
+};
 const stack: Entry[] = [];
 let depth = -1; // layer entries behind the current history position (-1 = not read yet)
 let going = false;
@@ -43,9 +51,21 @@ function onPop(e: PopStateEvent): void {
   const wasOurs = going;
   going = false;
   depth = depthOf(e.state);
-  if (!wasOurs) while (stack.length > depth) stack.pop()!.closed();
+  if (!wasOurs) while (stack.length > depth) end(stack.pop()!);
   push();
   if (depth > stack.length) later();
+}
+
+/** At the start of the app: a page reloaded with a view open still stands on that view's history entry, and the first
+ *  back would only leave it. */
+export function dropOldEntries(): void {
+  if (stack.length) return;
+  if (!listening) {
+    listening = true;
+    window.addEventListener("popstate", onPop);
+  }
+  depth = depthOf(window.history.state);
+  if (depth) later();
 }
 
 export interface Layer {
@@ -69,7 +89,7 @@ export function openLayer(closed: () => void): Layer {
     close() {
       const i = stack.indexOf(me);
       if (i < 0) return;
-      for (const l of stack.splice(i).reverse()) l.closed();
+      for (const l of stack.splice(i).reverse()) end(l);
       later();
     },
     get open() { return stack.includes(me); },
@@ -113,17 +133,20 @@ export function mountView(root: HTMLElement, closed: () => void): Mounted {
     document.removeEventListener("focusin", keep);
     document.removeEventListener("keydown", onKey);
     ro?.disconnect();
-    closed();
-    root.remove();
-    for (const u of under) {
-      u.removeAttribute("inert");
-      u.removeAttribute("aria-hidden");
+    try {
+      closed();
+    } finally {
+      root.remove();
+      for (const u of under) {
+        u.removeAttribute("inert");
+        u.removeAttribute("aria-hidden");
+      }
+      if (back && back.isConnected && typeof back.focus === "function") back.focus({ preventScroll: true });
     }
-    if (back && back.isConnected && typeof back.focus === "function") back.focus({ preventScroll: true });
   });
   const stackTop = () => {
     const top = stack[stack.length - 1];
-    return top ? () => { stack.pop(); top.closed(); later(); } : null;
+    return top ? () => { stack.pop(); end(top); later(); } : null;
   };
   root.classList.add("fv");
   root.tabIndex = -1;
