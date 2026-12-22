@@ -186,3 +186,50 @@ test("Audiveris' lines become page progress", () => {
   assert.deepEqual([a.page, a.pages, a.frac], [1, 2, 0.25]);
   assert.ok(p("INFO  [x#2]            StepMonitoring 98   | PAGE").frac > 0.7);
 });
+
+/** a made-up homr: three pictures from one PDF, joined at the end; the pages in $BAD fail (n) or are empty (n-) */
+const HOMR = `
+  const bad = fs.readFileSync(process.env.HOME + "/bad", "utf8").split(","), all = ["in001.png", "in001_1.png", "in001_2.png"];
+  const files = args[1].endsWith(".pdf") ? all : args.slice(1), done = [];
+  if (args[1].endsWith(".pdf")) all.forEach((f) => fs.writeFileSync(f, "x"));
+  console.error("Merging " + files.length + " files: [" + files.map((f) => "'" + f + "'").join(", ") + "]");
+  for (const f of files) {
+    if (!fs.existsSync(f)) process.exit(3);
+    const n = String(all.indexOf(f) + 1), out = f.replace(".png", ".musicxml");
+    console.error("Processing " + f);
+    if (bad.includes(n + "-")) { console.error("Skipping empty page (" + f + "): none"); continue; }
+    if (bad.includes(n + "!")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0); // for ever
+    if (bad.includes(n)) { console.error("An error occurred while processing " + f + ": boom"); process.exit(1); }
+    fs.writeFileSync(out, "page " + n), done.push(out);
+    console.error("Finished parsing 4 staves");
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200); // the real one draws a picture here
+  }
+  if (!done.length) process.exit(2);
+  const text = done.map((f) => fs.readFileSync(f, "utf8")).join("+");
+  if (done.length > 1) done.forEach((f) => fs.unlinkSync(f)), fs.writeFileSync(files[0].replace(".png", ".musicxml"), text);`;
+
+test("homr: every page's own result, in page order; a page that fails or is empty costs only itself", { skip: !posix }, async (t) => {
+  const s = setup(t, HOMR);
+  const homr = { ...CONVERTERS.homr, exe: "tool", dirs: () => [s.bin] };
+  const c = createConverters({ converters: { homr }, env: { PATH: "", HOME: path.dirname(s.bin) }, tmpRoot: s.tmpRoot });
+  const read = async (bad) => {
+    fs.writeFileSync(path.join(s.bin, "../bad"), bad);
+    const seen = [];
+    const r = await c.run("j", "homr", [{ data: PDF }], (p) => seen.push(`${p.page}/${p.pages}`));
+    return { r, seen, got: r.ok && r.outputs.map((o) => [o.page, new TextDecoder().decode(o.data)]) };
+  };
+  const all = await read("");
+  assert.deepEqual(all.got, [[1, "page 1"], [2, "page 2"], [3, "page 3"]]);
+  assert.deepEqual([all.r.pages, all.r.missing], [3, []]);
+  const two = await read("2");
+  assert.deepEqual(two.got, [[1, "page 1"], [3, "page 3"]]);
+  assert.deepEqual([two.r.pages, two.r.missing, two.seen.at(-1)], [3, [2], "3/3"]);
+  assert.deepEqual((await read("1")).r.missing, [1]);
+  assert.deepEqual((await read("1-")).got, [[2, "page 2"], [3, "page 3"]]);
+  assert.equal((await read("1,2,3")).r.error, "failed");
+  const slow = createConverters({ converters: { homr }, env: { PATH: "", HOME: path.dirname(s.bin) }, tmpRoot: s.tmpRoot, limits: { idleMs: 1500 } });
+  fs.writeFileSync(path.join(s.bin, "../bad"), "3!");
+  const late = await slow.run("j", "homr", [{ data: PDF }]);
+  assert.deepEqual([late.ok, late.outputs.length, late.missing], [true, 2, [3]], "out of time: the pages read so far");
+  assert.deepEqual(left(s.tmpRoot), []);
+});

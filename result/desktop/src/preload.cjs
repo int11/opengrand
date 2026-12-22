@@ -74,7 +74,7 @@ contextBridge.exposeInMainWorld("ca79Desktop", Object.freeze({
   converters: Object.freeze({
     // [{ id, kind, accept, found }]
     list: () => ipcRenderer.invoke("conv:list"),
-    // files: [{ data: Uint8Array }] in page order -> { ok: true, outputs: [{ name, data }] } | { ok: false, error, detail }
+    // files: [{ data: Uint8Array }] in page order -> { ok: true, outputs: [{ name, data, page? }], pages?, missing? } | { ok: false, error, detail }
     run: (job, id, files) => ipcRenderer.invoke("conv:run", String(job), String(id), Array.from(files, (f) => ({ data: f.data }))),
     cancel: (job) => ipcRenderer.send("conv:cancel", String(job)),
     // cb({ job, stage, page, pages, frac }); returns the function that stops listening

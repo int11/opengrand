@@ -8,9 +8,9 @@ const { cleanScore } = await import("../src/import/omrclean.ts");
 
 type N = string;
 /** one note: dur in divisions (4 per quarter unless said) */
-const note = (dur: number, o: { p?: string; staff?: number; rest?: boolean; beam?: string; chord?: boolean } = {}): N => {
+const note = (dur: number, o: { p?: string; staff?: number; rest?: boolean; beam?: string; chord?: boolean; v?: number; alter?: number; type?: string; tup?: string } = {}): N => {
   const [s, oct] = [(o.p ?? "C4")[0], (o.p ?? "C4").slice(1)];
-  return `<note>${o.chord ? "<chord/>" : ""}${o.rest ? "<rest/>" : `<pitch><step>${s}</step><octave>${oct}</octave></pitch>`}<duration>${dur}</duration><voice>${o.staff === 2 ? 5 : 1}</voice>${o.staff ? `<staff>${o.staff}</staff>` : ""}${o.beam ? `<beam number="1">${o.beam}</beam>` : ""}</note>`;
+  return `<note>${o.chord ? "<chord/>" : ""}${o.rest ? "<rest/>" : `<pitch><step>${s}</step>${o.alter ? `<alter>${o.alter}</alter>` : ""}<octave>${oct}</octave></pitch>`}<duration>${dur}</duration><voice>${o.v ?? (o.staff === 2 ? 5 : 1)}</voice>${o.type ? `<type>${o.type}</type>` : ""}${o.tup ? `<time-modification><actual-notes>${o.tup.split(":")[0]}</actual-notes><normal-notes>${o.tup.split(":")[1]}</normal-notes></time-modification>` : ""}${o.staff ? `<staff>${o.staff}</staff>` : ""}${o.beam ? `<beam number="1">${o.beam}</beam>` : ""}</note>`;
 };
 const back = (d: number) => `<backup><duration>${d}</duration></backup>`;
 const fwd = (d: number, staff = 1) => `<forward><duration>${d}</duration><staff>${staff}</staff></forward>`;
@@ -38,14 +38,31 @@ test("a clean score passes without a warning; the title is set", () => {
 
 test("eighth triplets printed without their 3 are mended, chord notes and backup included", () => {
   const trio = [0, 1, 2].map((i) => note(2, { staff: 1, beam: ["begin", "continue", "end"][i] }) + (i ? "" : note(2, { staff: 1, chord: true, p: "E4" }))).join("");
-  const r = cleanScore([doc([A44 + full, trio.repeat(4) + back(24) + left, full])]);
-  assert.deepEqual(said(r), ["triplets@1"]);
+  const three = trio.repeat(4) + back(24) + left;
+  assert.deepEqual(said(cleanScore([doc([A44 + full, three, full])])), ["trimmed@1"], "a single bar like that is worth a look");
+  const r = cleanScore([doc([A44 + full, three, three])]);
+  assert.deepEqual(said(r), ["triplets@1", "triplets@2"], "a figure that goes on");
   const ns = [...bars(r.xml)[1].querySelectorAll("note")];
   const div = Number(parse(r.xml).querySelector("divisions")!.textContent);
   assert.equal(Number(ns[0].querySelector("duration")!.textContent), div / 3);
   assert.equal(Number(ns[1].querySelector("duration")!.textContent), div / 3, "the chord's other note");
   assert.equal(ns[0].querySelector("time-modification > actual-notes")!.textContent, "3");
   assert.equal(Number(bars(r.xml)[1].querySelector("backup > duration")!.textContent), div * 4);
+});
+
+test("other tuplets without their number: 5 in the time of 4, in 12/8 also 4 in the time of 3", () => {
+  const group = (n: number, dur: number) => Array.from({ length: n }, (_, i) => note(dur, { staff: 1, beam: i ? (i < n - 1 ? "continue" : "end") : "begin" })).join("");
+  const five = cleanScore([doc([A44 + full, group(5, 1) + note(12, { staff: 1 }) + back(17) + left])]);
+  assert.deepEqual(said(five), ["trimmed@1"]);
+  const n = bars(five.xml)[1].querySelector("note")!;
+  assert.equal(n.querySelector("actual-notes")!.textContent + ":" + n.querySelector("normal-notes")!.textContent, "5:4");
+  const A128 = attr({ time: "12/8", key: 0, staves: 2 });
+  const all = note(24, { staff: 1 }) + back(24) + note(24, { staff: 2 });
+  const four = cleanScore([doc([A128 + all, group(3, 2) + group(4, 2) + note(12, { staff: 1 }) + back(26) + note(24, { staff: 2 })])]);
+  assert.deepEqual(said(four), ["trimmed@1"]);
+  const ns = [...bars(four.xml)[1].querySelectorAll("note")];
+  assert.equal(ns[0].querySelector("time-modification"), null, "three eighths are a beat there");
+  assert.equal(ns[3].querySelector("actual-notes")!.textContent, "4");
 });
 
 test("padding and rests at the end that make a bar too long go out", () => {
@@ -132,4 +149,107 @@ test("one staff, more parts, no notes", () => {
   assert.ok(said(cleanScore([doc([attr({ time: "4/4" }) + note(16, { rest: true })])])).includes("empty"));
   assert.throws(() => cleanScore(["<html/>"]));
   assert.throws(() => cleanScore([]));
+});
+
+// ---- what real scans brought up ----
+const R = { staff: 1 }, L = { staff: 2, p: "C3" };
+/** beamed notes of the upper staff */
+const beamed = (n: number, dur: number, o: object = {}) => Array.from({ length: n }, (_, i) => note(dur, { ...R, beam: i ? (i < n - 1 ? "continue" : "end") : "begin", ...o }));
+const durs = (m: Element, staff = "1") => [...m.querySelectorAll("note, forward")].filter((e) => (e.querySelector("staff")?.textContent ?? "1") === staff).map((e) => Number(e.querySelector("duration")!.textContent));
+/** durations in quarters */
+const quarters = (r: { xml: string }, bar: number) => { const D = Number(parse(r.xml).querySelector("divisions")!.textContent); return durs(bars(r.xml)[bar]).map((d) => Math.round((d / D) * 1000) / 1000); };
+
+test("a tuplet sign that is not there goes out", () => {
+  const A = attr({ time: "4/4", key: 0, staves: 2, div: 12 });
+  const plain = note(48, R) + back(48) + note(48, L);
+  const r = cleanScore([doc([A + plain, beamed(3, 4, { type: "eighth", tup: "3:2" }).join("") + note(6, { ...R, type: "eighth" }) + note(24, R) + back(42) + note(48, L)])]);
+  assert.deepEqual(said(r), ["trimmed@1"]);
+  assert.deepEqual(quarters(r, 1), [0.5, 0.5, 0.5, 0.5, 2]);
+  assert.equal(bars(r.xml)[1].querySelector("time-modification"), null);
+});
+
+test("eleven notes in the time of eight; a gap inside a beam", () => {
+  let r = cleanScore([doc([A44 + full, beamed(11, 1).join("") + note(8, R) + back(19) + left])]);
+  assert.deepEqual(said(r), ["trimmed@1"]);
+  assert.equal(bars(r.xml)[1].querySelector("actual-notes")!.textContent, "11");
+  assert.ok(Math.abs(durs(bars(r.xml)[1]).reduce((a, b) => a + b, 0) / Number(parse(r.xml).querySelector("divisions")!.textContent) - 4) < 1e-9, "adds up to the bar");
+  const b = beamed(4, 2);
+  r = cleanScore([doc([A44 + full, b[0] + b[1] + fwd(2) + b[2] + b[3] + note(8, R) + back(18) + left])]);
+  assert.deepEqual(said(r), ["trimmed@1"]);
+  assert.deepEqual(quarters(r, 1), [0.5, 0.5, 0.5, 0.5, 2]);
+});
+
+test("a hand that ends early is mended when the other one fills the bar; an upbeat is not touched", () => {
+  const A = attr({ time: "4/4", key: 0, staves: 2, div: 12 });
+  const plain = note(48, R) + back(48) + note(48, L);
+  // four eighths, three of them read as a triplet
+  const short = beamed(3, 4, { type: "eighth", tup: "3:2" }).join("");
+  let r = cleanScore([doc([A + plain, short + note(6, { ...R, type: "eighth" }) + note(24, R) + back(42) + note(48, L)])]);
+  assert.deepEqual(quarters(r, 1), [0.5, 0.5, 0.5, 0.5, 2]);
+  r = cleanScore([doc([A + short + back(12) + note(12, L), plain])]);
+  assert.deepEqual(said(r), []);
+  assert.equal(bars(r.xml)[0].querySelectorAll("time-modification").length, 3);
+});
+
+test("in 9/8 two beamed eighths with an eighth's time open behind them are a duplet", () => {
+  const A98 = attr({ time: "9/8", key: 0, staves: 2 });
+  const e = { type: "eighth" }, all = note(18, R) + back(18) + note(18, L);
+  const bar = beamed(2, 2, e).join("") + fwd(2) + note(12, R) + back(18) + note(18, L);
+  const r = cleanScore([doc([A98 + all, bar, bar])]);
+  assert.deepEqual(said(r), ["triplets@1", "triplets@2"]);
+  assert.deepEqual(quarters(r, 1), [0.75, 0.75, 3]);
+  assert.equal(bars(r.xml)[1].querySelector("normal-notes")!.textContent, "3");
+});
+
+test("a gap in the only voice of a staff lengthens the note before it; beside a second voice it stays", () => {
+  const h = note(4, { ...R, type: "quarter" }) + fwd(4) + note(8, { ...R, type: "half" });
+  let r = cleanScore([doc([A44 + full, h + back(16) + left])]);
+  assert.deepEqual(said(r), []);
+  assert.deepEqual(quarters(r, 1), [2, 2]);
+  assert.equal(bars(r.xml)[1].querySelector("type")!.textContent, "half");
+  r = cleanScore([doc([A44 + full, h + back(16) + note(16, { ...R, v: 2 }) + back(16) + left])]);
+  assert.deepEqual(quarters(r, 1), [1, 1, 2, 4]);
+});
+
+test("the end of a beam that landed in the other voice comes back", () => {
+  const b = beamed(4, 2);
+  // the fourth eighth stands in voice 2
+  const r = cleanScore([doc([A44 + full, b[0] + b[1] + b[2] + fwd(2) + note(8, R) + back(16) + note(4, { ...R, v: 2, p: "E4" }) + fwd(2) + note(2, { ...R, v: 2, beam: "end" }) + note(8, { ...R, v: 2, p: "E4" }) + back(16) + left])]);
+  const first = [...bars(r.xml)[1].querySelectorAll("note")].filter((n) => n.querySelector("staff")!.textContent === "1" && n.querySelector("voice")!.textContent === "1");
+  assert.deepEqual(first.map((n) => n.querySelector("beam")?.textContent ?? ""), ["begin", "continue", "continue", "end", ""]);
+});
+
+test("time in which neither hand goes on is taken out", () => {
+  const four = (s: { staff: number }) => note(4, s) + fwd(4, s.staff) + note(12, s);
+  const r = cleanScore([doc([A44 + full, four(R) + back(20) + four(L)])]);
+  assert.deepEqual(said(r), ["trimmed@1"]);
+  assert.deepEqual(quarters(r, 1), [1, 3]);
+});
+
+test("a natural that leans on the next raised note may be a double sharp; the leading note of the minor key is none", () => {
+  const A = (key: number) => attr({ time: "4/4", key, staves: 2 });
+  const two = (a: object, b: object) => note(8, { ...R, ...a }) + note(8, { ...R, ...b }) + back(16) + left;
+  assert.deepEqual(said(cleanScore([doc([A(4) + full, two({ p: "F4" }, { p: "G4", alter: 1 })])])), ["double@1"]);
+  assert.deepEqual(said(cleanScore([doc([A(4) + full, two({ p: "F4", alter: 1 }, { p: "G4", alter: 1 })])])), []);
+  assert.deepEqual(said(cleanScore([doc([A(-5) + full, two({ p: "B4" }, { p: "A4", alter: -1 })])])), ["double@1"]);
+  assert.deepEqual(said(cleanScore([doc([A(-3) + full, two({ p: "B4" }, { p: "A4", alter: -1 })])])), [], "B natural in C minor");
+});
+
+test("an 8va line with a jump of an octave at both ends is reported, one the melody climbs into is not", () => {
+  const shift = (type: string) => `<direction><direction-type><octave-shift type="${type}" size="8"/></direction-type><staff>1</staff></direction>`;
+  const four = (...p: string[]) => p.map((x) => note(4, { ...R, p: x })).join("") + back(16) + left;
+  const line = (a: string[], b: string[], c: string[]) => cleanScore([doc([A44 + four(...a), shift("down") + four(...b) + shift("stop"), four(...c)])]);
+  assert.deepEqual(said(line(["C5", "D5", "E5", "F5"], ["G6", "F6", "E6", "D6"], ["C5", "D5", "C5", "D5"])), ["octave@1"]);
+  assert.deepEqual(said(line(["C6", "D6", "E6", "F6"], ["G6", "F6", "E6", "D6"], ["C6", "D6", "C6", "D6"])), []);
+});
+
+test("another piece behind a final bar line; page and line of the bars to check", () => {
+  const end = `<barline location="right"><bar-style>light-heavy</bar-style></barline>`, sys = `<print new-system="yes"/>`;
+  const early = note(12, R) + back(12) + left;
+  const r = cleanScore([doc([A44 + full, full + end]), doc([A44 + full, sys + early])], "", [3, 5]);
+  assert.deepEqual(r.warnings.map((w) => [w.kind, w.bar, w.page, w.line]), [["piece", 2, 5, 1], ["short", 3, 5, 2]]);
+  assert.doesNotMatch(r.xml, /data-place/);
+  const again = cleanScore([doc([A44 + full, full + end.replace("</bar-style>", '</bar-style><repeat direction="backward"/>'), full])]);
+  assert.deepEqual(said(again), [], "a repeat sign is no end");
+  assert.equal(cleanScore([doc([A44 + full, early])]).warnings[0].page, undefined);
 });

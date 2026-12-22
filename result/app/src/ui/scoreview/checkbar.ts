@@ -7,7 +7,21 @@ import type { BarCheck } from "../fullviews.ts";
 import { iconBtn, setText } from "./parts.ts";
 
 export function whyText(w: BarCheck["why"]): string {
-  return w === "long" ? t("too long") : w === "short" ? t("too short") : w === "key" ? t("key signature changes") : t("impossible note");
+  switch (w) {
+    case "long": return t("too long");
+    case "short": return t("too short");
+    case "key": return t("key signature changes");
+    case "octave": return t("8va may be wrong");
+    case "double": return t("may be a double sharp or flat");
+    case "trimmed": return t("changed to fit the bar");
+    default: return t("impossible note");
+  }
+}
+
+/** Where the bar is: its number and, when known, its place on paper. */
+export function placeText(c: BarCheck): string {
+  const n = t("Bar {n}", { n: c.number });
+  return c.page && c.line ? `${n} (${t("page {p}, line {l}", { p: c.page, l: c.line })})` : n;
 }
 
 export interface CheckBar {
@@ -33,7 +47,7 @@ export function checkBar(go: (bar: number) => void, hidden: () => void): CheckBa
     iconBtn("close", t("Hide the bars to check"), "check-hide", () => { el.hidden = true; hidden(); }));
   const draw = () => {
     const c = list[i];
-    setText(text, c ? `${i + 1}/${list.length} · ${t("Bar {n}", { n: c.number })} · ${whyText(c.why)}` : t("{n} bars to check against the paper", { n: list.length }));
+    setText(text, c ? `${i + 1}/${list.length} · ${placeText(c)} · ${whyText(c.why)}` : t("{n} bars to check against the paper", { n: list.length }));
   };
   return {
     el,
