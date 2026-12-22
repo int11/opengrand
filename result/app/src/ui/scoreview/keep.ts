@@ -18,14 +18,21 @@ export class Slot {
   private created: number | null = null;
   private run: Promise<boolean> | null = null;
   private dropped = false;
+  private deleted = false;
+  /** why the newest contents are not kept, for the user; "" = they are, or are on their way */
+  why = "";
 
   get busy(): boolean { return !!this.run; }
+  /** the user threw it away, here or in the list: there is nothing to keep and nothing to say */
+  get gone(): boolean { return this.dropped || this.deleted; }
   /** has it exactly these contents */
   has(k: Kept): boolean { return !!this.id && this.have === k; }
 
-  /** false = it could not be kept (the last contents that could be are still there), or there is no such store */
-  put(k: Kept): Promise<boolean> {
-    if (!recordings() || this.dropped) return Promise.resolve(false);
+  /** false = it could not be kept (`why`; the last contents that could be are still there), it is `gone`, or there is
+   *  no such store. `asked`: the user saves it now, so it is kept again even if it was deleted from the list. */
+  put(k: Kept, asked = false): Promise<boolean> {
+    if (asked) this.deleted = false;
+    if (!recordings() || this.gone) return Promise.resolve(false);
     this.want = k;
     if (!this.run && this.have === k) return Promise.resolve(true);
     return (this.run ??= this.work());
@@ -41,18 +48,34 @@ export class Slot {
 
   private async work(): Promise<boolean> {
     try {
-      while (!this.dropped && this.want !== this.have) {
+      while (!this.gone && this.want !== this.have) {
         const k = this.want!;
         await this.write(k);
-        this.have = k;
+        if (!this.gone) this.have = k;
       }
-      return true;
+      this.why = "";
+      return !this.gone;
     } catch (e) {
       console.error("[recordings]", e);
+      this.why = (e as Error).message || String(e);
+      await this.finish();
       return false;
     } finally {
       this.run = null;
     }
+  }
+
+  /** The finished recording did not fit: what is there of it is at least no longer marked as being played, which would
+   *  keep it out of the list until the next start. */
+  private async finish(): Promise<void> {
+    const h = this.have, raw = h?.info.raw;
+    if (!h || !raw?.live || this.want?.info.raw?.live) return;
+    const { live: _, ...still } = raw;
+    try {
+      const k = { ...h, info: { ...h.info, raw: still } };
+      await this.write(k);
+      if (!this.gone) this.have = k;
+    } catch { /* recover() does it at the next start */ }
   }
 
   private async write(k: Kept): Promise<void> {
@@ -66,7 +89,10 @@ export class Slot {
         return await store.update(id, r);
       } catch (e) {
         if (await store.get(id)) throw e;
-        this.id = null; // deleted meanwhile, in another window
+        this.id = null; // deleted meanwhile, in the list or in another window
+        this.have = null;
+        // what is still being played is kept all the same; what had ended stays deleted
+        if (!k.info.raw?.live) return void (this.deleted = true);
       }
     }
     this.id = (await store.add(r)).id;
@@ -77,12 +103,42 @@ const lockName = (who: string) => `ca79ng.rec.${who}`;
 const locks = (): LockManager | undefined => (globalThis as { navigator?: Navigator }).navigator?.locks;
 const mine = new Set<string>();
 
+// Without Web Locks (a page not served over https) the windows ask each other who is recording.
+const CHANNEL = "ca79ng.rec";
+const ANSWER_MS = 500;
+let answering: BroadcastChannel | null = null;
+const channel = (): BroadcastChannel | null => {
+  try {
+    const c = new BroadcastChannel(CHANNEL);
+    (c as { unref?(): void }).unref?.(); // Node (the tests): it does not keep the process running
+    return c;
+  } catch {
+    return null; // none, or a page that may store nothing
+  }
+};
+function answer(): void {
+  if (answering || locks()) return;
+  answering = channel();
+  if (answering) answering.onmessage = (e) => { if (mine.has(e.data?.ask)) answering!.postMessage({ here: e.data.ask }); };
+}
+/** Is `who` recording in another window? */
+function elsewhere(who: string): Promise<boolean> {
+  const c = channel();
+  if (!c) return Promise.resolve(false);
+  return new Promise<boolean>((res) => {
+    c.onmessage = (e) => { if (e.data?.here === who) res(true); };
+    setTimeout(() => res(false), ANSWER_MS);
+    c.postMessage({ ask: who });
+  }).finally(() => c.close());
+}
+
 /** A name for the recording now begun, held as long as this page lives or until `end`. */
 export function begin(): { who: string; end(): void } {
   const who = `${Date.now().toString(36)}-${Math.floor(Math.random() * 0x7fffffff).toString(36)}`;
   let end = () => {};
   const over = new Promise<void>((res) => { end = res; });
   mine.add(who);
+  answer();
   void locks()?.request(lockName(who), () => over).catch(() => {}); // an opaque origin has none
   return { who, end: () => { mine.delete(who); end(); } };
 }
@@ -104,6 +160,6 @@ export async function recover(found: (r: RecordingInfo) => void): Promise<void> 
       found(info);
     };
     const l = locks();
-    void (l ? l.request(lockName(who), take) : take()).catch((e: unknown) => console.error("[recordings]", e));
+    void (l ? l.request(lockName(who), take) : elsewhere(who).then((there) => (there ? undefined : take()))).catch((e: unknown) => console.error("[recordings]", e));
   }
 }

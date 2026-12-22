@@ -436,7 +436,7 @@ test("two recordings that could not be kept - a long one still being written whe
     s.views.openRecord();
     await tick(40);
     assert.equal(top().dataset.state, "result", "the last one is shown");
-    assert.equal(m.kept.length, 1, "the other one is kept now");
+    assert.equal(m.kept.length, 2, "both are kept now, without a tap");
     await esc();
     assert.equal(m.kept.length, 2);
     s.views.openRecord();

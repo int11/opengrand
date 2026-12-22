@@ -829,6 +829,9 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "There is already a file named {name}. Choose another name.": "{name} という名前のファイルはすでにあります。別の名前にしてください。",
     "On a USB memory upper and lower case are the same name. Choose another name.": "USB メモリーでは大文字と小文字は同じ名前です。別の名前にしてください。",
     "The piano knows only plain Latin letters in file names. The file is now called {name}.": "ピアノが扱えるファイル名は英数字だけです。ファイル名は {name} になりました。",
+    "What you are playing is not being saved. {e} It stays here as long as this page is open.": "今の演奏は保存できていません。{e} この画面を開いている間はここに残ります。",
+    "Not saved yet": "まだ保存されていません",
+    "Not saved. {e} Save it again, or save it as a file.": "保存されていません。{e} もう一度保存するか、ファイルに書き出してください。",
   },
   ko: {
     "Sheet music": "악보",
@@ -1693,5 +1696,8 @@ export const STRINGS: Record<"ja" | "ko", Record<string, string>> = {
     "There is already a file named {name}. Choose another name.": "{name}이라는 이름의 파일이 이미 있습니다. 다른 이름을 쓰세요.",
     "On a USB memory upper and lower case are the same name. Choose another name.": "USB 메모리에서는 대문자와 소문자가 같은 이름입니다. 다른 이름을 쓰세요.",
     "The piano knows only plain Latin letters in file names. The file is now called {name}.": "피아노는 영문자와 숫자로 된 파일 이름만 압니다. 파일 이름은 {name}이(가) 되었습니다.",
+    "What you are playing is not being saved. {e} It stays here as long as this page is open.": "지금 치는 연주가 저장되지 않고 있습니다. {e} 이 화면을 열어 둔 동안은 여기에 남아 있습니다.",
+    "Not saved yet": "아직 저장 안 됨",
+    "Not saved. {e} Save it again, or save it as a file.": "저장되지 않았습니다. {e} 다시 저장하거나 파일로 저장하세요.",
   },
 };

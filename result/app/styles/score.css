@@ -150,6 +150,8 @@
 .fv button.fv-shut.stop::before { content: ""; width: calc(28 * var(--u)); height: calc(28 * var(--u)); border-radius: calc(5 * var(--u)); background: var(--frec); }
 .fv-result { grid-row: 2 / -1; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: calc(14 * var(--u)); min-height: 0; width: 100%; max-width: calc(1100 * var(--u)); margin: 0 auto; padding: 0 clamp(16px, 5vw, 60px) calc(22 * var(--u) + env(safe-area-inset-bottom, 0px)); }
 .fv input.fv-name { width: 100%; padding: calc(6 * var(--u)) 0; border: 0; border-bottom: 1px solid var(--fline); border-radius: 0; background: none; font-size: calc(26 * var(--u)); font-weight: 600; font-family: "Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", Batang, "Times New Roman", serif; -webkit-user-select: text; user-select: text; }
+.fv-unsaved { color: #ff9b8a; padding-top: calc(6 * var(--u)); }
+.fv-unsaved:empty { display: none; }
 .fv-hint { color: var(--fdim); padding-top: calc(6 * var(--u)); }
 .fv-preview { overflow-x: hidden; overflow-y: auto; border-radius: calc(6 * var(--u)); background: #fff; color: #333; padding: calc(14 * var(--u)) 0; overscroll-behavior: contain; }
 .fv-resacts { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: calc(10 * var(--u)); align-items: start; }
