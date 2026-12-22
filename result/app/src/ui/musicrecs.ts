@@ -127,6 +127,7 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
       ask: t("Delete the recording {name}?", { name: r.title }),
       remove: () => void store!.remove(r.id).catch(failed),
       extra: [
+        h("button", { type: "button", "data-act": "rec-taps", onclick: () => ctx.views!.openTaps(r.id) }, t("Tap the beats")),
         h("button", { type: "button", "data-act": "save-xml", onclick: () => void exportAs(r.id, "xml") }, t("Save MusicXML")),
         h("button", { type: "button", "data-act": "save-mid", onclick: () => void exportAs(r.id, "mid") }, t("Save MIDI")),
       ],

@@ -17,8 +17,10 @@ import { dropOldEntries } from "./layers.ts";
 import { toast } from "./parts.ts";
 import { openRecordView, type RecordView } from "./record.ts";
 import { addRecStrings } from "./strings.ts";
+import { addTapStrings } from "./taps.strings.ts";
+import { openTapsView, type TapsView } from "./taps.ts";
 import { openScoreView, type ScoreDoc, type ScoreView } from "./view.ts";
-import { keepTake, storedTake, writeDownAsync } from "./written.ts";
+import { keepTake, rewriteStored, storedSource, storedTake, writeDownAsync } from "./written.ts";
 
 /** Why it cannot be shown: a text for the reader. */
 class Say extends Error {}
@@ -79,11 +81,14 @@ export function resumeFullViews(ctx: AppContext): void {
 
 export function createFullViews(ctx: AppContext): FullViews {
   addRecStrings();
+  addTapStrings();
   let score: ScoreView | null = null;
   let record: RecordView | null = null;
+  let taps: TapsView | null = null;
   const closeAll = () => {
     score?.close();
     record?.close();
+    taps?.close();
   };
   const show = (name: string, closed?: () => void): ScoreView => {
     const v = openScoreView(ctx, name, () => {
@@ -115,6 +120,20 @@ export function createFullViews(ctx: AppContext): FullViews {
         s.show(doc).catch((e) => failed(s, e));
       }, () => { if (record === v) record = null; });
       record = v;
+    },
+    openTaps(id) {
+      if (record?.recording) return void toast(t("Stop the recording first."));
+      closeAll();
+      void storedSource(id).then((s) => {
+        if (!s) return void toast(t("This recording is no longer here."));
+        if (!s.src.rec.notes.length) return void toast(t("The file has no notes."));
+        closeAll(); // another view may have opened meanwhile
+        const v = openTapsView(ctx, { ...s, keep: (take) => rewriteStored(id, take) }, () => { if (taps === v) taps = null; });
+        taps = v;
+      }).catch((e) => {
+        console.error("[taps]", e);
+        toast(t("The recording is no longer there."));
+      });
     },
   };
 }

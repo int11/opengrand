@@ -3,6 +3,7 @@ import { t } from "../../i18n.ts";
 import { readSmf } from "../../protocol/kso.ts";
 import { barMs, quarterMs, recordingOf, toSmf, type Meter, type Recording } from "../../score/capture.ts";
 import { keyName } from "../../score/key.ts";
+import { smfToEvents } from "../../score/timeline.ts";
 import { ScoreTooLongError } from "../../score/transcribe.ts";
 import { writeScore, type Score } from "../../score/writescore.ts";
 import type { WriteReply } from "../../score/writeworker.ts";
@@ -14,6 +15,8 @@ import { keyLabel } from "./parts.ts";
 export interface Take extends Written {
   info: Omit<RecordingInfo, "id">;
   meter: { beats: number; beatType: number };
+  /** its beats were tapped: how many were put in and taken out (score/taps.ts) */
+  taps?: { added: number; removed: number };
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -108,19 +111,49 @@ export function rawTake({ rec, title, opts, smf }: ScoreSource, live?: string): 
       bpm: Math.round(m.bpm),
       notes: rec.notes.length,
       durationMs: Math.max(0, Math.round(rec.length - rec.countIn)),
-      raw: { countIn: rec.countIn, length: rec.length, meter: rec.meter, origin: opts.origin, free: opts.free, live },
+      raw: { ...madeFrom(rec, opts), live },
     },
   };
 }
 
-/** What rawTake() was made from. */
+const madeFrom = (rec: Recording, o: ScoreSource["opts"]) => ({ countIn: rec.countIn, length: rec.length, meter: rec.meter, origin: o.origin, free: o.free });
+
+/** What rawTake() was made from; the same for a score written from it. A recording kept before `made`: from its SMF
+ *  (capture.ts toSmf), which has all but whether a metronome ran. */
 function sourceOf({ info, smf }: RecordingData): ScoreSource {
-  const r = info.raw!;
+  const r = info.raw ?? info.made;
   const f = readSmf(smf);
-  const ms = 60000 / (f.ppq * (r.meter?.bpm ?? 120)); // capture.ts toSmf: one tempo throughout
-  const events = f.events.filter((e) => e.status < 0xf0).map((e) => ({ t: e.tick * ms, msg: Uint8Array.of(e.status, e.d1, e.d2) }));
-  const rec = recordingOf(events, { countIn: r.countIn, meter: r.meter, length: r.length });
-  return { rec, title: info.title, smf, own: true, opts: { follow: true, meter: r.meter, origin: r.origin, free: r.free } };
+  const meta = (k: number) => f.events.find((e) => e.status === 0xff && e.meta === k)?.data;
+  const bpm = meta(0x51), time = meta(0x58);
+  const meter = r ? r.meter : { bpm: bpm ? 6e7 / ((bpm[0] << 16) | (bpm[1] << 8) | bpm[2]) : 120, beats: time?.[0] ?? 4, beatType: 2 ** (time?.[1] ?? 2) };
+  const ms = 60000 / (f.ppq * (meter?.bpm ?? 120)); // toSmf: one tempo throughout
+  const events = f.events.filter((e) => e.status === 0xff && e.meta === 0x51).length > 1 ? smfToEvents(smf) // a song file that was saved here
+    : f.events.filter((e) => e.status < 0xf0).map((e) => ({ t: e.tick * ms, msg: Uint8Array.of(e.status, e.d1, e.d2) }));
+  const bar1 = f.events.find((e) => e.status === 0xff && e.meta === 0x06 && e.data && String.fromCharCode(...e.data) === "bar 1");
+  const countIn = r?.countIn ?? (bar1 ? bar1.tick * ms : 0);
+  const rec = recordingOf(events, { countIn, meter, length: r?.length });
+  const free = r ? r.free : countIn <= 0;
+  return { rec, title: info.title, smf, own: true, opts: { follow: true, meter, origin: r ? r.origin : free ? rec.notes[0]?.on ?? 0 : undefined, free } };
+}
+
+/** A recording of the app with what it can be written from again, and its score as it is now (null: none yet). */
+export async function storedSource(id: string): Promise<{ src: ScoreSource; old: Written | null; meter: { beats: number; beatType: number }; edited: boolean } | null> {
+  const r = await recordings()?.get(id);
+  if (!r) return null;
+  const src = sourceOf(r);
+  const time = /<beats>(\d+)<\/beats>\s*<beat-type>(\d+)</.exec(r.xml);
+  return { src, old: r.xml ? { title: r.info.title, xml: r.xml, smf: r.smf } : null, meter: time ? { beats: +time[1], beatType: +time[2] } : src.opts.meter ?? { beats: 4, beatType: 4 }, edited: !!r.info.edited };
+}
+
+/** Another score for a recording that is kept: the same entry, its name, its date and the playing stay. false = it was
+ *  deleted meanwhile. */
+export async function rewriteStored(id: string, take: Take): Promise<boolean> {
+  const store = recordings();
+  const r = await store?.get(id);
+  if (!store?.update || !r) return false;
+  const w = retitle(take, r.info.title);
+  await store.update(id, { info: { ...w.info, created: r.info.created }, xml: w.xml, smf: r.smf });
+  return true;
 }
 
 /** A recording of the app as it is shown and exported: its score under its present title, written down now (and kept)
@@ -154,6 +187,7 @@ function takeOf(src: ScoreSource, { xml, transcription: tr }: Score): Take {
     xml,
     smf: src.smf ?? toSmf(rec, { key: tr.key }),
     meter: { beats: tr.meter.beats, beatType: tr.meter.beatType },
+    ...(tr.taps && { taps: { added: tr.taps.added, removed: tr.taps.removed } }),
     info: {
       title,
       created: Date.now(),
@@ -162,6 +196,7 @@ function takeOf(src: ScoreSource, { xml, transcription: tr }: Score): Take {
       bpm: Math.round(tr.meter.bpm),
       notes: rec.notes.length,
       durationMs: Math.max(0, Math.round(rec.length - rec.countIn)),
+      ...((src.own ?? !src.smf) && { made: madeFrom(rec, src.made ?? src.opts) }),
     },
   };
 }

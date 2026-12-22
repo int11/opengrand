@@ -14,6 +14,10 @@ export interface RecordingInfo {
   /** set = only the recording itself (`smf`) is there and the score is not written down yet: `xml` is "", bars 0, key "".
    *  What the score will need is in here (ui/scoreview/written.ts storedTake writes it when it is opened). */
   raw?: RawRecording;
+  /** what the score was written from, to write it again another way (ui/scoreview/taps.ts); not in old recordings */
+  made?: RawRecording;
+  /** the score was changed by hand since it was written */
+  edited?: boolean;
 }
 export interface RawRecording {
   /** ms from the start of the recording to bar 1 */

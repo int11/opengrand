@@ -13,6 +13,8 @@ export interface ScoreSource {
   smf?: Uint8Array;
   /** played by the user: written down however long it is (score/writescore.ts); default when there is no `smf` */
   own?: boolean;
+  /** the options it was first written with, when it is written again with others (ui/scoreview/taps.ts) */
+  made?: TranscribeOptions;
   /** what kind of score it is, in words; default 「녹음한 악보」 */
   label?: string;
 }

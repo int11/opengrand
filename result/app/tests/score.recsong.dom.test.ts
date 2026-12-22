@@ -78,7 +78,7 @@ function setup(o: { saveFails?: number } = {}) {
   _setSaverForTests(async (name, bytes) => (saved.push({ name, bytes }), true));
   const opened: ScoreOpen[] = [];
   const real = createFullViews(ctx);
-  ctx.views = { openRecord: real.openRecord, openScore: (o) => (opened.push(o), real.openScore(o)) };
+  ctx.views = { openRecord: real.openRecord, openTaps: real.openTaps, openScore: (o) => (opened.push(o), real.openScore(o)) };
   const rec = musicScreen(store, ctx);
   document.body.append(rec);
   return { ctx, rec, usb, log, shown, loaded: log2.xml, saved, pianoSmf, opened };

@@ -25,6 +25,7 @@ import { iconBtn, keepAwake, pianoRecords, setText, stepper, toast } from "./par
 import { mmss } from "./prefs.ts";
 import { roll } from "./roll.ts";
 import { layoutFor, sheet } from "./sheet.ts";
+import { openTapsView } from "./taps.ts";
 import { canSendToPiano, sendToPiano } from "./topiano.ts";
 import type { ScoreDoc } from "./view.ts";
 import { originOf, rawTake, retitle, slow, stamp, takeSummary, writeDown, writeDownAsync, type Take } from "./written.ts";
@@ -176,12 +177,21 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     if (!res) return;
     openScore({ xml: res.take.xml, title: res.take.title, written: res.take, last: res.slot.id ? { kind: "recording", id: res.slot.id } : undefined }, () => { if (!dead) void engrave(); });
   });
+  const tapsBtn = btn("rec-taps", t("Tap the beats"), () => {
+    const r = res;
+    if (!r) return;
+    openTapsView(ctx, { src: r.src, old: r.take.xml ? r.take : null, meter: r.take.meter, keep: async (take) => {
+      r.take = retitle(take, r.take.title);
+      if (r.slot.id || r.slot.busy) return (await keepNow(r)) || r.slot.gone; // in its entry already: the same entry
+      return true;
+    } }, () => { if (!dead && res === r) showResult(); });
+  });
   const xmlBtn = btn("rec-xml", exportNames().xml, file("xml"));
   const result = h("div", { class: "fv-result" },
     h("div", { class: "fv-reshead" }, nameIn, summary, unsaved),
     preview,
     h("div", { class: "fv-resacts" },
-      h("div", { class: "fv-acts" }, saveBtn, openBtn),
+      h("div", { class: "fv-acts" }, saveBtn, openBtn, tapsBtn),
       h("div", { class: "fv-acts" }, xmlBtn, btn("rec-mid", exportNames().mid, file("mid")), pianoBtn),
       h("div", { class: "fv-acts" }, againBtn, dropBtn)));
 

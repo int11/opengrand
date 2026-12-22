@@ -109,3 +109,65 @@ export function roll(): Roll {
     stop,
   };
 }
+
+export interface TakeRoll {
+  el: HTMLCanvasElement;
+  /** Draw at each frame until stop(). `at`: the place (ms of the take); `marks`: the taps so far. */
+  start(notes: readonly { pitch: number; vel: number; on: number; off: number }[], at: () => number, marks: () => readonly { t: number; beat: number }[]): void;
+  stop(): void;
+}
+/** ms shown, and the now line: what comes is on its right */
+const SPAN = 6000, NEAR = 0.4;
+
+/** A take that is known, moving past the now line, with the beats tapped into it (ui/scoreview/taps.ts). */
+export function takeRoll(): TakeRoll {
+  const el = document.createElement("canvas");
+  el.className = "fv-roll";
+  el.setAttribute("aria-hidden", "true");
+  let raf = 0;
+  const stop = () => {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  };
+  return {
+    el,
+    stop,
+    start(notes, at, marks) {
+      stop();
+      const lo = notes.reduce((a, n) => Math.min(a, n.pitch), 48), hi = notes.reduce((a, n) => Math.max(a, n.pitch), 79);
+      const draw = () => {
+        raf = requestAnimationFrame(draw);
+        const g = el.getContext("2d");
+        const cw = el.clientWidth, ch = el.clientHeight;
+        if (!g || !cw || !ch) return;
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        const W = Math.round(cw * dpr), H = Math.round(ch * dpr);
+        if (el.width !== W || el.height !== H) { el.width = W; el.height = H; }
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, cw, ch);
+        const now = at(), px = cw / SPAN, x0 = cw * NEAR;
+        const x = (ms: number) => x0 + (ms - now) * px;
+        const row = ch / (hi - lo + 3);
+        g.font = "600 14px sans-serif";
+        for (const m of marks()) {
+          const a = Math.round(x(m.t));
+          if (a < -20 || a > cw) continue;
+          g.fillStyle = m.beat === 1 ? "#c9c9c9" : "#5a5a5a";
+          g.fillRect(a, 0, m.beat === 1 ? 2 : 1, ch);
+          g.fillText(String(m.beat), a + 5, ch - 8);
+        }
+        for (const n of notes) {
+          const a = x(n.on), b = x(n.off);
+          if (b < 0 || a > cw) continue;
+          g.globalAlpha = 0.45 + 0.55 * (n.vel / 127);
+          g.fillStyle = n.on <= now && n.off > now ? "#7fe3ec" : "#35b5c1";
+          g.fillRect(a, ch - (n.pitch - lo + 2) * row + 1, Math.max(3, b - a), Math.max(3, row - 2));
+        }
+        g.globalAlpha = 1;
+        g.fillStyle = "#d93538";
+        g.fillRect(Math.round(x0), 0, 2, ch);
+      };
+      raf = requestAnimationFrame(draw);
+    },
+  };
+}

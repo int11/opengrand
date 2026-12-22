@@ -44,7 +44,7 @@ async function music(o: Parameters<typeof setup>[0] = {}) {
   const s = await setup(o);
   const opened: Opened[] = [];
   const real = s.ctx.views!;
-  s.ctx.views = { openRecord: real.openRecord, openScore: (o) => (opened.push(o), real.openScore(o)) };
+  s.ctx.views = { openRecord: real.openRecord, openTaps: real.openTaps, openScore: (o) => (opened.push(o), real.openScore(o)) };
   const el = musicScreen(s.ctx.store, s.ctx);
   document.querySelector("main")!.append(el);
   await tick(20);
