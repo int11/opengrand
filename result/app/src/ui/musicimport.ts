@@ -87,7 +87,7 @@ const extOf = (name: string) => /\.([^.]+)$/.exec(name)?.[1]!.toLowerCase() ?? "
 /** Who takes a file: "score", one of the importers, or null. */
 export function takerOf(f: { name: string; type?: string }): "score" | Importer | null {
   const ext = extOf(f.name);
-  if (Object.hasOwn(SCORE_EXT, ext)) return "score";
+  if (Object.prototype.hasOwnProperty.call(SCORE_EXT, ext)) return "score";
   return IMPORTERS.find((i) => i.ext.test(ext)) ?? IMPORTERS.find((i) => !!f.type && i.mime.test(f.type)) ?? null;
 }
 
