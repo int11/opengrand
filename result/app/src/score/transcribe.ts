@@ -64,6 +64,9 @@ export interface Transcription {
   tripletBeats: Set<number>;
   /** damper pedal changes */
   pedals: { tick: number; down: boolean }[];
+  /** where each recorded note is written: index in rec.notes, tick of the chord, staff (0 = right). Notes that are part
+   * of an ornament are not listed. */
+  placed?: { note: number; tick: number; staff: 0 | 1 }[];
   report: TranscribeReport;
 }
 
