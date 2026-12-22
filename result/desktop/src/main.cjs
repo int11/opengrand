@@ -456,6 +456,19 @@ function createWindow(root) {
   guardNavigation(mainWindow);
   handleBluetooth(mainWindow);
   mainWindow.on("close", () => saveBounds(mainWindow));
+  // the page holds a recording that could not be saved (its beforeunload): Electron would keep the window open without a
+  // word. preventDefault here = close all the same.
+  mainWindow.webContents.on("will-prevent-unload", (e) => {
+    const stay = dialog.showMessageBoxSync(mainWindow, {
+      type: "warning",
+      message: "저장하지 않은 녹음이 있습니다. 닫으면 사라집니다.\nA recording is not saved. Closing the app loses it.",
+      buttons: ["닫지 않기 · Keep open", "닫기 · Close"],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    }) === 0;
+    if (!stay) e.preventDefault();
+  });
   mainWindow.on("closed", () => (mainWindow = null));
   const url = `${policy.ORIGIN}/index.html${opt.query ? `?${opt.query}` : ""}`;
   log(`loading ${url} from ${root}`);

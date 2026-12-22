@@ -11,8 +11,12 @@ import { ZOOM_MAX, ZOOM_MIN, type Layout, type ViewPrefs } from "./prefs.ts";
 export type Hand = "left" | "both" | "right";
 
 export interface PracticeState {
-  /** quarter notes a minute at the current speed; 0 = the score does not say */
+  /** quarter notes a minute at the current speed; 0 = not known */
   bpm: number;
+  /** the note the tempo is counted in, in quarters */
+  unit: number;
+  /** what the number rests on: the score's mark, an estimate, or nothing (the usual 120) */
+  from: "mark" | "estimate" | "none";
   rate: number;
   transpose: number;
   mute: readonly number[];
@@ -46,7 +50,30 @@ export interface Practice {
 export const handOf = (mute: readonly number[]): Hand => (mute.length !== 1 ? "both" : mute[0] === 0 ? "left" : "right");
 export const muteFor = (hand: Hand): number[] => (hand === "both" ? [] : hand === "right" ? [1] : [0]);
 export const handName = (x: Hand): string => (x === "both" ? t("Both hands") : x === "left" ? t("Left hand") : t("Right hand"));
-export const speedText = (s: { bpm: number; rate: number }): string => (s.bpm ? `♩ ${Math.round(s.bpm)}` : `${Math.round(s.rate * 100)}%`);
+
+type Speed = Pick<PracticeState, "bpm" | "rate" | "unit" | "from">;
+/** The notes a tempo is counted in: a half note is in few fonts, so it is drawn (.fv-half). */
+const UNIT: Record<number, [sign: string, dot: boolean, name: string]> = {
+  0.25: ["♬", false, "Sixteenth note"], 0.5: ["♪", false, "Eighth note"], 0.75: ["♪", true, "Dotted eighth note"], 1: ["♩", false, "Quarter note"],
+  1.5: ["♩", true, "Dotted quarter note"], 2: ["", false, "Half note"], 3: ["", true, "Dotted half note"],
+};
+const unitOf = (s: Speed) => (UNIT[s.unit] ? s.unit : 1);
+const beats = (s: Speed) => `${s.from === "mark" ? "" : "≈ "}${Math.round(s.bpm / unitOf(s))}`;
+
+/** The speed in words, for a screen reader: "Dotted quarter note = 60". */
+export function speedName(s: Speed): string {
+  return s.bpm ? `${t(UNIT[unitOf(s)][2])} ${s.from === "mark" ? "=" : "≈"} ${Math.round(s.bpm / unitOf(s))}` : `${Math.round(s.rate * 100)}%`;
+}
+
+/** The speed in `el`: "♩. 60", "♩ ≈ 72" where the number is not the score's own, "80%" where there is none. */
+export function drawSpeed(el: HTMLElement, s: Speed, more = ""): void {
+  const name = speedName(s) + more;
+  if (el.dataset.speed === name) return;
+  el.dataset.speed = name;
+  if (!s.bpm) return void (el.textContent = name);
+  const [sign, dot] = UNIT[unitOf(s)];
+  el.replaceChildren(sign ? sign : h("span", { class: "fv-half", "aria-hidden": "true" }), `${dot ? "." : ""} ${beats(s)}${more}`);
+}
 
 export function practice(d: PracticeDeps): Practice {
   let layer: Layer | null = null;
@@ -58,6 +85,8 @@ export function practice(d: PracticeDeps): Practice {
   const slide = h("input", { type: "range", min: String(RATE_MIN * 100), max: String(RATE_MAX * 100), step: "5", "aria-label": t("Tempo"), "data-act": "tempo-slide",
     oninput: () => d.rate(fixRate(Number(slide.value) / 100)) }) as HTMLInputElement;
   const reset = h("button", { type: "button", class: "fv-link", "data-act": "tempo-reset", onclick: () => d.rate(1) }, t("Original tempo"));
+
+  const basis = h("p", { class: "fv-basis" });
 
   const hands: Seg<Hand> = segmented(t("Hands"), "fv-hands", [["left", t("Left hand")], ["both", t("Both hands")], ["right", t("Right hand")]], handOf(s0.mute), (v) => d.mute(muteFor(v)));
   const handBox = h("div", { class: "fv-hands" });
@@ -87,7 +116,7 @@ export function practice(d: PracticeDeps): Practice {
   const head = h("div", { class: "fv-ph" }, h("h2", { id: "fv-prac-h" }, t("Practice settings")), iconBtn("close", t("Close"), "practice-close", () => p.toggle(false)));
   const win = h("section", { class: "fv-prac", role: "dialog", "aria-labelledby": "fv-prac-h", tabindex: "-1" },
     head,
-    h("div", { class: "fv-row tall" }, h("span", { class: "fv-rl" }, t("Tempo"), reset), tempo.el, h("div", { class: "slider fv-slide" }, slide)),
+    h("div", { class: "fv-row tall" }, h("span", { class: "fv-rl" }, t("Tempo"), reset), tempo.el, h("div", { class: "slider fv-slide" }, slide), basis),
     handRow,
     metro.row,
     count.row,
@@ -118,11 +147,13 @@ export function practice(d: PracticeDeps): Practice {
     },
     sync() {
       const s = d.state();
-      setText(tempo.out, `${s.bpm ? `♩ ${Math.round(s.bpm)} · ` : ""}${Math.round(s.rate * 100)}%`);
+      drawSpeed(tempo.out, s, s.bpm ? ` · ${Math.round(s.rate * 100)}%` : "");
+      basis.hidden = s.from === "mark" || !s.bpm;
+      setText(basis, s.from === "none" ? t("The score has no tempo mark: it plays at the usual ♩ = 120.") : t("The score has no tempo mark: this is an estimate."));
       tempo.down.disabled = s.rate <= RATE_MIN;
       tempo.up.disabled = s.rate >= RATE_MAX;
       slide.value = String(Math.round(s.rate * 100));
-      slide.setAttribute("aria-valuetext", tempo.out.textContent ?? "");
+      slide.setAttribute("aria-valuetext", tempo.out.dataset.speed ?? "");
       reset.hidden = s.rate === 1;
       handRow.hidden = s.staves < 2;
       buildHands(s.staves);

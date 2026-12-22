@@ -13,7 +13,7 @@
 import { FileAccessError, resultText } from "../protocol/fileaccess.ts";
 import { findParam } from "../protocol/codecs.ts";
 import type { PianoSession } from "../protocol/session.ts";
-import { tl } from "../i18n.ts";
+import { t, tl } from "../i18n.ts";
 import type { AppContext } from "./context.ts";
 
 /** A list younger than this is shown as is when the tab opens again (same session). */
@@ -166,4 +166,22 @@ export function loadUsbList(ctx: AppContext, trustEmpty = false): Promise<boolea
   });
   st.inflight = p;
   return p;
+}
+
+/** The files on the USB memory as the piano lists them now, right before one is written or renamed: the piano replaces a
+ *  file of the same name without a word, and the list on the screen may be a minute old, of another stick, or never
+ *  read. Throws the reason when there is no list - then nothing may be written. */
+export async function usbFilesNow(ctx: AppContext): Promise<readonly string[]> {
+  if (!(await loadUsbList(ctx))) throw new Error(usbListState(ctx).error ?? t("Connect to the piano first."));
+  if (usbListState(ctx).noMedia) throw new Error(t("No USB memory"));
+  return ctx.usbFiles;
+}
+
+/** `name` (no directory) as the piano can keep it: the file channel sends one byte a character, so 「연습.mid」 would
+ *  arrive as another name. Accents are dropped, what else is not plain ASCII or not allowed on a FAT stick becomes _. */
+export function pianoFileName(name: string): string {
+  const clean = (x: string) => x.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]+|["*/:<>?\\|]/g, "_");
+  const dot = name.lastIndexOf(".");
+  const base = clean(dot > 0 ? name.slice(0, dot) : name).trim();
+  return (/[A-Za-z0-9]/.test(base) ? base : "SONG") + (dot > 0 ? clean(name.slice(dot)).replace(/ +$/, "") : "");
 }

@@ -37,21 +37,14 @@ export interface LibraryPiece {
   composerKo?: string;
   /** written measures (a pickup is not counted, repeats are counted once) */
   bars?: number;
-  /** playing time with repeats, in whole seconds, at the score's tempo mark or a typical tempo - an estimate */
+  /** playing time with repeats, in whole seconds, at `bpm` */
   seconds?: number;
+  /** quarter notes a minute */
+  bpm?: number;
+  /** where `bpm` comes from: "mark" = the edition names it; "estimate" = an average of the publisher's recording or a usual tempo */
+  tempo?: "mark" | "estimate";
   /** the key the piece starts in: "C major", "F# minor", "Bb major" */
   key?: string;
-}
-
-export interface LibraryFilter {
-  composer?: string;
-  collection?: string;
-  /** words to find in composer / title / collection / number and the Korean names - case and accents ignored, every word must match */
-  query?: string;
-  /** keep pieces up to this difficulty (unrated pieces are kept) */
-  maxDifficulty?: number;
-  /** keep only these ids (favorites, recent) - in this order when `sort` is not given */
-  ids?: readonly string[];
 }
 
 const KEY = /^[A-G][#b]? (major|minor)$/;
@@ -84,6 +77,10 @@ export function parseCatalog(json: unknown): LibraryPiece[] {
     if (str(r.composerKo)) p.composerKo = str(r.composerKo);
     if (count(r.bars)) p.bars = count(r.bars);
     if (count(r.seconds)) p.seconds = count(r.seconds);
+    if (count(r.bpm) >= 10 && count(r.bpm) <= 600) {
+      p.bpm = count(r.bpm);
+      p.tempo = r.tempo === "mark" ? "mark" : "estimate";
+    }
     if (KEY.test(str(r.key))) p.key = str(r.key);
     // a file is a relative path inside the app: no scheme, no climbing out
     if (!p.id || !p.composer || !p.title || !p.file || /^[a-z][\w+.-]*:|^\/|(^|\/)\.\.(\/|$)/i.test(p.file) || seen.has(p.id)) continue;
@@ -120,27 +117,13 @@ export function fold(s: string): string {
   return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC").replace(/ß/g, "ss").toLowerCase();
 }
 
-/** The pieces that pass `f`, in list order (or in `f.ids` order when ids are given). */
-export function filterPieces(pieces: readonly LibraryPiece[], f: LibraryFilter = {}): LibraryPiece[] {
-  const words = fold(f.query ?? "").split(/\s+/).filter(Boolean);
-  const keep = (p: LibraryPiece) => {
-    if (f.composer && p.composer !== f.composer) return false;
-    if (f.collection && p.collection !== f.collection) return false;
-    if (f.maxDifficulty && p.difficulty > f.maxDifficulty) return false;
-    if (words.length) {
-      const hay = fold(`${p.composer} ${p.title} ${p.collection} ${p.number} ${p.composerKo ?? ""} ${p.titleKo ?? ""}`);
-      // Korean titles are typed with and without spaces ("즐거운 농부" / "즐거운농부")
-      const tight = fold(p.titleKo ?? "").replace(/\s+/g, "");
-      if (!words.every((w) => hay.includes(w) || tight.includes(w))) return false;
-    }
-    return true;
-  };
-  if (f.ids) {
-    const byId = new Map(pieces.map((p) => [p.id, p]));
-    return f.ids.map((id) => byId.get(id)).filter((p): p is LibraryPiece => !!p && keep(p));
-  }
-  return pieces.filter(keep);
-}
+/** What a search looks in, folded: title, composer, collection, number and the Korean names. Korean titles are typed
+ *  with and without spaces ("즐거운 농부" / "즐거운농부"). */
+export const searchText = (p: LibraryPiece): string =>
+  fold([p.title, p.composer, p.collection, p.number, p.titleKo, p.composerKo, p.titleKo?.replace(/\s+/g, "")].filter(Boolean).join(" "));
+
+/** The words of a search: a piece is found when its text has every one of them. */
+export const searchWords = (query: string): string[] => fold(query).split(/\s+/).filter(Boolean);
 
 /** Composers with their piece counts, by name. */
 export function composers(pieces: readonly LibraryPiece[]): { composer: string; count: number }[] {

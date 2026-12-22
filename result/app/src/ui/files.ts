@@ -31,7 +31,8 @@ import { t, tl } from "../i18n.ts";
 import type { AppContext } from "./context.ts";
 import { confirmTap } from "./confirm2.ts";
 import { h, keepFocus } from "./dom.ts";
-import { loadUsbList, usbListGone, usbListStale, usbListState } from "./usblist.ts";
+import { freeName } from "./audiorec.ts";
+import { pianoFileName, usbFilesNow, loadUsbList, usbListGone, usbListStale, usbListState } from "./usblist.ts";
 import { iconButton, playingMark } from "./screens/songctl.ts";
 import { KINDS, kindOf } from "./songkinds.ts";
 import { transport } from "./transport.ts";
@@ -345,8 +346,29 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
     const end = /\.\w+$/.exec(name)?.[0] ?? "";
     if (to && !(to.includes(".") && kindOf(to)) && !to.toLowerCase().endsWith(end.toLowerCase())) to += end;
     if (!to || to === name) return;
-    const dir = name.includes("\\") ? name.slice(0, name.lastIndexOf("\\") + 1) : "";
-    void run(t("Rename"), () => ctx.files()!.rename(name, to.includes("\\") ? to : dir + to));
+    const at = to.lastIndexOf("\\") + 1;
+    const typed = to;
+    const leaf = pianoFileName(to.slice(at));
+    to = (at ? to.slice(0, at) : name.slice(0, name.lastIndexOf("\\") + 1)) + leaf;
+    void run(t("Rename"), async () => {
+      const same = (n: string) => n.toUpperCase() === to.toUpperCase();
+      // one name for the stick: the piano finds "the other file" in the way and loses this one
+      if (same(name)) throw new Error(t("On a USB memory upper and lower case are the same name. Choose another name."));
+      // the piano would drop the file that has the name
+      if ((await usbFilesNow(ctx)).some(same)) throw new Error(t("There is already a file named {name}. Choose another name.", { name: to }));
+      await ctx.files()!.rename(name, to);
+    }).then((ok) => {
+      if (ok) {
+        if (leaf !== typed.slice(at)) result.textContent = asciiNote(to);
+        return;
+      }
+      // refused: the form is back with what was typed
+      if (naming !== null || !ctx.usbFiles.includes(name)) return;
+      naming = open = name;
+      nameIn.value = typed;
+      render();
+      nameIn.select();
+    });
   };
   const del = (name: string, btn: EventTarget | null) => {
     confirmTap(btn, t("Delete {name}?", { name }), () => void run(t("Delete"), () => ctx.files()!.delete(name)));
@@ -359,7 +381,21 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
       result.textContent = t("Choose a MIDI file first.");
       return null;
     }
-    return { name: f.name.replace(/[\\/]/g, "_"), data: new Uint8Array(await f.arrayBuffer()) };
+    return { name: f.name, data: new Uint8Array(await f.arrayBuffer()) };
+  };
+  const asciiNote = (name: string) => t("The piano knows only plain Latin letters in file names. The file is now called {name}.", { name });
+  /** Under a name no file has: the piano replaces one of the same name without a word. */
+  const uploadNow = async () => {
+    const u = await readUpload();
+    if (!u) return;
+    const plain = pianoFileName(kindOf(u.name) ? u.name : `${u.name.replace(/\.\w*$/, "")}.MID`);
+    const dot = plain.lastIndexOf(".");
+    let name = plain;
+    const ok = await run(t("Upload"), async () => {
+      name = freeName(await usbFilesNow(ctx), plain.slice(0, dot), plain.slice(dot + 1));
+      await ctx.files()!.write(name, u.data);
+    });
+    if (ok) result.textContent = plain.slice(0, dot) === u.name.slice(0, dot) ? t("Saved to USB: {name}", { name }) : asciiNote(name);
   };
 
   // The piano's word on the USB players (ui/usbplay.ts) redraws the rows while this tab is shown - only when a row's
@@ -420,7 +456,7 @@ export function usbPane(ctx: AppContext, lock: FileLock, opts: UsbPaneOptions = 
         h("p", { class: "sub" }, t("Upload from this device")),
         upload,
         h("div", { class: "transport" },
-          h("button", { "data-act": "upload", onclick: async () => { const u = await readUpload(); if (u) void run(t("Upload"), () => ctx.files()!.write(u.name, u.data)); } }, t("Copy to USB memory")),
+          h("button", { "data-act": "upload", onclick: () => void uploadNow() }, t("Copy to USB memory")),
           h("button", { "data-act": "play-data", onclick: async () => { const u = await readUpload(); if (u) void run(t("Play"), () => ctx.files()!.playData(u.data), false); } }, t("Play without saving"))),
         h("p", { class: "sub" }, t("Format")),
         h("div", { class: "transport" },

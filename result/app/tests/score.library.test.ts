@@ -60,18 +60,22 @@ test("parseCatalog keeps well-formed entries, drops bad / duplicate / escaping f
 
 test("optional details: kept when well formed, left out otherwise", () => {
   const base = { id: "a", composer: "C", title: "T", file: "score-library/a.mxl" };
-  const [p] = L.parseCatalog([{ ...base, titleKo: " 엘리제를 위하여 ", composerKo: "베토벤", bars: 103, seconds: 175.4, key: "A minor" }]);
-  assert.deepEqual([p.titleKo, p.composerKo, p.bars, p.seconds, p.key], ["엘리제를 위하여", "베토벤", 103, 175, "A minor"]);
-  const [q] = L.parseCatalog([{ ...base, titleKo: "", composerKo: 3, bars: 0, seconds: "90", key: "H dur" }]);
-  for (const k of ["titleKo", "composerKo", "bars", "seconds", "key"]) assert.ok(!(k in q), k);
+  const [p] = L.parseCatalog([{ ...base, titleKo: " 엘리제를 위하여 ", composerKo: "베토벤", bars: 103, seconds: 175.4, key: "A minor", bpm: 72, tempo: "mark" }]);
+  assert.deepEqual([p.titleKo, p.composerKo, p.bars, p.seconds, p.key, p.bpm, p.tempo], ["엘리제를 위하여", "베토벤", 103, 175, "A minor", 72, "mark"]);
+  const [q] = L.parseCatalog([{ ...base, titleKo: "", composerKo: 3, bars: 0, seconds: "90", key: "H dur", bpm: 5000, tempo: "mark" }]);
+  for (const k of ["titleKo", "composerKo", "bars", "seconds", "key", "bpm", "tempo"]) assert.ok(!(k in q), k);
+  assert.equal(L.parseCatalog([{ ...base, bpm: 90 }])[0].tempo, "estimate", "a tempo that nothing vouches for");
 });
 
-test("filterPieces finds Korean titles and composers, with or without spaces and in either Unicode form", () => {
+/** As the list does it (ui/musicscores.ts). */
+const find = (list: readonly Piece[], query: string) => list.filter((p) => L.searchWords(query).every((w) => L.searchText(p).includes(w))).map((p) => p.id);
+
+test("the search finds Korean titles and composers, with or without spaces and in either Unicode form", () => {
   const list = [
     piece({ id: "elise", composer: "Beethoven, Ludwig van", title: "Für Elise", titleKo: "엘리제를 위하여", composerKo: "베토벤" }),
     piece({ id: "farmer", composer: "Schumann, Robert", title: "Le gai laboureur", titleKo: "즐거운 농부", composerKo: "슈만" }),
   ];
-  const ids = (query: string) => L.filterPieces(list, { query }).map((p) => p.id);
+  const ids = (query: string) => find(list, query);
   assert.deepEqual(ids("엘리제"), ["elise"]);
   assert.deepEqual(ids("엘리제".normalize("NFD")), ["elise"]);
   assert.deepEqual(ids("즐거운농부"), ["farmer"]);
@@ -80,18 +84,12 @@ test("filterPieces finds Korean titles and composers, with or without spaces and
   assert.deepEqual(ids("베토벤 농부"), []);
 });
 
-test("filterPieces: composer, collection, query (case / accents), difficulty, ids order", () => {
-  const ids = (f: Parameters<typeof L.filterPieces>[1]) => L.filterPieces(LIST, f).map((p) => p.id);
-  assert.deepEqual(ids({ composer: "Burgmüller, Friedrich" }), ["arab", "cand"]);
-  assert.deepEqual(ids({ collection: "Inventions BWV 772–786" }), ["inv1", "inv10", "inv2"]);
-  assert.deepEqual(ids({ query: "fur elise" }), ["elise"], "ü folds to u");
-  assert.deepEqual(ids({ query: "FRÉDÉRIC e minor" }), ["x"], "every word, any field");
-  assert.deepEqual(ids({ query: "op. 100 candeur" }), ["cand"]);
-  assert.deepEqual(ids({ query: "nothing-like-this" }), []);
-  assert.deepEqual(ids({ maxDifficulty: 1 }), ["cand", "x"], "unrated kept");
-  assert.deepEqual(ids({ ids: ["x", "gone", "cand"] }), ["x", "cand"], "ids order, unknown ids skipped");
-  assert.deepEqual(ids({ ids: ["x", "cand"], composer: "Chopin, Frédéric" }), ["x"]);
-  assert.equal(L.filterPieces(LIST).length, LIST.length);
+test("the search takes words of any field in any order, whatever the case and the accents", () => {
+  assert.deepEqual(find(LIST, "fur elise"), ["elise"], "ü folds to u");
+  assert.deepEqual(find(LIST, "FRÉDÉRIC e minor"), ["x"], "every word, any field");
+  assert.deepEqual(find(LIST, "op. 100 candeur"), ["cand"]);
+  assert.deepEqual(find(LIST, "nothing-like-this"), []);
+  assert.equal(find(LIST, " ").length, LIST.length);
 });
 
 test("composers, collections, sortPieces", () => {
@@ -227,21 +225,22 @@ test("CC BY and CC BY-SA files: full credit in index.json, SOURCES.md, NOTICE an
   assert.equal(L.licenseLabel("CC-BY-4.0"), "CC BY 4.0");
 });
 
-test("index.json: every piece has bars, a length and a key; Korean names are Korean", () => {
+test("index.json: every piece has bars, a length, a tempo and a key; Korean names are Korean", () => {
   for (const p of L.parseCatalog(INDEX)) {
-    assert.ok(p.bars && p.bars > 0 && p.seconds && p.seconds > 0 && p.key, `${p.id}: ${p.bars} ${p.seconds} ${p.key}`);
+    assert.ok(p.bars && p.bars > 0 && p.seconds && p.seconds > 0 && p.bpm && p.tempo && p.key, `${p.id}: ${p.bars} ${p.seconds} ${p.bpm} ${p.tempo} ${p.key}`);
     for (const t of [p.titleKo, p.composerKo]) if (t !== undefined) assert.match(t, /[가-힣]/, `${p.id}: ${t}`);
   }
 });
 
-test("every library file renders in the real engine: measures and notes drawn (repeats mapped to the drawn bars), a MIDI note per played note", async () => {
+test("every library file renders in the real engine: measures and notes drawn (repeats mapped to the drawn bars), a MIDI note per played note, every bar and the piece as long as written", async () => {
   const { createEngine } = await import("../src/score/engine.ts");
   const { readScoreFile } = await import("../src/score/mxl.ts");
   const { smfToEvents, timemapMarks } = await import("../src/score/timeline.ts");
+  const { barFaults, sameLength } = await import("../scripts/score_timing.ts");
   const eng = await createEngine();
   for (const p of L.parseCatalog(INDEX)) {
     const xml = await readScoreFile(new Uint8Array(readFileSync(join(APP, p.file))));
-    const r = eng.load(xml, { width: 800, scale: 40 });
+    const r = eng.load(xml, { width: 800, scale: 40, bpm: p.bpm });
     assert.ok(r, `${p.id}: loaded`);
     const marks = timemapMarks(r.timemap, r.expansion);
     assert.ok(marks.measures.length > 0, `${p.id}: has measures`);
@@ -252,5 +251,8 @@ test("every library file renders in the real engine: measures and notes drawn (r
     const ons = smfToEvents(r.midi).filter((e) => (e.msg[0] & 0xf0) === 0x90);
     assert.ok(ons.length > 0, `${p.id}: sounds`);
     assert.ok(ons.length <= played.length, `${p.id}: ${ons.length} note ons for ${played.length} played notes`);
+    // the hands stay together, and the list says how long it plays
+    assert.deepEqual(barFaults(xml, r, marks), [], `${p.id}: bars as long as written`);
+    assert.ok(sameLength(p.seconds!, marks.end / 1000), `${p.id}: listed ${p.seconds} s, plays ${Math.round(marks.end / 1000)} s`);
   }
 });

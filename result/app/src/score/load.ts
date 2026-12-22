@@ -21,6 +21,8 @@ export interface LayoutOptions {
   noHeader?: boolean;
   /** semitones up (down < 0), -12..12: applied when the score is loaded (the sound and the picture) */
   transpose?: number;
+  /** quarters a minute for a score that names no tempo (read by load(); without it such a score plays at 120) */
+  bpm?: number;
 }
 export interface Rendered {
   /** one SVG per page */
@@ -43,11 +45,6 @@ let loader: (() => Promise<ScoreEngine>) | null = ENGINE_URL
   ? () => import(/* runtime URL, not bundled */ ENGINE_URL).then((m: { createEngine(): Promise<ScoreEngine> }) => m.createEngine())
   : null;
 let engine: Promise<ScoreEngine> | null = null;
-
-/** This build can show scores. */
-export function scoreAvailable(): boolean {
-  return loader !== null;
-}
 
 /** `e` until it throws: from then on its WebAssembly memory cannot be trusted and every later score would fail, so the
  *  next loadEngine() makes a new one. */

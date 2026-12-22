@@ -8,7 +8,7 @@ import { findParam } from "../../protocol/codecs.ts";
 import { FileAccessError, resultText } from "../../protocol/fileaccess.ts";
 import { KsoError, checkKso, smfToKso } from "../../protocol/kso.ts";
 import { NgClient, NgRecorder, RecorderCmd, ngHas } from "../../protocol/ngext.ts";
-import { SONGS, type SongInfo } from "../../protocol/songs.ts";
+import { InternalSongs, SONGS, type SongInfo } from "../../protocol/songs.ts";
 import { freeName } from "../audiorec.ts";
 import { confirmTap } from "../confirm2.ts";
 import type { AppContext } from "../context.ts";
@@ -16,9 +16,11 @@ import { h } from "../dom.ts";
 import { songCache, songInfoOf } from "../files.ts";
 import { identifyShared } from "../identify.ts";
 import { KSO_TEXT } from "../midikso.ts";
+import { songEmptyNow, stockRecords } from "../recguard.ts";
 import { TABLE_TEXT } from "../recmodel.ts";
-import { loadUsbList, usbListState } from "../usblist.ts";
+import { loadUsbList, usbFilesNow, usbListState } from "../usblist.ts";
 import { usbAnyRunning, usbPlayback, usbStopAll } from "../usbplay.ts";
+import { MUSIC_MODE } from "../screens/songctl.ts";
 import type { Written } from "./exports.ts";
 import { mountView } from "./layers.ts";
 import { iconBtn, setText, toast } from "./parts.ts";
@@ -39,7 +41,7 @@ async function look(ctx: AppContext): Promise<{ rec: NgRecorder | null; songs: (
   if (!s) return { rec: null, songs: [], no: t("Not connected to the piano.") };
   const cache = songCache(ctx);
   const id = await identifyShared(s);
-  if (!ngHas(id, "recorder")) return { rec: null, songs: cache.songs, no: null };
+  if (!ngHas(id, "recorder")) return { rec: null, songs: cache.songs, no: stockRecords(ctx.store) ? t("Stop the recording first.") : null };
   const rec = new NgRecorder(new NgClient(s));
   const st = await rec.status();
   if (!st) return { rec, songs: cache.songs, no: t("The piano did not answer.") };
@@ -61,8 +63,7 @@ export async function putIntoSong(ctx: AppContext, w: Written, n: number, step: 
   if (bad) throw new KsoError("kso", bad);
   if (usbAnyRunning(usbPlayback(ctx))) await usbStopAll(ctx);
   step(t("Writing to the USB memory…"));
-  if (!(await loadUsbList(ctx, true)) || noUsb(ctx)) throw new Error("No USB memory");
-  const name = freeName(ctx.usbFiles, usbBase(w.title), "KSO");
+  const name = freeName(await usbFilesNow(ctx), usbBase(w.title), "KSO");
   await fa.write(name, r.kso);
   // what is imported is the file on the USB memory, not these bytes
   const back = await fa.read(name);
@@ -100,10 +101,23 @@ export function sendToPiano(ctx: AppContext, w: Written, closed?: () => void): v
   const check = async (n: number, agreed: boolean) => {
     const l = await look(ctx);
     if (l.no) throw new Error(l.no);
-    const i = l.songs[n];
-    if (agreed || (i && !i.hasData)) return;
+    if (agreed) return;
+    let empty: boolean | null;
+    if (l.rec) empty = l.songs[n] ? !l.songs[n]!.hasData : null; // read just now
+    else {
+      // the stock tells it only of the song chosen, in the recorder mode, with nothing playing (a choice restarts it)
+      const s = new InternalSongs(ctx.session()!);
+      if (usbAnyRunning(usbPlayback(ctx))) await usbStopAll(ctx);
+      const music = ctx.store.get(findParam("Music", 0x32), 0x7f)?.[0];
+      if (music === 0 || music === 1) await s.stop();
+      if (usbPlayback(ctx).mode !== MUSIC_MODE.Recorder) await s.recorderMode();
+      empty = await songEmptyNow(ctx.session(), ctx.store, null, n);
+      if (stockRecords(ctx.store)) throw new Error(t("Stop the recording first."));
+      if (!empty) l.songs[n] = empty === false ? { n, hasData: true, bars: null, parts: null } : null;
+    }
+    if (empty) return;
     draw(l.songs);
-    throw new Error(t("Song {n} is no longer empty. Choose again.", { n: n + 1 }));
+    throw new Error(t(empty === false ? "Song {n} is no longer empty. Choose again." : "The piano did not say whether song {n} is empty. Choose it again to replace it.", { n: n + 1 }));
   };
   const go = async (n: number, agreed: boolean) => {
     if (busy) return;

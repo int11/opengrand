@@ -13,6 +13,11 @@ export const REC_ROWS: readonly (readonly [string, string, string])[] = [
     "この録音は楽譜にできませんでした。演奏そのものは「マイ録音」にあり、そこから MIDI ファイルとして保存できます。",
     "이 녹음을 악보로 바꾸지 못했습니다. 연주 자체는 「내 녹음」에 있고, 거기서 MIDI 파일로 저장할 수 있습니다."],
   ["The app closed while you were recording. What you had played is in My recordings: {name}", "録音中にアプリが閉じました。それまでの演奏は「マイ録音」にあります: {name}", "녹음하는 중에 앱이 닫혔습니다. 그때까지 친 연주를 「내 녹음」에 되살렸습니다: {name}"],
+  // the tempo in the score view
+  ["The score has no tempo mark: this is an estimate.", "楽譜に速度の指示がないため、推定した速さです。", "악보에 빠르기 표시가 없어 추정한 빠르기입니다."],
+  ["The score has no tempo mark: it plays at the usual ♩ = 120.", "楽譜に速度の指示がないため、標準の ♩ = 120 で演奏します。", "악보에 빠르기 표시가 없어 기본값 ♩ = 120으로 연주합니다."],
+  ["Sixteenth note", "16分音符", "16분음표"], ["Eighth note", "8分音符", "8분음표"], ["Dotted eighth note", "付点8分音符", "점8분음표"], ["Quarter note", "4分音符", "4분음표"],
+  ["Dotted quarter note", "付点4分音符", "점4분음표"], ["Half note", "2分音符", "2분음표"], ["Dotted half note", "付点2分音符", "점2분음표"],
   // also in ../musicimport.strings.ts, which a score opened from the recovery message comes before
   ["Writing the score…", "楽譜にしています…", "악보로 바꾸는 중…"],
   ["Not a score yet", "まだ楽譜になっていません", "아직 악보로 바꾸지 않음"],

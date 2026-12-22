@@ -44,10 +44,12 @@ function setup(o: { saveFails?: number } = {}) {
   const store = new ParamStore();
   const usb = new Map<string, Uint8Array>();
   const log: string[] = [];
+  const session = { state: "ready", onMidi: () => () => {}, onFrame: () => () => {}, onState: () => () => {}, sendRaw() {}, sendRawMany() {} } as never;
   const shown: string[] = []; // the status line while the file is read
   // the piano's "save as SMF" of song 3 (one empty lead bar, as the piano writes it)
   const pianoSmf = ksoToSmf(smfToKso(songSmf()).kso);
   const files = {
+    list: async () => ["SCORE_03.MID"], // a file of that name exists: the temporary one gets another
     async saveSong(n: number, name: string, type?: number) {
       log.push(`save ${n} ${name} ${type}`);
       if (o.saveFails) throw new FileAccessError(o.saveFails);
@@ -68,8 +70,7 @@ function setup(o: { saveFails?: number } = {}) {
       return 0;
     },
   };
-  const ctx = createContext(store, { files: () => files as never });
-  ctx.usbFiles = ["SCORE_03.MID"]; // a file of that name exists: the temporary one gets another
+  const ctx = createContext(store, { files: () => files as never, session: () => session });
   const log2: Log = { load: [], layout: [], xml: [] };
   const engine: Engine = fakeEngine(log2);
   _setEngineLoaderForTests(async () => engine);
