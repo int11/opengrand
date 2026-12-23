@@ -25,7 +25,7 @@ const BAR_TOL = 0.03;
 export interface BarFault { bar: number; pass: number; written: number; played: number }
 
 /** Bars that the engine plays longer or shorter than the file writes them, in playing order. */
-export function barFaults(xml: string, r: Rendered, marks: Marks = timemapMarks(r.timemap, r.expansion)): BarFault[] {
+export function barFaults(xml: string, r: Rendered, marks: Marks = timemapMarks(r.timemap, r.expansion, r.written)): BarFault[] {
   const at = readScore(xml).bars;
   const drawn = [...r.pages.join("").matchAll(/<g id="([^"]+)" class="measure\b/g)].map((m) => m[1]);
   const place = new Map(drawn.map((id, i) => [id, i]));
@@ -144,7 +144,7 @@ async function main(): Promise<void> {
     const xml = await readScoreFile(new Uint8Array(readFileSync(new URL(p.file, app))));
     const r = engine.load(xml, { width: 800, scale: 40, bpm: p.bpm });
     if (!r) { console.log(`${p.id}\tnot loaded`); bad++; continue; }
-    const marks = timemapMarks(r.timemap, r.expansion);
+    const marks = timemapMarks(r.timemap, r.expansion, r.written);
     if (!midiList) {
       const f = barFaults(xml, r, marks), sec = marks.end / 1000, off = !sameLength(p.seconds ?? 0, sec);
       if (!f.length && !off) continue;

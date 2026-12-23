@@ -37,6 +37,9 @@ const CAPO = /\bd\.?\s*c\.?(?![a-z])|\bda\s+capo\b/i;
 const SEGNO = /\bd\.?\s*s\.?(?:\s*s\.?)?(?![a-z])|\bdal\s+segn?o\b/i;
 const TO_CODA = /^\W*(?:to|al(?:la)?)\s+(?:the\s+)?(?:coda\b|$)/i;
 
+/** Jumps (D.C., D.S., To Coda) followed in one score at most: each looks through all the marks. */
+const MAX_FOLLOWED = 300;
+
 const barsOf = (part: string): string[] => part.split(/<measure(?=[\s>])/).slice(1);
 
 function read(xml: string) {
@@ -94,7 +97,9 @@ function read(xml: string) {
       if (coda !== null) said.codas.set(bar, { bar, label: coda });
     }
     if (!/<(?:words|segno|coda)\b/.test(m)) return;
-    for (const [d] of m.matchAll(/<direction\b[\s\S]*?<\/direction>/g)) {
+    // cut at each start, not searched for the end from each: a bar can have many without one (<direction/>)
+    for (const piece of m.split(/<direction(?=[\s>])/).slice(1)) {
+      const end = piece.indexOf("</direction>"), d = piece.slice(0, Math.max(0, end));
       const text = [...d.matchAll(/<words\b[^>]*>([^<]*)/g)].map((w) => w[1]).join(" ").replace(/\s+/g, " ").trim();
       const sign = { segno: /<segno\b/.test(d), coda: /<coda\b/.test(d) };
       if (text.length > 80 || !(text || sign.segno || sign.coda)) continue;
@@ -145,6 +150,7 @@ export function playOrder(xml: string, most = MAX_ORDER): number[] {
   const ends = new Set(fines.map((f) => f.bar));
   const finals = new Set(bars.flatMap((b, i) => (b.final && i < bars.length - 1 ? [i] : [])));
   let i = 0, start = 0, pass = 1; // the next bar; where a repeat goes back to, the time it is played
+  let followed = 0;
   let after: Jump | null = null; // the D.C. / D.S. being played
   let stops = new Set<number>(), exits = new Set<number>(); // the Fine / To Coda it looks for
   const go = (to: number) => { i = start = to; pass = 1; };
@@ -191,18 +197,20 @@ export function playOrder(xml: string, most = MAX_ORDER): number[] {
     const last = g && e ? g.last! + (g.length === 1 && b.backward ? 1 : 0) : b.backward;
     if (pass < last && (!after || b.afterJump)) { i = start; pass++; continue; }
     if (after && stops.has(i)) break;
-    const l = leaveAt.get(i), coda = l && !used.has(l) && (after ? exits.has(i) : l.times.includes(v)) ? codaOf(l) : -1;
+    const l = leaveAt.get(i), coda = l && followed < MAX_FOLLOWED && !used.has(l) && (after ? exits.has(i) : l.times.includes(v)) ? codaOf(l) : -1;
     if (coda >= 0) {
       used.set(l!, 1);
+      followed++;
       after = null;
       go(coda);
       continue;
     }
     const j = jumpAt.get(i), n = (j && used.get(j)) ?? 0;
-    if (j && (n ? j.times.length > n && j.times.includes(v) : !j.times.length || j.times.includes(v) || j.times.includes(1))) {
+    if (j && followed < MAX_FOLLOWED && (n ? j.times.length > n && j.times.includes(v) : !j.times.length || j.times.includes(v) || j.times.includes(1))) {
       const to = segnoOf(j);
       if (to >= 0) {
         used.set(j, n + 1);
+        followed++;
         follow(j, to);
         continue;
       }
@@ -214,6 +222,13 @@ export function playOrder(xml: string, most = MAX_ORDER): number[] {
   return out;
 }
 
+/** How many bars are written in the first part. */
+export const countBars = (xml: string): number => barsOf(xml.split(/<part(?=\s)/)[1] ?? "").length;
+
+/** `xml` without what its jump marks tell a player; the signs and words stay in the picture. */
+export const withoutJumps = (xml: string): string => xml.replace(/<sound\s[^>]*/g, (s) =>
+  s.replace(/\s(?:dacapo|dalsegno|tocoda|fine|segno|coda)\s*=\s*(?:"[^"]*"|'[^']*')/g, ""));
+
 /** The engraver's bars (`ids` as played: the drawn ones) are those of `order`. */
 export function sameOrder(order: readonly number[], ids: readonly string[], xml: string): boolean {
   if (order.length !== ids.length) return false;
@@ -223,7 +238,7 @@ export function sameOrder(order: readonly number[], ids: readonly string[], xml:
     bar.set(ids[i], order[i]);
     id.set(order[i], ids[i]);
   }
-  return bar.size === barsOf(xml.split(/<part(?=\s)/)[1] ?? "").length; // one never played: which it is cannot be told
+  return bar.size === countBars(xml); // one never played: which it is cannot be told
 }
 
 /** The engraver's MEI of a score with its bars played in `order`, for the sound only: each measure a section of its own,

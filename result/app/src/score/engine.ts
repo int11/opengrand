@@ -5,9 +5,9 @@ import createVerovioModule from "verovio/wasm";
 import { VerovioToolkit } from "verovio/esm";
 import { type Job, type Step, engrave } from "./engrave.ts";
 import type { Head, LayoutOptions, Rendered, ScoreEngine } from "./load.ts";
-import { type ExpansionMap, type TimemapEntry, drawnId } from "./timeline.ts";
+import { type ExpansionMap, type TimemapEntry, type Written, drawnId } from "./timeline.ts";
 import { dropStrokes, shortGraces } from "./graces.ts";
-import { inOrder, playOrder, sameOrder } from "./order.ts";
+import { countBars, inOrder, playOrder, sameOrder, withoutJumps } from "./order.ts";
 import { startRepeats } from "./repeats.ts";
 import { backInTempo, withTempo } from "./tempo.ts";
 import { markTuplets } from "./tuplets.ts";
@@ -50,7 +50,7 @@ export async function createEngine(): Promise<ScoreEngine> {
   let plain: ReadonlySet<string> = new Set(); // grace notes drawn without the stroke they are loaded with
   /** What the document read last plays; null when there is no measure in it (not a score Verovio understood). Repeats
    *  are played expanded: the timemap and the MIDI have every pass, the SVG the measures once. */
-  const sound = (): Omit<Head, "midi"> | null => {
+  const sound = (): Omit<Head, "midi" | "written"> | null => {
     const timemap = tk.renderToTimemap({ includeMeasures: true, includeRests: false }) as TimemapEntry[];
     if (!timemap.some((e) => e.measureOn)) return null;
     let expansion: ExpansionMap = {};
@@ -62,7 +62,7 @@ export async function createEngine(): Promise<ScoreEngine> {
   };
   let last: { score: string; order: number[]; opts: ReturnType<typeof options> & { xmlIdSeed: number } } | null = null; // what read() read
   const steps = {
-    read(xml: string, o: LayoutOptions): boolean {
+    read(xml: string, o: LayoutOptions, bare = false): boolean {
       last = null;
       const opts = { ...options(o), xmlIdSeed: 1 + Math.floor(Math.random() * 0x7ffffffe) };
       tk.setOptions(opts);
@@ -70,6 +70,7 @@ export async function createEngine(): Promise<ScoreEngine> {
       plain = graces.plain;
       let score = startRepeats(markTuplets(graces.xml));
       const order = playOrder(score);
+      if (bare) score = withoutJumps(score);
       score = backInTempo(withTempo(score, o.bpm), order);
       if (!tk.loadData(score) || tk.getPageCount() < 1) return false;
       last = { score, order, opts };
@@ -82,22 +83,30 @@ export async function createEngine(): Promise<ScoreEngine> {
       let head = sound();
       if (!head) return null;
       let midi: string | null = null;
-      if (!sameOrder(order, head.timemap.flatMap((e) => (e.measureOn ? [drawnId(e.measureOn, head!.expansion)] : [])), score)) {
+      let written: Written | undefined = { order, bars: countBars(score) };
+      const ids = head.timemap.flatMap((e) => (e.measureOn ? [drawnId(e.measureOn, head!.expansion)] : []));
+      if (!sameOrder(order, ids, score)) {
         // Verovio would play the bars in another order (order.ts): its own copy of the score is read with the right
         // one, for the sound, then the score again, for the picture; the same seed gives the same ids
-        const mei = inOrder(tk.getMEI({ removeIds: false }), order);
+        const own = tk.getMEI({ removeIds: false }), mei = inOrder(own, order);
+        let played = false;
         if (mei) {
           tk.setOptions({ ...opts, inputFrom: "mei", transpose: "", breaks: "none" });
           const right = tk.loadData(mei) ? sound() : null;
           if (right) {
             head = right;
+            played = right.timemap.filter((e) => e.measureOn).length === order.length;
             midi = tk.renderToMIDI();
           }
           tk.setOptions(opts);
           if (!tk.loadData(score)) return null;
         }
+        if (!played) {
+          const at = new Map([...own.matchAll(/<measure\b[^>]*?\sxml:id="([^"]+)"/g)].map((m, i) => [m[1], i]));
+          written = midi === null && ids.every((id) => at.has(id)) ? { order: ids.map((id) => at.get(id)!), bars: at.size } : undefined;
+        }
       }
-      return { ...head, midi: base64Bytes(midi ?? tk.renderToMIDI()) };
+      return { ...head, written, midi: base64Bytes(midi ?? tk.renderToMIDI()) };
     },
     layout(o: LayoutOptions): void {
       tk.setOptions(options(o));

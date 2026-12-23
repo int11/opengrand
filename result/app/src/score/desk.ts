@@ -4,11 +4,14 @@
 //    (a worker still busy reading a score nobody wants is replaced when the next score is waiting);
 //  - `more` gets each page as it is ready, so the first can be shown while the rest are drawn;
 //  - an engine that threw, crashed or says nothing for STEP_MS cannot be trusted any more: the job fails and the next
-//    one gets a new engine. A score the engine lost that way is read again when it is asked for.
+//    one gets a new engine. A score the engine lost that way is read again when it is asked for;
+//  - an engine that broke on reading a score with D.C., D.S. or Coda (Verovio crashes on some orders of them) is
+//    replaced at once, and the new one reads it without those marks.
 // There is one engine at a time. Where no worker starts, the engine runs in this thread, with a pause between pages.
 import type { FromWorker, ToWorker } from "./engine.ts";
 import { type Job, type Step, engrave } from "./engrave.ts";
 import type { Head, LayoutOptions, Rendered, ScoreEngine, ScorePage } from "./load.ts";
+import { withoutJumps } from "./order.ts";
 
 export interface Watch {
   /** ends the job: the promise is rejected with the signal's reason (an AbortError) */
@@ -146,11 +149,14 @@ interface Task {
   over: boolean;
   /** nobody waits for it: a warm-up */
   warm?: boolean;
-  /** when it was taken back while it ran */
+  /** when it was taken back (0: it was not) */
   leftAt: number;
   ok(r: Rendered | null): void;
   no(why: unknown): void;
 }
+
+/** The jump marks and repeats of a score: with the same ones it crashes the engine again, whatever its notes. "" = no jumps. */
+const jumpsOf = (xml: string) => (withoutJumps(xml) === xml ? "" : (xml.match(/<(?:sound\s|repeat\s|ending\s|measure\b)[^>]*/g) ?? []).join());
 
 /** `load` makes an engine for this thread, `worker` starts one with its own (null: there are none). */
 export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => EngineWorker) | null): ScoreDesk {
@@ -159,6 +165,7 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
   let held: { score: Rendered; transpose: number } | null = null; // what the engine has read
   let running: { task: Task; runner: Runner | null; reads: boolean } | null = null;
   const queue: Task[] = [];
+  let fatal: string | null = null; // the jumpsOf() the last crash came from
 
   function start(): Promise<Runner> {
     if (engine) return engine;
@@ -204,12 +211,14 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
     now.reads = reads(t);
     let score = now.reads ? null : t.of;
     const pages: string[] = [];
-    let unread = false;
+    let unread = false, looked = false;
     if (now.reads) held = null;
+    const bare = now.reads && fatal !== null && jumpsOf(t.xml) === fatal;
     try {
-      await runner.run(now.reads ? { do: "load", xml: t.xml, o: t.o } : { do: "layout", o: t.o }, (s) => {
+      await runner.run(now.reads ? { do: "load", xml: t.xml, o: t.o, ...(bare && { bare }) } : { do: "layout", o: t.o }, (s) => {
         if (t.over || "warm" in s) return;
         if ("first" in s) {
+          looked = true;
           try {
             t.w.first?.(s.first);
           } catch (e) {
@@ -236,7 +245,12 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
       });
     } catch (e) {
       if (engine === from) drop();
-      return t.no(e);
+      const jumps = now.reads && !bare && !t.over && jumpsOf(t.xml);
+      if (!jumps) return t.no(e);
+      console.warn("[score] read again without its jump marks:", e);
+      fatal = jumps;
+      if (looked) t.w = { ...t.w, first: undefined };
+      return work(t);
     }
     if (t.over) return;
     if (!score || unread) return t.of ? t.no(new Error("the score could not be read again")) : t.ok(null);
@@ -259,7 +273,7 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
   /** A score to be read waits behind work nobody wants: a new engine is there sooner. */
   function hurry(): void {
     const r = running;
-    if (!r?.task.over || !r.runner || r.task.warm) return;
+    if (!r?.task.leftAt || !r.runner || r.task.warm) return; // (one that has just ended by itself: pump() goes on)
     const next = queue.find((t) => !t.over);
     if (!next || !(r.reads || reads(next))) return;
     const left = r.task.leftAt + GRACE_MS - performance.now();

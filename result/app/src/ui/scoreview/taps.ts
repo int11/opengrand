@@ -311,7 +311,7 @@ export function openTapsView(ctx: AppContext, o: TapsTask, closed: () => void): 
       laidW = preview.clientWidth;
       const { spread: _s, ...l } = layoutFor({ width: preview.clientWidth, height: preview.clientHeight, layout: "scroll", zoom: 0.9, transpose: 0 });
       await engine.load(xml, l, { signal: j.signal, more: (p, i, _n, r) => {
-        if (!i) pic.draw([], timemapMarks(r.timemap, r.expansion));
+        if (!i) pic.draw([], timemapMarks(r.timemap, r.expansion, r.written));
         pic.add(p);
         if (!i) pic.look();
       } });
