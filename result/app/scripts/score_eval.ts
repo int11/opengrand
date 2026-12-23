@@ -8,7 +8,7 @@
 //
 // Pieces in library order: even = tune (constants are chosen on these), odd = eval (numbers that count).
 // Repeats are not played out. Tempi are made up (pickTempo). Scenarios: m* = a metronome gave tempo, meter and count-in;
-// f* = nothing given; i10-i60 = metronome, every note off by itself by that many ms; miss, late, again, trip, lag, all = a beginner with the
+// f* = nothing given (f3 = strong rubato); i10-i60 = metronome, every note off by itself by that many ms; miss, late, again, trip, lag, all = a beginner with the
 // metronome; slow, slow20, fast = a player who ignores it. `--gen` plays made pieces (quarters to 16ths and triplets) at
 // 60, 80, 100 and 140 instead of the library (even = tune, odd = eval too).
 //
@@ -116,6 +116,9 @@ export interface Scenario {
   jitter: number; spread: number; drift: number; hands: number;
   /** tempo: +- of the phrase curve, random walk per bar, last bars slower by */
   phrase: number; walk: number; rit: number;
+  /** rubato: each phrase of 2-4 bars starts and ends slow, unlike the one before, and single beats linger or hurry by
+   * half this share (0.15: tempo sd 12 % within 32 beats, 15 % from beat to beat; concert pianists 11 % and 17 %) */
+  rubato?: number;
   /** held part of the written length: mean, spread */
   touch: number; touchSd: number;
   pedal: boolean;
@@ -144,6 +147,8 @@ export const SCENARIOS: Scenario[] = [
   { ...BASE, name: "f0", metronome: false, jitter: 6, spread: 5, drift: 0, hands: 0, phrase: 0, walk: 0, rit: 0, touch: 0.93 },
   { name: "f1", metronome: false, jitter: 12, spread: 10, drift: 5, hands: 8, phrase: 0.05, walk: 0.01, rit: 0.25, touch: 0.85, touchSd: 0.13, pedal: true, wrong: 0.01, miss: 0.01, roll: true },
   { name: "f2", metronome: false, jitter: 15, spread: 12, drift: 8, hands: 10, phrase: 0.14, walk: 0.03, rit: 0.4, touch: 0.8, touchSd: 0.15, pedal: true, wrong: 0.015, miss: 0.015, roll: true },
+  // free playing with real rubato: tempo sd about 13 %, the end much slower
+  { name: "f3", metronome: false, jitter: 15, spread: 12, drift: 8, hands: 12, phrase: 0, walk: 0.02, rit: 0.6, rubato: 0.15, touch: 0.85, touchSd: 0.15, pedal: true, wrong: 0.015, miss: 0.015, roll: true },
   // every note off by itself, 10-60 ms
   ...[10, 20, 30, 40, 50, 60].map((sd) => ({ ...LOOSE, name: `i${sd}`, indep: sd })),
   // a beginner with the metronome
@@ -185,6 +190,23 @@ export function pickTempo(t: Truth, id: string): number {
   return Math.round(Math.min(240, Math.max(40, q)));
 }
 
+/** Lengthening of each grid step, as a share: phrase arcs (slow - quick - slow, ends slower than starts) and beats that
+ * are leaned on, mean 0. */
+function rubatoCurve(r: { u: () => number; g: () => number }, depth: number, barLen: number, n: number, step: number): number[] {
+  const out: number[] = [];
+  while (out.length < n) {
+    const len = Math.max(1, Math.round((barLen * (barLen < 2.5 ? 2 : 1) * (2 + Math.floor(r.u() * 3))) / step));
+    const deep = depth * (2.2 + 0.6 * r.g()), top = 0.35 + 0.25 * r.u();
+    let lean = 0;
+    for (let k = 0; k < len; k++) {
+      const x = k / len, far = x < top ? 0.7 * ((top - x) / top) ** 2 : ((x - top) / (1 - top)) ** 2;
+      if (k % Math.round(1 / step) === 0) lean = (depth / 2) * r.g();
+      out.push(deep * (far - 0.3) + lean);
+    }
+  }
+  return out.slice(0, n);
+}
+
 export interface Take { rec: Recording; /** truth note of each recorded note (index), -1 = wrong or extra; ornament notes point at their main note */ of: number[]; main: boolean[]; meter: Meter; /** what was played: the piece, with the beats a late or repeating player put in */ truth: Truth }
 
 /** The piece with `by` quarters put in before `from`; `again` = the notes of [from - by, from) once more in them. */
@@ -215,11 +237,12 @@ export function play(piece: Truth, id: string, sc: Scenario, seed = 1, tempo?: n
   const time = new Float64Array(N + 1);
   let walk = 0;
   const phraseLen = barLen * (barLen < 2.5 ? 8 : 4), ph = r.u() * Math.PI * 2;
+  const bend = sc.rubato ? rubatoCurve(r, sc.rubato, barLen, N, step) : null;
   for (let i = 0; i < N; i++) {
     const q = i * step;
     if (Math.abs(q / barLen - Math.round(q / barLen)) < 1e-6) walk = 0.92 * walk + sc.walk * r.g();
     const left = (end - q) / barLen;
-    const k = 1 + sc.phrase * Math.sin((2 * Math.PI * q) / phraseLen + ph) + walk + (left < 2 ? sc.rit * ((2 - left) / 2) ** 2 : 0);
+    const k = 1 + sc.phrase * Math.sin((2 * Math.PI * q) / phraseLen + ph) + walk + (bend ? bend[i] : 0) + (left < 2 ? sc.rit * ((2 - left) / 2) ** 2 : 0);
     time[i + 1] = time[i] + q0 * step * k;
   }
   const at = (q: number) => { const x = Math.max(0, q) / step, i = Math.min(N - 1, Math.floor(x)); return time[i] + (x - i) * (time[i + 1] - time[i]) + Math.min(0, q) * q0; };

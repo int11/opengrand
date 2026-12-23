@@ -8,7 +8,8 @@
 //   grid        finer subdivisions of a beat cost more; changing between halves and thirds costs extra
 //   strength    how much the onset sounds like a beat (LEVEL_W, a logistic model on local features, see onsetFeatures)
 //   merge       an onset may join the last position (a chord struck unevenly)
-// Hypotheses are kept per tempo class, so half / double tempo readings survive until findMeter judges whole readings.
+// Hypotheses are kept per tempo class, so half / double tempo readings survive until findMeter judges whole readings:
+// accents and harmony at the bar lines, how alike the bars are, an upbeat, beats of a usual length (W_METER).
 // A given clock (metronome, count-in) is held to: the playing is read by several kinds of player (CLOCKS) - one who comes back
 // to the click however far single notes scatter, one with a steady tempo of their own, one who plays rubato - and the last
 // two need evidence that grows with the length of the playing. So bars cannot run away with a few uneven notes.
@@ -32,6 +33,8 @@ export interface TrackResult {
   binary: number;
   /** subdivision of each beat */
   modes: Map<number, number>;
+  /** which of FREE read it */
+  kind?: number;
 }
 
 // ------------------------------------------------------------------------------------------------ onset strength
@@ -80,7 +83,7 @@ const W_DOWN = [-1.59, -0.19, 0.08, 0.07, 0.22, 0.49, 0.74, 0.59, 1.23];
 const logit = (w: number[], x: Float64Array) => { let s = w[0]; for (let i = 0; i < x.length; i++) s += w[i + 1] * x[i]; return 1 / (1 + Math.exp(-s)); };
 
 export const TUNE = {
-  sigma: 17, qT: 9, qP: 0.045, level: 0.7, beat: 0.25, merge: 2.5, switchMode: 0.9, keepThird: 1.1, keepFour: 0.6, cap: 9, width: 72, perTempo: 5,
+  sigma: 17, qT: 9, qP: 0.045, level: 0.7, beat: 0.25, merge: 2.5, switchMode: 0.9, keepThird: 1.1, keepFour: 0.6, cap: 9, width: 72, widthFree: 36, perTempoFree: 3,
   tempoMid: 640, tempoSd: 0.6, tempoW: 1, pen: { 1: 0, 2: 0.3, 4: 1.3, 3: 2.2, 6: 4, 8: 4.2, 12: 6.5 } as Record<number, number>,
   penT: { 1: 0, 3: 0.2, 2: 3, 6: 1.3, 4: 5, 12: 4.2, 8: 7 } as Record<number, number>,
 };
@@ -110,6 +113,10 @@ export const CLOCKS: Clock[][] = [
   [{ sigma: 17, qT: 9, qP: 0.045, d0: 0.02, prior: 1 }],
 ];
 
+/** Without a clock: a tempo that moves little, and strong rubato. findMeter chooses among the readings of both - by cost
+ *  alone the wrong one wins too often. Concert pianists' beats differ by some 17 % from one to the next. */
+const FREE: Clock[] = [0.055, 0.12].map((qP) => ({ sigma: 17, qT: 11, qP, d0: 0, prior: 0 }));
+
 const PRIOR = 3, PRIOR_N = 0.1;
 /** With a clock, a new beat rarely starts off the beat: cost of its first onset on a half or third / on anything finer. */
 const OFF_HALF = 0.6, OFF_FINE = 2.5;
@@ -138,9 +145,10 @@ export interface TrackOptions {
 
 interface H { c: number; pos: number; T: number; P: number; a: number; b: number; d: number; mode: number; last: number; up: number }
 
-/** Best readings, one per tempo class (the first is the cheapest); with `known` only that one. */
+/** Readings, one per tempo class and kind of FREE, the cheapest of a kind first; with `known` only the best. */
 export function trackBeats(gs: Group[], F: Float64Array[], o: TrackOptions = {}): TrackResult[] {
-  if (!o.known || o.rigid) return trackWith(gs, F, o, { sigma: TUNE.sigma, qT: o.rigid ? 0 : TUNE.qT, qP: o.rigid ? 0 : TUNE.qP, d0: 0, prior: 0 });
+  if (o.rigid) return trackWith(gs, F, o, { sigma: TUNE.sigma, qT: 0, qP: 0, d0: 0, prior: 0 });
+  if (!o.known) return FREE.flatMap((M, i) => trackWith(gs, F, o, M).map((r) => ({ ...r, kind: i })));
   let best: TrackResult[] = [], bc = Infinity;
   for (const kind of CLOCKS) {
     const tried = kind.map((): number | undefined => undefined);
@@ -165,6 +173,7 @@ function trackWith(gs: Group[], F: Float64Array[], o: TrackOptions, M: Clock): T
   const K = TUNE, R = M.sigma ** 2, R0 = K.sigma ** 2;
   /** an onset this long after the last may still be the same chord */
   const near = Math.max(90, 3.5 * M.sigma);
+  const width = o.known ? K.width : K.widthFree;
   const pen = o.ternary ? K.penT : K.pen;
   // the wider the scatter, the likelier a chord came apart
   const loose = Math.max(0, Math.log(M.sigma / K.sigma));
@@ -255,7 +264,7 @@ function trackWith(gs: Group[], F: Float64Array[], o: TrackOptions, M: Clock): T
     const c0 = all[0].c;
     for (const h of all) {
       const k = cls(h.P), m = cnt.get(k) ?? 0;
-      if (next.length < K.width ? m < K.width / 3 : m < K.perTempo && !o.known) {
+      if (next.length < width ? m < width / 3 : m < K.perTempoFree && !o.known) {
         if (h.c > c0 + 25 && (o.known || m >= 1)) continue;
         next.push(h); cnt.set(k, m + 1);
       }
@@ -294,78 +303,81 @@ export interface MeterReading {
   modes: Map<number, number>;
 }
 
-export interface Candidate { r: TrackResult; m: number; off: number; ternary: boolean; period: number; x: number[] }
+interface Candidate { r: TrackResult; m: number; off: number; ternary: boolean; period: number; x: number[] }
 
-// What speaks for a bar reading; weights fitted (softmax over the candidates of a piece) on the tuning half of the library.
-// Order = the x of meterCandidates.
-const W_METER = [
-  -0.39, -0.32, 1.67, 0.35, -2.2, 1.37, -0.53, -0.59, -0.61, 1.7, 0.53, 0.38, -0.78, 0.56, -0.41, 0.98, -0.58, -0.66, 0.12, -0.81, 1.42, -1.75, 1.21,
-];
+// What speaks for a bar reading; order = the x of meterCandidates. Fitted (softmax over the candidates, the expected mean
+// of score_eval's meter, bar, rhythm, scale and place) on its `tune` pieces in f0-f3, most of them cut to 15-60 s.
+// The pedal is left out: score_eval's player changes it exactly at the bar lines, a real one does not.
+const W_METER = [-0.248, 2.24, 0.79, -1.18, 1.6, 5.76, 3.71, 3.21, -3.27, 8.45, 2.58, 1.2, 1.33, 4.88, 1.56, -4.33, -10.3, -1.73, -1.62, -0.505];
 
 /** Every bar reading of every beat reading, with what speaks for it. */
-export function meterCandidates(gs: Group[], F: Float64Array[], runs: TrackResult[]): Candidate[] {
+function meterCandidates(gs: Group[], F: Float64Array[], runs: TrackResult[]): Candidate[] {
   const n = gs.length;
-  const down = F.map((x) => Math.log(logit(W_DOWN, x) / (1 - logit(W_DOWN, x))) + 0.45);
-  const beatL = F.map((x) => { const p = logit(W_BEAT, x); return Math.log(p / (1 - p)) + 0.68; });
-  const cMin = Math.min(...runs.map((r) => r.cost));
-  const pcs = gs.map((g) => { let m = 0; for (const x of g.notes) m |= 1 << x.pitch % 12; return m; });
+  const odds = (w: number[], add: number) => F.map((x) => { const p = logit(w, x); return Math.log(p / (1 - p)) + add; });
+  const down = odds(W_DOWN, 0.45), beatL = odds(W_BEAT, 0.68);
+  const bits = (x: number) => { let c = 0; while (x) { c++; x &= x - 1; } return c; };
+  const far = (r: TrackResult, among: TrackResult[]) => Math.min(4, Math.sqrt((r.cost - Math.min(...among.map((q) => q.cost))) / 10));
   const out: Candidate[] = [];
-  const clip = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x);
   for (const r of runs) {
     const span = Math.max(1, r.pos[n - 1] - r.pos[0]);
     const period = ((gs[n - 1].t - gs[0].t) / span) * BEAT || r.period;
-    const first = Math.floor(r.pos[0] / BEAT), nBeats = r.modes.size;
-    let on = 0, onS = 0, fine = 0;
-    for (let i = 0; i < n; i++) if (r.pos[i] % BEAT === 0) { on++; onS += beatL[i]; }
-    for (const m of r.modes.values()) if (m === 4 || m === 8 || m === 6 || m === 12) fine++;
-    const tern = r.ternary > r.binary && r.ternary >= 2;
-    for (const [ternary, m] of tern ? [[true, 1], [true, 2], [true, 3], [true, 4]] as const : [[false, 2], [false, 3], [false, 4]] as const) {
+    const first = Math.floor(r.pos[0] / BEAT), N = Math.floor(r.pos[n - 1] / BEAT) - first + 1;
+    // by beat: where its onsets are, its pitch classes, the onset on it
+    const mask = new Int32Array(N), pc = new Float64Array(N * 12), on = new Int32Array(N).fill(-1);
+    let nOn = 0, onS = 0, plain = 0;
+    for (let i = 0; i < n; i++) {
+      const b = Math.floor(r.pos[i] / BEAT) - first, f = r.pos[i] - (b + first) * BEAT;
+      mask[b] |= 1 << f;
+      for (const x of gs[i].notes) pc[b * 12 + (x.pitch % 12)] += 1;
+      if (f === 0) { if (on[b] < 0) on[b] = i; nOn++; onS += beatL[i]; }
+    }
+    for (const m of r.modes.values()) if (m === 1) plain++;
+    const norm = new Float64Array(N);
+    for (let b = 0; b < N; b++) { let s = 0; for (let k = 0; k < 12; k++) s += pc[b * 12 + k] ** 2; norm[b] = Math.sqrt(s); }
+    const cos = (b: number, c: number) => { if (!norm[b] || !norm[c]) return 0.5; let s = 0; for (let k = 0; k < 12; k++) s += pc[b * 12 + k] * pc[c * 12 + k]; return s / (norm[b] * norm[c]); };
+    // how alike beats this far apart are, in rhythm and harmony
+    const LAGS = 12, alike = new Float64Array(LAGS + 1), harm = new Float64Array(LAGS + 1);
+    for (let L = 1; L <= LAGS; L++) {
+      let s = 0, h = 0, k = 0;
+      for (let b = 0; b + L < N; b++) if (mask[b] || mask[b + L]) { s += bits(mask[b] & mask[b + L]) / bits(mask[b] | mask[b + L]); h += cos(b, b + L); k++; }
+      if (k) { alike[L] = s / k; harm[L] = h / k; }
+    }
+    /** likeness k bars of m beats apart against that at the distances around it which are no whole bars */
+    const gain = (v: Float64Array, m: number, k: number) => {
+      if (m * k > LAGS || m * k >= N) return 0;
+      let s = 0, c = 0;
+      for (let L = Math.max(1, m * k - m + 1); L <= Math.min(LAGS, N - 1, m * k + m - 1); L++) if (L % m) { s += v[L]; c++; }
+      return c ? v[m * k] - s / c : 0;
+    };
+    const cost = far(r, runs), own = far(r, runs.filter((q) => q.kind === r.kind));
+    const ternary = r.ternary > r.binary && r.ternary >= 2;
+    for (const m of ternary ? [1, 2, 3, 4] : [2, 3, 4]) {
+      // sums by place in the bar: beats with an onset, how much it sounds like a bar's first, beats, change of harmony
+      const c = new Float64Array(m), d = new Float64Array(m), beats = new Float64Array(m), turn = new Float64Array(m);
+      for (let b = 0; b < N; b++) {
+        const k = b % m, i = on[b];
+        beats[k]++;
+        if (i >= 0) { c[k]++; d[k] += down[i]; }
+        if (b) turn[k] += 1 - cos(b - 1, b);
+      }
+      const sum = (v: Float64Array) => v.reduce((s, x) => s + x, 0);
+      /** mean at the bar's first beat against that at the others */
+      const against = (v: Float64Array, w: Float64Array, k: number) => (w[k] && sum(w) > w[k] ? v[k] / w[k] - (sum(v) - v[k]) / (sum(w) - w[k]) : 0);
       for (let off = 0; off < m; off++) {
-        const bar = m * BEAT, zero = (first + off) * BEAT;
-        // strength of the onsets on bar lines and on the other beats; bar lines without an onset; notes held over them
-        let dOn = 0, nOn = 0, dOff = 0, nOff = 0;
-        const bars = new Map<number, number[]>();
-        for (let i = 0; i < n; i++) {
-          const q = r.pos[i] - zero, b = Math.floor(q / bar), f = q - b * bar;
-          (bars.get(b) ?? bars.set(b, []).get(b)!).push(i);
-          if (f % BEAT) continue;
-          if (f === 0) { dOn += down[i]; nOn++; } else { dOff += down[i]; nOff++; }
-        }
-        let empty = 0, total = 0, sim = 0, harm = 0, nSim = 0;
-        let prev: number[] | undefined, prevB = -9;
-        for (const [b, is] of bars) {
-          total++;
-          if (r.pos[is[0]] - zero !== b * bar) empty++;
-          if (prev && prevB === b - 1) {
-            const A = new Set(prev.map((i) => r.pos[i] - prevB * bar)), B = is.map((i) => r.pos[i] - b * bar);
-            let both = 0;
-            for (const x of new Set(B)) if (A.has(x)) both++;
-            sim += both / Math.max(1, A.size + new Set(B).size - both);
-            let pa = 0, pb = 0;
-            for (const i of prev) pa |= pcs[i];
-            for (const i of is) pb |= pcs[i];
-            let x = pa & pb, u = pa | pb, cx = 0, cu = 0;
-            while (x) { cx++; x &= x - 1; }
-            while (u) { cu++; u &= u - 1; }
-            harm += cx / Math.max(1, cu);
-            nSim++;
-          }
-          prev = is; prevB = b;
-        }
-        const lastF = ((r.pos[n - 1] - zero) % bar + bar) % bar;
-        const lead = ((r.pos[0] - zero) % bar + bar) % bar;
-        const barMs = period * m, lb = Math.log(barMs / 2000), lp = Math.log(period / 650);
+        let worst = Infinity;
+        for (let k = 0; k < m; k++) if (k !== off && c[k] && c[off]) worst = Math.min(worst, d[off] / c[off] - d[k] / c[k]);
+        const lead = (((r.pos[0] - (first + off) * BEAT) % (m * BEAT)) + m * BEAT) % (m * BEAT), z = against(d, c, off);
         out.push({
           r, m, off: first + off, ternary, period,
           x: [
-            Math.min(4, (r.cost - cMin) / n * 10), Math.min(4, Math.sqrt((r.cost - cMin) / 10)),
-            (dOn / Math.max(1, nOn) - dOff / Math.max(1, nOff)) * (nOn && nOff ? 1 : 0),
-            clip((dOn - dOff * (nOn / Math.max(1, nOff))) / Math.sqrt(Math.max(4, nOn)), -4, 4),
-            empty / total, nSim ? sim / nSim : 0, nSim ? harm / nSim : 0,
-            lastF === 0 ? 1 : 0, lastF % BEAT ? 1 : 0, lead === 0 ? 1 : 0, lead > 0 && lead >= bar - BEAT * 1.5 ? 1 : 0,
-            lb, lb * lb, lp, lp * lp, onS / Math.max(1, on), fine / nBeats,
-            m === 3 && !ternary ? 1 : 0, ternary ? 1 : 0, m === 2 && !ternary ? 1 : 0, ternary && m === 1 ? 1 : 0, ternary && m > 2 ? 1 : 0,
-            Math.min(1, on / nBeats),
+            cost, z, Math.max(-6, Math.min(6, z * Math.sqrt(Math.min(40, c[off])))), Number.isFinite(worst) ? worst : 0, against(turn, beats, off),
+            gain(alike, m, 1), gain(alike, m, 2), gain(harm, m, 2), gain(alike, m, 3), alike[1],
+            // starts with the bar, or shortly before it
+            lead === 0 ? 1 : 0, lead > 0 && lead >= (m - 1.5) * BEAT ? 1 : 0,
+            onS / Math.max(1, nOn), plain / r.modes.size,
+            // beats nobody would write: much over a second (ms per beat), under 0.4 s
+            ternary ? Math.log(period / 650) : 0, Math.max(0, Math.log(period / 920)), Math.max(0, Math.log(380 / period)),
+            m === 2 && !ternary ? 1 : 0, ternary && m > 2 ? 1 : 0, own,
           ],
         });
       }
@@ -384,8 +396,7 @@ export function findMeter(gs: Group[], F: Float64Array[], o: { apart?: boolean[]
   // a time signature that is known: readings with that bar, when there are any
   const fits = o.beats ? all.filter((c) => (c.ternary ? c.m * 1.5 : c.m) * o.beatType! === o.beats! * 4) : [];
   for (const c of fits.length ? fits : all) {
-    let s = -4 * Math.max(0, Math.log(c.period / 920)); // beats of more than a second are rarely what is meant
-    for (let i = 0; i < c.x.length; i++) s += W_METER[i] * c.x[i];
+    const s = c.x.reduce((sum, x, i) => sum + W_METER[i] * x, 0);
     if (s > bs + 1e-9) { bs = s; best = c; }
   }
   const { r, m, off, ternary, period } = best!;

@@ -30,6 +30,10 @@ export function originOf(rec: Recording, m: Meter, metronome: boolean): number |
   return Math.max(0, Math.floor((first + quarterMs(m) / 2) / bar)) * bar;
 }
 
+/** The meter a score is written in. Played freely, 4/4 is only where the setup stands before anyone chooses: the time
+ *  signature is then looked for in the playing. */
+export const meterTold = (m: Meter | undefined, free?: boolean): Meter | undefined => (free && m?.beats === 4 && m.beatType === 4 ? undefined : m);
+
 const jobOf = ({ rec, title, opts, smf, own }: ScoreSource) => ({ rec, opts: { title, grid: "auto" as const, pedal: true, ...opts }, own: own ?? !smf });
 
 /** Throws ScoreTooLongError for a song file that lasts too long; what was played here is always written. */
@@ -120,7 +124,7 @@ function sourceOf({ info, smf }: RecordingData): ScoreSource {
   const ms = 60000 / (f.ppq * (r.meter?.bpm ?? 120)); // capture.ts toSmf: one tempo throughout
   const events = f.events.filter((e) => e.status < 0xf0).map((e) => ({ t: e.tick * ms, msg: Uint8Array.of(e.status, e.d1, e.d2) }));
   const rec = recordingOf(events, { countIn: r.countIn, meter: r.meter, length: r.length });
-  return { rec, title: info.title, smf, own: true, opts: { follow: true, meter: r.meter, origin: r.origin, free: r.free } };
+  return { rec, title: info.title, smf, own: true, opts: { follow: true, meter: meterTold(r.meter, r.free), origin: r.origin, free: r.free } };
 }
 
 /** A recording of the app as it is shown and exported: its score under its present title, written down now (and kept)

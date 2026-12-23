@@ -27,7 +27,7 @@ import { roll } from "./roll.ts";
 import { layoutFor, sheet } from "./sheet.ts";
 import { canSendToPiano, sendToPiano } from "./topiano.ts";
 import type { ScoreDoc } from "./view.ts";
-import { originOf, rawTake, retitle, slow, stamp, takeSummary, writeDown, writeDownAsync, type Take } from "./written.ts";
+import { meterTold, originOf, rawTake, retitle, slow, stamp, takeSummary, writeDown, writeDownAsync, type Take } from "./written.ts";
 
 const REC_KEY = "ca79ng.scoreRec";
 interface RecPrefs { metronome: boolean; countIn: boolean; bpm: number; beats: number; beatType: number }
@@ -284,8 +284,10 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     });
   }
   // neither clicks nor a count-in: the player followed no tempo, so the setup's bpm is only a guess (score/transcribe.ts free)
-  const sourceOf = (rec: Recording): ScoreSource =>
-    ({ rec, title: name, opts: { follow: true, meter, origin: originOf(rec, meter, prefs.metronome), free: !prefs.metronome && rec.countIn <= 0 } });
+  const sourceOf = (rec: Recording): ScoreSource => {
+    const free = !prefs.metronome && rec.countIn <= 0;
+    return { rec, title: name, opts: { follow: true, meter: meterTold(meter, free), origin: originOf(rec, meter, prefs.metronome), free } };
+  };
   /** End the recording; null = nothing was played. */
   function end(): ScoreSource | null {
     if (!cap) return null;
