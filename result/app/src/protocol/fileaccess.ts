@@ -77,13 +77,15 @@ export class FileTimeoutError extends Error {
  *  save or an import, or another controller's list) at once, before doing anything: the same request a moment later
  *  goes through (field 2026-11-24: a MID read right after a save, a play right after an import). */
 export const BUSY_RETRY = { tries: 6, ms: 700 };
-export async function busyRetry<T>(op: () => Promise<T>): Promise<T> {
+/** again: asked before the request goes out once more; when it rejects, it does not. */
+export async function busyRetry<T>(op: () => Promise<T>, again?: () => Promise<void>): Promise<T> {
   for (let i = 1; ; i++) {
     try {
       return await op();
     } catch (e) {
       if (!(e instanceof FileAccessError) || e.code !== 0x4000 || i >= BUSY_RETRY.tries) throw e;
       await new Promise((r) => setTimeout(r, BUSY_RETRY.ms));
+      await again?.();
     }
   }
 }
@@ -566,8 +568,8 @@ export class FileAccessClient {
    * Import a file into internal song `song` (0-9): 24 09 <song> <type>. The stock loads only KSO
    * (type 3) and answers 0xF0 for anything else; OpenGrand imports SMF.
    */
-  load(name: string, song: number, type = fileTypeOf(name)): Promise<number> {
-    return this.nameOp([FA.Load, song & 0x7f, type], name);
+  load(name: string, song: number, type = fileTypeOf(name), again?: () => Promise<void>): Promise<number> {
+    return busyRetry(() => this.nameOnce([FA.Load, song & 0x7f, type], name), again);
   }
   /** Save internal song `song` (0-9) to the USB memory as `name`: 24 0A <song> <type> (stock and OpenGrand). */
   saveSong(song: number, name: string, type = fileTypeOf(name)): Promise<number> {

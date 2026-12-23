@@ -28,17 +28,20 @@ export const REBIND_RETRY = { tries: 3, ms: 350 };
 /** the part a recording goes to: the piano's now, or part 1 */
 export type RecPart = 0 | typeof REC_PART_NOW;
 
+export type Wanted = () => Promise<boolean>;
+
 export interface RecSender {
   /** one Kawai Music value (32 52 08) */
   kawai(v: number): void;
   /** MusicMode 2 (recorder) when the piano is - or may be - in another mode. */
   ensureMode(): Promise<void>;
-  /** One op 0x1E command; the piano's refusal (rc) is said under the transport. true = taken */
-  op(opCmd: number, arg?: number): Promise<boolean>;
+  /** One op 0x1E command; the piano's refusal (rc) is said under the transport. true = taken. wanted: asked before a
+   *  refused command is sent again - a while has passed, and the piano may have another song chosen; false = not sent */
+  op(opCmd: number, arg?: number, wanted?: Wanted): Promise<boolean>;
   /** Rec: record standby (op cmd 8 with the record control, else Music 3). overwrite: the user agreed to record over
    *  what the song may hold (cmd 8 refuses a recorded part without it); part: the piano's part now, or part 1.
-   *  -> the piano's rc for cmd 8 (null = no answer); Music 3 has none: Ok */
-  standby(overwrite: boolean, part?: RecPart): Promise<number | null>;
+   *  -> the piano's rc for cmd 8 (null = no answer, undefined = no longer wanted); Music 3 has none: Ok */
+  standby(overwrite: boolean, part: RecPart, wanted: Wanted): Promise<number | null | undefined>;
   /** IntSongPart 0: the part Music 3 records into (the stock, a core without the record control) */
   partOne(): Promise<unknown>;
 }
@@ -51,26 +54,23 @@ export function recSender(store: ParamStore, pb: UsbPlayback, m: PianoModel, say
   const kawai = (v: number) => void store.command(music, 0x7f, [v]);
   // Busy (rc 3): the core's song-table write window is open (an import, a save, the end of a recording - REMOTE_PROTOCOL
   // R3) and closes when the NOR write ends: asked again a few times (field 2026-11-24: Play right after a KSO import)
-  const ask = async (opCmd: number, arg = 0): Promise<number | null> => {
+  const ask = async (opCmd: number, arg = 0, wanted?: Wanted): Promise<number | null | undefined> => {
     let rc = await m.rec!.command(opCmd, arg);
     // not bound: the stock let go of this app without a word (its 16-bit clock wrapped while it waited for an ACK, field
     // 2026-12-23: 「● record」 refused). The answer makes the connection CONNECT again (session.ts onRebind) - then once
     // more; what another device really holds stays refused
-    for (let i = 0; rc === RecorderRc.NotBound && i < REBIND_RETRY.tries; i++) {
-      await new Promise((r) => setTimeout(r, REBIND_RETRY.ms));
-      rc = await m.rec!.command(opCmd, arg);
-    }
-    for (let i = 0; rc === RecorderRc.Busy && i < BUSY_RETRY.tries; i++) {
-      await new Promise((r) => setTimeout(r, BUSY_RETRY.ms));
+    for (const left = { [RecorderRc.NotBound]: REBIND_RETRY.tries, [RecorderRc.Busy]: BUSY_RETRY.tries } as Record<number, number>; rc !== null && left[rc]!-- > 0;) {
+      await new Promise((r) => setTimeout(r, (rc === RecorderRc.Busy ? BUSY_RETRY : REBIND_RETRY).ms));
+      if (wanted && !(await wanted())) return undefined;
       rc = await m.rec!.command(opCmd, arg);
     }
     say(rc === null ? t("No answer from the piano.")
       : rc <= RecorderRc.Nop ? "" : t(PIANO_RC[rc] ?? "The piano rejected this value."));
     return rc;
   };
-  const op = async (opCmd: number, arg = 0): Promise<boolean> => {
-    const rc = await ask(opCmd, arg);
-    return rc !== null && rc <= RecorderRc.Nop;
+  const op = async (opCmd: number, arg = 0, wanted?: Wanted): Promise<boolean> => {
+    const rc = await ask(opCmd, arg, wanted);
+    return rc !== null && rc !== undefined && rc <= RecorderRc.Nop;
   };
   return {
     kawai,
@@ -81,8 +81,8 @@ export function recSender(store: ParamStore, pb: UsbPlayback, m: PianoModel, say
       await store.command(modeP, 0x7f, [MUSIC_MODE.Recorder]);
     },
     op,
-    standby: async (overwrite, part = REC_PART_NOW) => {
-      if (m.recCtl) return ask(RecorderCmd.RecStandby, part | (overwrite ? REC_OVERWRITE : 0));
+    standby: async (overwrite, part, wanted) => {
+      if (m.recCtl) return ask(RecorderCmd.RecStandby, part | (overwrite ? REC_OVERWRITE : 0), wanted);
       kawai(MUSIC_CMD.Rec);
       return RecorderRc.Ok;
     },

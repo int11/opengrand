@@ -81,7 +81,7 @@ import { KsoError } from "../protocol/kso.ts";
 import { KSO_TEXT, midToKsoFile } from "./midikso.ts";
 import { type ListId, pianoModel, type PlayerSource, TABLE_TEXT } from "./recmodel.ts";
 import { PIANO_RC, type RecPart, recSender } from "./recsend.ts";
-import { roomNow, songEmptyNow, stockRecords } from "./recguard.ts";
+import { roomNow, songEmptyNow, songWatch, stockRecords } from "./recguard.ts";
 import { viewSongAsScore, viewUsbAsScore } from "./recscore.ts";
 import { type SongList, songList } from "./recsongs.ts";
 import { usbSource } from "./recusb.ts";
@@ -127,8 +127,9 @@ const shownSource = new WeakMap<AppContext, ListId>();
 const putInto = new WeakMap<AppContext, { session: unknown; at: Map<string, number> }>();
 
 /** The recording this device's user asked for (● or ▶ in standby), per context: the tab may be left and opened again, or
- *  drawn again, before it ends. at: when it was asked for (a standby that never became a recording stops counting). */
-const askedRec = new WeakMap<AppContext, { mine: boolean; at: number }>();
+ *  drawn again, before it ends. at: when it was asked for (a standby that never became a recording stops counting);
+ *  turn: counts the presses of ● and ■. */
+const askedRec = new WeakMap<AppContext, { mine: boolean; at: number; turn: number }>();
 /** The tab built last, per context. Built again while it is on the page (a re-sync ended, another language) the new tab
  *  takes over what ● was doing; a tab that was left drops it. */
 interface Heir {
@@ -136,6 +137,8 @@ interface Heir {
   again(): void;
   /** the line under the bar */
   say(text: string): void;
+  /** on the page, and no ● or ■ pressed there */
+  calm(): boolean;
 }
 const lastTab = new WeakMap<AppContext, { session: unknown; shown(): boolean; hand(to: Heir): void }>();
 
@@ -286,7 +289,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   // the device whose user pressed Rec only (field 2026-11-27: recorded from the desktop, the sheet also opened on the
   // panel, which every controller's song notices reach)
   let recSong = -1;
-  const asked = askedRec.get(ctx) ?? { mine: false, at: 0 };
+  const asked = askedRec.get(ctx) ?? { mine: false, at: 0, turn: 0 };
   askedRec.set(ctx, asked);
   const askedNow = () => {
     asked.mine = true;
@@ -346,8 +349,18 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       // standby / count-in: the core starts the recording (cmd 11). Never Music 4 (see the head of this file); Music 1
       // would play the song on the stock - there the first key starts the recording
       askedNow();
-      if (m.recCtl) await op(RecorderCmd.RecStart);
-      else note.textContent = t("Play a key to start recording.");
+      if (m.recCtl) {
+        const tries = recTry;
+        const n = m.sel;
+        const wanted = async () => {
+          const c = calmSince(tries) ? await chosenNow() : null;
+          if (!calmSince(tries)) return false;
+          if (!c) say(t("No answer from the piano."));
+          else if (c.song !== n) say(t("The piano has another song chosen now. Nothing was started."));
+          return !!c && c.song === n && isRecState(c.state) && c.state !== 4;
+        };
+        if (await wanted()) await op(RecorderCmd.RecStart, 0, wanted);
+      } else note.textContent = t("Play a key to start recording.");
       return;
     }
     if (!piano && usbView()) {
@@ -398,7 +411,45 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   let pending = 0; // the press that has neither been taken by the piano nor refused with a reason
   const attempt = () => {
     const n = pending = ++recTry;
-    return () => n === recTry && panel.isConnected;
+    asked.turn++;
+    return () => n === recTry && panel.isConnected && ctx.session() === s;
+  };
+  /** Neither ● nor ■ since recTry was n, and the tab - this one or the one drawn in its place - is on the page. */
+  const calmSince = (n: number) => n === recTry && (heir ? heir.calm() : panel.isConnected);
+  /** What the piano has chosen and does now: asked where it has the recorder op, else as it last said (null = no answer,
+   *  or it is another session). */
+  const chosenNow = async (): Promise<{ state: number | null; song: number; part: number | null; arming: boolean } | null> => {
+    if (ctx.session() !== s) return null;
+    if (!m.rec) {
+      const n = stockSel();
+      return { state: store.get(findParam("Music", 0x32), 0x7f)?.[0] ?? m.state, song: n < 0 ? m.sel : n, part: m.recPartNow(), arming: true };
+    }
+    const st = await m.rec.status();
+    if (!st || ctx.session() !== s) return null;
+    onStatusRef?.(st);
+    return { state: st.state, song: st.song, part: st.recPart, arming: !m.recCtl || st.pending === RecorderCmd.RecStandby };
+  };
+  /** After a standby was sent: ops 0x1E cmd 8 and Music 3 do not name the song, they take the one chosen when the piano
+   *  gets to them. One that waits over a song (or part) nobody agreed to is ended before a key is pressed.
+   *  true = it was so. over: that is what was agreed to; go: false = no longer ours to follow. */
+  const endStray = async (over: (c: { song: number; part: number | null }) => boolean, go: () => boolean): Promise<boolean> => {
+    for (const end = Date.now() + 3200; go() && ctx.session() === s && Date.now() < end; await new Promise((r) => setTimeout(r, 30))) {
+      const c = await chosenNow();
+      if (!c || !go()) continue;
+      if (c.state === 4) return false; // a key was faster: ending the take now would only write it
+      if (isRecState(c.state)) {
+        if (over(c)) return false;
+        const stray = async () => {
+          const now = await chosenNow();
+          return !!now && isRecState(now.state) && now.state !== 4 && !over(now);
+        };
+        if (opNow()) await op(RecorderCmd.Stop, 0, stray);
+        else kawai(MUSIC_CMD.Stop);
+        return true;
+      }
+      if (!c.arming) return false; // ended again already, or refused after all
+    }
+    return false;
   };
   /** The end of a press: cut off by the tab being drawn again (a re-sync), the new tab goes on with it. */
   const carryOn = () => {
@@ -418,6 +469,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   };
   const stop = () => {
     recTry++;
+    asked.turn++;
     hideOver();
     answered();
     // the USB players: whatever runs, and - with a USB file in the bar - also what this app does not know of
@@ -473,7 +525,10 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   // Without the core's record control nobody but this app stands between ● and a recording: the piano is asked about the
   // song right before Music 3 (ui/recguard.ts). false = it holds a recording, null = not known, nothing was started
   // live: false once ■, a newer ● or another tab came in between - nothing more is sent, asked or said
-  const startRecNow = async (live: () => boolean, overwrite = false, part: RecPart = REC_PART_NOW): Promise<boolean | null> => {
+  // n, agreed: the song, and with overwrite the part (null: not known), the user's word is about. The piano is asked
+  // whether it still has them chosen before each time a standby goes out, and once more when it stands by. Without
+  // overwrite only the song: into a recorded part nothing goes then
+  const startRecNow = async (live: () => boolean, n: number, overwrite = false, part: RecPart = REC_PART_NOW, agreed: number | null = null): Promise<boolean | null> => {
     if (!live() || isRecState(m.state)) return true;
     hideOver();
     if (refuseTable()) return true; // said why
@@ -486,8 +541,23 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     if (part === 0 && !m.recCtl) await send.partOne();
     if (!live()) return true;
     if (busyNow()) return true; // agreed to or not: the song chosen now may be a scan's
+    const over = (c: { song: number; part: number | null }) => c.song === n && (!overwrite || agreed === null || c.part === null || c.part === agreed);
+    let moved = false;
+    const wanted = async (): Promise<boolean> => {
+      const c = live() ? await chosenNow() : null;
+      if (!live()) return false;
+      if (!c) {
+        pending = 0;
+        say(t("No answer from the piano."));
+        return false;
+      }
+      if (isRecState(c.state) || refuseTable()) return false;
+      // cmd 8 names part 1 itself
+      moved = !over(m.recCtl && part === 0 ? { song: c.song, part: 0 } : c);
+      return !moved;
+    };
+    if (!(await wanted())) return moved ? null : true;
     if (!overwrite && !m.recCtl) {
-      const n = m.sel;
       const room = await askRoom(n);
       if (!live() || isRecState(m.state)) return true; // begun at the piano meanwhile
       if (m.sel !== n) return null;
@@ -497,14 +567,27 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       }
     }
     askedNow();
-    const sent = standby(overwrite, part);
+    const sent = standby(overwrite, part, wanted);
     if (!m.recCtl) {
       pending = 0;
       expectAnswer();
+      const turn = asked.turn;
+      void endStray(over, () => turn === asked.turn).then((ended) => {
+        if (!ended) return;
+        asked.mine = false;
+        if (live() && m.sel >= 0) askReplace(m.sel);
+      });
       return true;
     }
     const rc = await sent;
-    if (rc !== null && rc > RecorderRc.Nop) asked.mine = false;
+    if (rc === undefined || (rc !== null && rc > RecorderRc.Nop)) asked.mine = false;
+    if (rc === undefined) return moved ? null : true;
+    // (Nop: it stood by already - somebody's own standby at the piano)
+    if ((rc === null || rc === RecorderRc.Ok) && (await endStray(over, () => true))) {
+      asked.mine = false;
+      note.textContent = "";
+      return null;
+    }
     if (rc !== RecorderRc.Exists) {
       pending = 0;
       return true;
@@ -520,7 +603,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     onStatusRef?.(st);
     if (isRecState(m.state) || refuseTable()) return true;
     note.textContent = "";
-    songs[m.sel] = { n: m.sel, hasData: true, bars: songs[m.sel]?.hasData ? songs[m.sel]!.bars : null, parts: null };
+    if (m.sel === n) songs[n] = { n, hasData: true, bars: songs[n]?.hasData ? songs[n]!.bars : null, parts: null };
     renderSongs();
     void readNg();
     return null;
@@ -543,24 +626,29 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     else if (room && i?.hasData && !i.parts && (part === 0 || part === 1)) songs[n] = { ...i, parts: [part === 1, part === 0] };
     return room;
   };
-  const startRec = (n: number, overwrite: boolean, part: RecPart) => {
+  const startRec = (n: number, overwrite: boolean, part: RecPart, agreed: number | null = null) => {
     const live = attempt();
     return tp.request(async () => {
-      if (m.sel !== n || isRecState(m.state)) return; // the answer was about song n, and about starting
-      if ((await startRecNow(live, overwrite, part)) !== true && live() && m.sel >= 0) askReplace(m.sel);
+      if (isRecState(m.state)) return; // the answer was about starting, and about song n
+      if ((m.sel !== n || (await startRecNow(live, n, overwrite, part, agreed)) !== true) && live() && m.sel >= 0) askReplace(m.sel);
     }, { kind: "piano", n }).then((ran) => { if (ran) carryOn(); });
   };
   /** Song n holds a recording, or may: only the user's word records over it. */
   const askReplace = (n: number) => askOver(
-    t(songs[n]?.hasData ? "Song {n} already has a recording. Recording again replaces it." : "Song {n} may already have a recording. Recording replaces it.", { n: n + 1 }),
-    `● ${t("Record over it")}`, "rec-confirm", () => partGuard(n, (p) => void startRec(n, true, p)));
+    overText(n), `● ${t("Record over it")}`, "rec-confirm", recordOver(n));
+  const overText = (n: number) => t(songs[n]?.hasData ? "Song {n} already has a recording. Recording again replaces it." : "Song {n} may already have a recording. Recording replaces it.", { n: n + 1 });
+  /** What 「Record over it」 does; the part it is said about is the one the piano has when the question is put. */
+  const recordOver = (n: number) => {
+    const at = m.recPartNow();
+    return () => partGuard(n, (p, agreed: number | null = at) => void startRec(n, true, p, agreed));
+  };
   /** ● into song n: part 2 of a song with no part 1 is asked about first (see the head of this file), before anything
-   *  is sent - go gets the part to record into. */
-  const partGuard = (n: number, go: (part: RecPart) => void) => {
+   *  is sent - go gets the part to record into, and which one that is where the user chose. */
+  const partGuard = (n: number, go: (part: RecPart, agreed?: number) => void) => {
     if (m.recPartNow() !== 1 || !m.noPart1(n)) return go(REC_PART_NOW);
     ask(t(PART2_TEXT, { n: n + 1 }), [
-      { label: `● ${t("Record into part 1")}`, act: "rec-part1", cls: "primary", run: () => go(0) },
-      { label: t("Record into part 2"), act: "rec-part2", run: () => go(REC_PART_NOW) },
+      { label: `● ${t("Record into part 1")}`, act: "rec-part1", cls: "primary", run: () => go(0, 0) },
+      { label: t("Record into part 2"), act: "rec-part2", run: () => go(REC_PART_NOW, 1) },
     ]);
   };
   let reading = false;
@@ -608,7 +696,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
             await done;
           }
           if (m.sel !== n || !live()) return;
-          const went = await startRecNow(live, false, p);
+          const went = await startRecNow(live, n, false, p);
           if (went) return;
           if (went === null) break;
         }
@@ -634,7 +722,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     if (!songs.some((s) => s)) {
       ask([t("The piano's songs have not been read yet (Scan reads them)."), sel < 0 ? "" : t("Song {n} may already have a recording. Recording replaces it.", { n: sel + 1 })].filter(Boolean).join(" "), [
         { label: t("Read the piano's songs"), act: "rec-read", cls: "primary", run: () => void list.scan() },
-        ...(sel < 0 ? [] : [{ label: `● ${t("Record over it")}`, act: "rec-confirm", cls: "danger", run: () => partGuard(sel, (p) => void startRec(sel, true, p)) }]),
+        ...(sel < 0 ? [] : [{ label: `● ${t("Record over it")}`, act: "rec-confirm", cls: "danger", run: recordOver(sel) }]),
       ]);
       return;
     }
@@ -773,10 +861,12 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       if (!c || c.session !== ctx.session()) putInto.set(ctx, (c = { session: ctx.session(), at: new Map() }));
       return c.at;
     };
+    let watch: Awaited<ReturnType<typeof songWatch>> | undefined;
     // agreed: the user said that song n is replaced. Else only a song the piano itself says is empty, right before the
     // import, takes the file: 24 09 replaces a song without a word, and the list may be old
     const goNow = async (n: number, agreed: boolean) => {
       if (refuseTable()) return; // asked again: the table may have failed while the question was shown
+      if (agreed) watch = await songWatch(store, m.rec, n, false);
       if (usbAnyRunning(pb)) await usb.stopNow();
       if (m.state === 0 || m.state === 1) {
         if (m.rec) await op(RecorderCmd.Stop);
@@ -811,7 +901,10 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
           n = next; // that song holds something after all: the next one listed as empty
         }
         if (isRecState(m.state)) throw new Error(t("Stop the recording first.")); // begun at the piano meanwhile
-        if (room) await ctx.files()!.load(file, n);
+        if (!room) return;
+        const song = watch ??= await songWatch(store, m.rec, n, true);
+        await song.check();
+        await ctx.files()!.load(file, n, undefined, song.check);
       }, false);
       if (!went || !room) {
         if (file !== name) await ctx.files()?.delete(file).catch(() => {}); // the KSO made for this
@@ -847,10 +940,10 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     }
     const askInto = (n: number, why: string) => {
       const q = andPlay ? "Playing {name} puts it into song {n} and replaces what is there." : "{name} goes into song {n} and replaces what is there.";
-      askOver(`${why} ${t(q, { name: leaf, n: n + 1 })}`.trim(), t("Replace song {n}", { n: n + 1 }), "into-confirm", () => void tp.request(() => goNow(n, true), { kind: "usb", name }));
+      askOver(`${why} ${t(q, { name: leaf, n: n + 1 })}`.trim(), t("Replace song {n}", { n: n + 1 }), "into-confirm", () => void tp.request(() => goNow(n, true).finally(() => watch?.off()), { kind: "usb", name }));
     };
     const to = m.emptySong();
-    if (to >= 0) return goNow(to, false);
+    if (to >= 0) return goNow(to, false).finally(() => watch?.off());
     // the stock before a scan: the songs are not known - say that, not that none is empty
     askInto(m.sel >= 0 ? m.sel : SONGS - 1, songs.some((i) => i) ? t("No piano song is empty.") : t("The piano's songs have not been read yet (Scan reads them)."));
   };
@@ -1033,7 +1126,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   };
   const before = lastTab.get(ctx);
   lastTab.set(ctx, me);
-  if (before && before.session === s && before.shown()) before.hand({ again, say });
+  if (before && before.session === s && before.shown()) before.hand({ again, say, calm: () => calmSince(0) });
   renderSongs();
   renderNow();
   const running = () => m.state === 0 || m.state === 1 || usbAnyRunning(pb);
