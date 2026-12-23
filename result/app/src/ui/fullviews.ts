@@ -32,6 +32,7 @@ export interface FullViews {
   openScore(o: ScoreOpen): void;
   /** the recording view: count-in, live notes, then the result as a score */
   openRecord(): void;
-  /** a recording of this app is heard again, its beats are tapped, and its score is written anew (ui/scoreview/taps.ts) */
-  openTaps(id: string): void;
+  /** a recording of this app is heard again, its beats are tapped, and its score is written anew (ui/scoreview/taps.ts).
+   *  `back`: from its score, which is shown again afterwards */
+  openTaps(id: string, back?: boolean): void;
 }

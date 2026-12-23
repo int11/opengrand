@@ -59,9 +59,8 @@ afterEach(async () => {
   globalThis.fetch = realFetch;
 });
 
-async function opened() {
-  const log: string[] = [];
-  const s = await setup({ engine: engine(log) });
+async function opened(log: string[] = [], by = engine(log)) {
+  const s = await setup({ engine: by });
   const data = new TextEncoder().encode(XML);
   const info = await importStore().add({ title: "Two hands", created: 1, from: "MusicXML" }, { open: { kind: "file", name: "x.musicxml", data } });
   const go = async () => { s.views.openScore({ kind: "file", name: "x.musicxml", data, kept: info.id }); await tick(60); };
@@ -203,6 +202,24 @@ test("a correction the engine cannot draw is undone and said", async () => {
   await tick(120);
   assert.match(document.querySelector(".fv-toast")!.textContent!, /undone/);
   assert.equal((await s.kept()).corrected, undefined);
+  assert.equal(s.q<HTMLButtonElement>('[data-act="undo"]').disabled, true);
+});
+
+test("a correction the engine reads as no score at all is undone and said as well", async () => {
+  const log: string[] = [], e = engine(log);
+  let none = false;
+  const s = await opened(log, { ...e, load: (xml, o) => (none ? null : e.load(xml, o)) });
+  s.act("edit");
+  await tick(30);
+  s.tapNote(s.ids(1)[0]);
+  none = true;
+  s.act("semitone-up");
+  await tick(120);
+  assert.match(document.querySelector(".fv-toast")!.textContent!, /undone/);
+  none = false;
+  await tick(120);
+  assert.equal((await s.kept()).corrected, undefined);
+  assert.equal(top().querySelector(".stale, .fv-paper.pale"), null);
   assert.equal(s.q<HTMLButtonElement>('[data-act="undo"]').disabled, true);
 });
 

@@ -123,6 +123,8 @@ function fakeSession(feat2: number, o: { id?: number[]; store?: number; full?: b
   };
 }
 
+/** what was sent, without the status reads: ● and ▶ look at what the piano has chosen before and after each command */
+const orders = (s: { asked: number[][] }) => s.asked.filter((a) => !(a[0] === 0x1e && a[1] === 0));
 const wait = async (n = 20) => { for (let i = 0; i < n; i++) await tick(2); };
 const panelBtn = (el: HTMLElement, act: string) => el.querySelector(act === "rec" ? '.mu-head [data-act="rec"]' : `#rec-panel [data-act="${act}"]`) as HTMLButtonElement;
 // the player bar (ui/screens/songctl.ts): the state a screen reader hears, the position pill, what is loaded
@@ -439,7 +441,7 @@ test("owner 2026-11-23, rule 2: Rec records into an empty piano song chosen by t
   panelBtn(el, "rec").click();
   await wait();
   assert.equal((el.querySelector("#rec-overwrite") as HTMLElement).hidden, true, "nothing is asked while a song is empty");
-  assert.deepEqual(s.asked.slice(-3), [[0x1e, 0x02, 4, 0, 2], [0x1e, 0], [0x1e, 1]], "op select: song 3, then - no record control here - what the piano holds now");
+  assert.deepEqual(orders(s).slice(-2), [[0x1e, 0x02, 4, 0, 2], [0x1e, 1]], "op select: song 3, then - no record control here - what the piano holds now");
   assert.deepEqual(params.at(-1), [0x32, 0x52, 0x08, 3], "Music 3 = record standby");
   assert.match(selected(el)!, /^Song 3/);
   // the piano records in song 3, then stops
@@ -583,7 +585,7 @@ test("field incident 2026-11-24, ota_main (feat3 0x01): ● = op cmd 8, ▶ in s
   // ● : song 3 is the first empty one - op select, then op record standby (part = the piano's, no overwrite)
   panelBtn(el, "rec").click();
   await wait();
-  assert.deepEqual(s.asked.slice(-2), [[0x1e, 0x02, 4, 0, 2], [0x1e, 0x02, 8, 0, 0x7f]]);
+  assert.deepEqual(orders(s).slice(-2), [[0x1e, 0x02, 4, 0, 2], [0x1e, 0x02, 8, 0, 0x7f]]);
   assert.equal(stateText(el), "Ready to record");
   assert.equal((el.querySelector("#rec-hint") as HTMLElement).hidden, false);
   assert.equal(el.querySelector("#rec-hint")!.textContent, "Play a key or press Play to start recording.");
@@ -624,7 +626,7 @@ test("ota_main (feat3 0x01): recording over a song only after the question, then
   assert.equal(s.asked.length, n, "nothing sent before the answer");
   (over.querySelector('[data-act="rec-confirm"]') as HTMLElement).click();
   await wait();
-  assert.deepEqual(s.asked.at(-1), [0x1e, 0x02, 8, 2, 0x7f], "0x7F | 0x100: the part may hold a recording");
+  assert.deepEqual(orders(s).at(-1), [0x1e, 0x02, 8, 2, 0x7f], "0x7F | 0x100: the part may hold a recording");
   assert.equal(stateText(el), "Ready to record");
   panelBtn(el, "stop").click(); // stop in standby: no take
   await wait();

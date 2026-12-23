@@ -91,7 +91,10 @@ test("tapped with the keys: heard again, the taps neither sent nor recorded, and
   assert.deepEqual(after.smf, before.smf);
   assert.equal(after.info.title, "Mine");
   assert.equal(after.info.created, before.info.created);
-  assert.deepEqual(after.info.made, before.info.made, "it can be written again from the same facts");
+  const { taps, ...made } = after.info.made!;
+  assert.deepEqual(made, before.info.made, "it can be written again from the same facts");
+  assert.deepEqual([taps!.times.length, taps!.unit, taps!.down, taps!.exact], [9, 12, 0, undefined], "the taps are kept as they were made");
+  taps!.times.forEach((x, i) => assert.ok(Math.abs(x - 400 - i * BEAT) < 120, `tap ${i} at ${x}`));
   assert.deepEqual(barsOf(after.xml), ["CDE", "FGA", "BCD"]);
 });
 
@@ -281,4 +284,108 @@ test("a recording kept before its facts were: written again from its MIDI file a
   assert.equal(await rewriteStored(id, take), false);
   assert.equal(await storedSource(id), null);
   assert.equal(await storedTake(id), null);
+});
+
+/** A kept recording that was tapped on every note, D being beat 1 of a bar of four. */
+async function keptTapped() {
+  const id = await kept(12);
+  const { src } = (await storedSource(id))!;
+  const times = src.rec.notes.map((n) => n.on);
+  await rewriteStored(id, writeDown({ ...src, made: src.opts, opts: { ...src.opts, meter: { bpm: 100, beats: 4, beatType: 4 }, beatTimes: times, beatUnit: 12, downbeat: 1 } }));
+  assert.deepEqual(barsOf((await get(id)).xml).slice(0, 2), ["C", "DEFG"]);
+  return id;
+}
+
+test("only another time signature after tapping: the same beats, other bar lines; and back to the first one", async () => {
+  const id = await keptTapped();
+  const taps = (await get(id)).info.made!.taps!;
+  const s = await setup();
+  s.views.openTaps(id);
+  await until(() => views() > 0);
+  assert.ok(el("tap-only").disabled);
+  assert.equal(el<HTMLSelectElement>("tap-first").value, "3", "C is the last beat of a bar of four");
+  choose("tap-meter", "3/4");
+  s.act("tap-only");
+  await until(() => state() === "done");
+  assert.match(out("tap-summary").textContent!, /3\/4/);
+  pick(top(), "tap-which", "old");
+  assert.match(out("tap-summary").textContent!, /4\/4/, "the words are about the score that is shown");
+  assert.equal(top().querySelector(".fv-tt")!.textContent, "The old score");
+  pick(top(), "tap-which", "new");
+  assert.equal(top().querySelector(".fv-tt")!.textContent, "The new score");
+  s.act("tap-keep");
+  await until(() => views() === 0);
+  assert.deepEqual(barsOf((await get(id)).xml).slice(0, 4), ["C", "DEF", "GAB", "CDE"]);
+  assert.deepEqual((await get(id)).info.made!.taps, taps);
+  s.views.openTaps(id);
+  await until(() => views() > 0);
+  choose("tap-meter", "4/4");
+  choose("tap-first", "0");
+  s.act("tap-only");
+  await until(() => state() === "done");
+  s.act("tap-bar-up");
+  await until(() => /4\/4/.test(out("tap-summary").textContent!));
+  await tick(50);
+  s.act("tap-keep");
+  await until(() => views() === 0);
+  assert.deepEqual(barsOf((await get(id)).xml).slice(0, 2), ["C", "DEFG"]);
+});
+
+test("opened again it goes on from the earlier taps", async () => {
+  const id = await keptTapped();
+  const s = await setup();
+  s.views.openTaps(id);
+  await until(() => views() > 0);
+  pick(top(), "tap-unit", "6");
+  assert.ok(el("tap-resume").hidden, "not in another unit");
+  pick(top(), "tap-unit", "12");
+  s.act("tap-resume");
+  assert.equal(state(), "tap");
+  const line = () => top().querySelector('.fv-tapfoot [role="status"]')!.textContent!;
+  assert.match(line(), /Paused/);
+  const slide = el<HTMLInputElement>("tap-place");
+  slide.value = String(9 * BEAT - 100);
+  slide.dispatchEvent(new W.Event("input", { bubbles: true }));
+  const from = s.sent.length;
+  s.act("tap-play");
+  assert.match(line(), /^9 /, "the taps before the place stay");
+  // the last three notes are tapped once more
+  await until(() => s.notes(from).some((m) => m.startsWith("9") && parseInt(m.split(" ")[1], 16) === C[9]));
+  press();
+  assert.match(line(), /^10 /);
+  s.act("tap-done");
+  await until(() => state() === "done");
+  s.act("tap-keep");
+  await until(() => views() === 0);
+  const after = await get(id);
+  assert.equal(after.info.made!.taps!.times.length, 10);
+  assert.deepEqual(barsOf(after.xml).slice(0, 3), ["C", "DEFG", "ABCD"]);
+});
+
+test("the taps outlive corrections, another name and the way back to the original", async () => {
+  const id = await keptTapped();
+  const { info: { made }, xml } = await get(id);
+  const store = recordings()!;
+  await store.correct!(id, { xml: xml.replace("<step>C<", "<step>A<"), of: xml });
+  await store.rename(id, "Other");
+  assert.deepEqual((await get(id)).info.made, made);
+  await store.correct!(id, null);
+  assert.deepEqual((await get(id)).info.made, made);
+  assert.deepEqual((await storedSource(id))!.taps, made!.taps);
+});
+
+test("the menu of an opened recording leads here and closing leads back to its score", async () => {
+  const id = await keptTapped();
+  const s = await setup();
+  s.views.openScore({ kind: "recording", id });
+  await until(() => views() > 0 && !!top().querySelector("svg .measure"));
+  await tick(30);
+  s.act("export");
+  s.act("rec-taps");
+  await until(() => views() > 0 && top().dataset.view === "taps");
+  assert.equal(state(), "choose");
+  s.act("tap-close");
+  await until(() => views() === 1 && top().dataset.view === "score");
+  await until(() => !!top().querySelector("svg .measure"));
+  assert.equal(top().querySelector(".fv-tt")!.textContent, "Mine");
 });

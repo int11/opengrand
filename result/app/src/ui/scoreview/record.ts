@@ -239,7 +239,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     const kept = r.slot.id && r.slot.has(r.take) ? await storedSource(r.slot.id).catch(() => null) : null; // changed in another window meanwhile
     tapsBtn.disabled = false;
     if (dead || res !== r) return;
-    openTapsView(ctx, { src: r.src, old: r.take.xml ? kept?.old ?? { ...r.take, xml: shown(r.take) } : null, meter: r.take.meter, edited: kept?.edited ?? !!r.take.corrected, keep: async (take) => {
+    openTapsView(ctx, { src: r.src, old: r.take.xml ? kept?.old ?? { ...r.take, xml: shown(r.take) } : null, meter: r.take.meter, edited: kept?.edited ?? !!r.take.corrected, taps: (kept ?? r.take.info.made)?.taps, keep: async (take) => {
       r.take = retitle(take, r.take.title);
       if (r.slot.id || r.slot.busy) return (await keepNow(r)) || r.slot.gone; // in its entry already: the same entry
       return true;
@@ -457,7 +457,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
       const j = (drawing = new AbortController());
       const xml = shown(r0.take);
       const r = await engine.load(xml, o, { signal: j.signal, more: (p, i, _n, r) => {
-        if (!i) pic.draw([], timemapMarks(r.timemap, r.expansion));
+        if (!i) pic.draw([], timemapMarks(r.timemap, r.expansion, r.written));
         pic.add(p);
         if (!i) pic.look();
       } }).catch((e) => { if (!j.signal.aborted) throw e; });

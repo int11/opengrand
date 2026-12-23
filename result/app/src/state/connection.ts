@@ -89,6 +89,9 @@ export interface ConnState {
   openRetries: number;
   /** how often it was since the user, the app start or the return to the front asked for the piano */
   retried: number;
+  /** lost, and the tries to open it - its own, the user's - are used up before the piano was reached: the header button
+   *  shows the list */
+  gaveUp: boolean;
   /** the session already re-bound once on its own (apply / Identify change / "not bound"): another "not bound" is left alone */
   rebound: boolean;
   /** retaking because this app re-binds (automatic re-bind, "Reconnect" while connected), not after a displacement */
@@ -98,7 +101,7 @@ export interface ConnState {
   quiet: boolean;
 }
 
-export const INITIAL: ConnState = { phase: "idle", seq: 0, gen: 0, key: null, link: "", model: "", version: "", error: "", suspended: false, bootNotice: false, grace: false, bootTook: false, autoReconnect: false, reopening: false, reconnects: 0, openRetries: 0, retried: 0, rebound: false, rejoin: false, quiet: false };
+export const INITIAL: ConnState = { phase: "idle", seq: 0, gen: 0, key: null, link: "", model: "", version: "", error: "", suspended: false, bootNotice: false, grace: false, bootTook: false, autoReconnect: false, reopening: false, reconnects: 0, openRetries: 0, retried: 0, gaveUp: false, rebound: false, rejoin: false, quiet: false };
 
 export type ConnEvent =
   | { type: "connectButton" } // header button
@@ -146,7 +149,7 @@ const has = (list: readonly Phase[], p: Phase) => list.includes(p);
 
 function go(s: ConnState, phase: Phase, patch: Partial<ConnState> = {}): ConnState {
   // the boot notice belongs to the displaced phase only (a retake, a lost link … end it)
-  return { ...s, bootTook: false, rejoin: false, quiet: false, ...patch, phase, seq: s.seq + 1 };
+  return { ...s, gaveUp: false, bootTook: false, rejoin: false, quiet: false, ...patch, phase, seq: s.seq + 1 };
 }
 
 /** The transition table. Unknown / stale events leave the state as it is, with no effects. */
@@ -177,8 +180,8 @@ function step(s: ConnState, ev: ConnEvent): { state: ConnState; effects: Effect[
   switch (ev.type) {
     case "connectButton":
       // lost: the piano just lost first (field 2026-11-03: the button opened the list); a failed reopen shows the list next time
-      if (s.phase === "lost") return reopen(false);
-      if (s.phase === "idle" || s.phase === "failed") return { state: s, effects: [{ type: "picker" }] };
+      if (s.phase === "lost" && !s.gaveUp) return reopen(false);
+      if (s.phase === "idle" || s.phase === "failed" || s.phase === "lost") return { state: s, effects: [{ type: "picker" }] };
       if (s.phase === "ready" || s.phase === "waking" || s.phase === "displaced") return { state: s, effects: [{ type: "menu" }] };
       return same; // connecting / syncing / retaking: wait
     case "pick":
@@ -249,7 +252,7 @@ function step(s: ConnState, ev: ConnEvent): { state: ConnState; effects: Effect[
         return { state, effects: [{ type: "reconnectArm", seq: state.seq, attempt: s.retried }] };
       }
       if (s.retried) s = { ...s, retried: 0 };
-      return has(LIVE, s.phase) || s.phase === "failed" ? lose({}) : same;
+      return has(LIVE, s.phase) || s.phase === "failed" ? lose({ gaveUp: !s.autoReconnect && (s.phase === "connecting" || s.phase === "syncing") }) : same;
     case "failed":
       if (!has(BUSY, s.phase)) return same;
       if (s.reopening) return lose({ error: ev.error }, [{ type: "release" }]);

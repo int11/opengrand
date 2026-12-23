@@ -219,3 +219,48 @@ test("the picture of an imported score (one line) drawn while another is open le
   assert.deepEqual(shape(again.pages), before);
   assert.deepEqual(again.midi, open.midi);
 });
+
+test("a worker that crashes on a score with jumps: a new one reads it without the marks, once; any other crash is told", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { desk, all } = await byHand();
+  const jumps = (n: string) => `<part id="P1"><measure number="1">${n}<sound dacapo="yes"/></measure></part>`;
+  const bare = (w: Hand) => w.jobs.map((j) => j.job.do === "load" && !!j.job.bare);
+  const next = async (i: number) => { await settle(); all[i].say({ ready: true }); await settle(); return all[i]; };
+  let firsts = 0;
+  const a = desk.load(jumps("a"), O, { first: () => { firsts++; } });
+  await settle();
+  const page = { svg: "p", at: { width: 0, height: 0, systems: [] } };
+  all[0].say({ n: all[0].n, step: { first: page } });
+  all[0].say({ n: all[0].n, error: "memory access out of bounds" });
+  const w = await next(1);
+  assert.deepEqual([all[0].ended, bare(all[0]), bare(w)], [true, [false], [true]]);
+  w.say({ n: w.n, step: { first: page } });
+  w.head(); w.page(); w.over();
+  assert.deepEqual((await a)!.pages, ["p0"]);
+  assert.equal(firsts, 1, "the first page is not shown twice");
+  // the same marks, other notes: not tried with them
+  const b = desk.load(jumps("b"), O);
+  await settle();
+  assert.deepEqual(bare(w), [true, true]);
+  w.say({ n: w.n, error: "unreachable" });
+  await assert.rejects(b, /unreachable/, "without them as well: told");
+  const c = desk.load('<part id="P1"><measure number="1"/></part>', O);
+  const v = await next(2);
+  v.say({ n: v.n, error: "unreachable" });
+  await assert.rejects(c, /unreachable/, "no marks to leave out");
+  await settle();
+  assert.equal(all.length, 3);
+});
+
+test("a score asked for the moment the last one is done: the same engine reads it", async (t) => {
+  const { desk, all } = await byHand();
+  t.mock.method(performance, "now", () => 1e6); // the app has been open for a while
+  const a = desk.load("a", O);
+  await settle();
+  all[0].head(); all[0].page(); all[0].over();
+  const b = a.then(() => desk.load("b", O));
+  await settle();
+  assert.deepEqual([all.length, all[0].ended, all[0].jobs.length], [1, false, 2]);
+  all[0].head(); all[0].over();
+  await b;
+});

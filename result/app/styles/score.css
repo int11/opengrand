@@ -161,6 +161,8 @@ html:has(> .fv) { overflow: hidden; }
 .fv-rectempo { display: flex; align-items: center; gap: calc(14 * var(--u)); width: 100%; }
 .fv-rectempo .fv-slide { flex: 1 1 0; min-width: 0; max-width: calc(240 * var(--u)); }
 .fv-recpills { display: flex; flex-wrap: wrap; gap: calc(8 * var(--u)); }
+/* (a width: Chrome makes a select up to a pixel too narrow for its own longest word, which it then cuts) */
+.fv-recpills select { flex: none; min-width: calc(136 * var(--u)); max-width: 100%; }
 .fv button.fv-shut { width: calc(78 * var(--u)); height: calc(78 * var(--u)); padding: 0; border: calc(5 * var(--u)) solid #fff; border-radius: 50%; background: var(--frec); }
 .fv button.fv-shut.stop { display: grid; place-items: center; background: #000; border-color: var(--frec); }
 .fv button.fv-shut.stop::before { content: ""; width: calc(28 * var(--u)); height: calc(28 * var(--u)); border-radius: calc(5 * var(--u)); background: var(--frec); }
@@ -170,6 +172,7 @@ html:has(> .fv) { overflow: hidden; }
 .fv-unsaved { color: #ff9b8a; padding-top: calc(6 * var(--u)); }
 .fv-unsaved:empty { display: none; }
 .fv-hint { color: var(--fdim); padding-top: calc(6 * var(--u)); }
+.fv-hint:lang(ko) { word-break: keep-all; overflow-wrap: break-word; }
 .fv-preview { align-self: start; max-height: 100%; overflow-x: hidden; overflow-y: auto; border-radius: calc(6 * var(--u)); background: #fff; color: #333; padding: calc(14 * var(--u)) 0; overscroll-behavior: contain; }
 .fv-resacts { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: calc(10 * var(--u)); align-items: start; }
 .fv-resacts > .confirm-ask { grid-column: 1 / -1; margin: 0; }

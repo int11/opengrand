@@ -659,8 +659,12 @@ test("a link that closes before the piano answers is opened again, a few times (
   assert.equal(e.state.phase, "lost");
   assert.ok(!e.effects.some((x) => x.type === "reconnectArm"), "then it waits for the user");
   assert.doesNotMatch(String(connView(e.state).banner!.msg[0]), /automatically/);
+  // the header button then shows the list of pianos, the banner's 「Reconnect」 opens this one again
+  assert.deepEqual(reduce(e.state, { type: "connectButton" }).effects, [{ type: "picker" }]);
+  assert.equal(reduce(e.state, { type: "retry" }).state.phase, "connecting");
+  assert.equal(reduce(a.state, { type: "connectButton" }).state.phase, "connecting", "tries left: this one at once");
   // the user's own try begins anew; one that was connected and is lost is not looked for (another device may have it)
-  assert.equal(reduce(e.state, { type: "connectButton" }).state.retried, 0);
+  assert.equal(reduce(e.state, { type: "retry" }).state.retried, 0);
   assert.ok(!reduce(at("ready", { openRetries: 2 }), { type: "closed", gen: G }).effects.some((x) => x.type === "reconnectArm"));
   // in the background nothing is opened; back in front it is
   const bg = reduce(a.state, { type: "suspend" }).state;

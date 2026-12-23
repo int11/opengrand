@@ -7,8 +7,8 @@ import { warmupScore } from "./warmup.ts";
 
 /** `load` reads the score, `layout` draws the one read last again. `warm`: nobody waits for it; WebAssembly runs several
  *  times slower until the browser has compiled the parts in use, so an engine that has drawn something opens the next
- *  score sooner. */
-export type Job = { do: "load"; xml: string; o: LayoutOptions } | { do: "layout"; o: LayoutOptions } | { do: "warm" };
+ *  score sooner. `bare`: without the jump marks (ScoreEngine.steps.read). */
+export type Job = { do: "load"; xml: string; o: LayoutOptions; bare?: boolean } | { do: "layout"; o: LayoutOptions } | { do: "warm" };
 /** `first`: the first page of the score being read, before the work on its sound; the same comes again as page 0.
  *  `head`: a score was read (null: it could not be). */
 export type Step = { first: ScorePage } | { head: Head | null } | { page: ScorePage; i: number; count: number } | { warm: number };
@@ -26,14 +26,14 @@ export function* engrave(e: ScoreEngine, job: Job): Generator<Step, void> {
   }
   if (job.do === "load") {
     if (e.steps) {
-      if (!e.steps.read(job.xml, job.o)) return void (yield { head: null });
+      if (!e.steps.read(job.xml, job.o, job.bare)) return void (yield { head: null });
       const svg = e.steps.page(0), at = places(svg);
       if (at.systems.some((s) => s.bars.length)) yield { first: (first = { svg, at }) };
     }
     const r = e.steps ? e.steps.sound() : e.load(job.xml, job.o);
     if (!r) return void (yield { head: null });
     if ("pages" in r) pages = (r as { pages: string[] }).pages;
-    yield { head: { timemap: r.timemap, expansion: r.expansion, midi: r.midi } };
+    yield { head: { timemap: r.timemap, expansion: r.expansion, written: r.written, midi: r.midi } };
   } else if (e.steps) e.steps.layout(job.o);
   else pages = e.layout(job.o);
   const count = pages ? pages.length : e.steps!.count();

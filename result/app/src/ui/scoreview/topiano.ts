@@ -17,7 +17,7 @@ import { h } from "../dom.ts";
 import { songCache, songInfoOf } from "../files.ts";
 import { identifyShared } from "../identify.ts";
 import { KSO_TEXT } from "../midikso.ts";
-import { songEmptyNow, stockRecords } from "../recguard.ts";
+import { songEmptyNow, songWatch, stockRecords } from "../recguard.ts";
 import { TABLE_TEXT } from "../recmodel.ts";
 import { loadUsbList, usbFilesNow, usbListState } from "../usblist.ts";
 import { usbAnyRunning, usbPlayback, usbStopAll } from "../usbplay.ts";
@@ -72,8 +72,9 @@ async function readStock(ctx: AppContext, row: (n: number) => void): Promise<voi
 }
 
 /** Convert, write, compare, import. Returns what the converter had to leave out. `last`: asked right before the import -
- *  the way over the USB memory takes a while; when it rejects, nothing is imported and the file is deleted. */
-export async function putIntoSong(ctx: AppContext, w: Written, n: number, step: (text: string) => void, last?: () => Promise<void>): Promise<string[]> {
+ *  the way over the USB memory takes a while; when it rejects, nothing is imported and the file is deleted. `again`: the same before
+ *  an import the piano was too busy for is sent once more. */
+export async function putIntoSong(ctx: AppContext, w: Written, n: number, step: (text: string) => void, last?: () => Promise<void>, again?: () => Promise<void>): Promise<string[]> {
   const fa = ctx.files();
   if (!fa) throw new Error("Not connected to the piano.");
   const r = smfToKso(fromBar1(w.smf), { name: usbBase(w.title) });
@@ -97,7 +98,7 @@ export async function putIntoSong(ctx: AppContext, w: Written, n: number, step: 
   }
   step(t("Putting it into song {n}…", { n: n + 1 }));
   try {
-    await fa.load(name, n);
+    await fa.load(name, n, undefined, again);
   } catch (e) {
     await fa.delete(name).catch(() => {}); // made for this only: a second try would leave another
     throw e;
@@ -121,10 +122,10 @@ export function sendToPiano(ctx: AppContext, w: Written, closed?: () => void): v
   const me = mountView(root, () => { dead = true; closed?.(); });
   /** Read the piano's songs again; throws when song n may not be written - also when it is not known to be empty and the
    *  user has not agreed to replace it (somebody may have recorded into it since the list was drawn). */
-  const check = async (n: number, agreed: boolean) => {
+  const check = async (n: number, agreed: boolean): Promise<NgRecorder | null> => {
     const l = await look(ctx);
     if (l.no) throw new Error(l.no);
-    if (agreed) return;
+    if (agreed) return l.rec;
     let empty: boolean | null;
     if (l.rec) empty = l.songs[n] ? !l.songs[n]!.hasData : null; // read just now
     else {
@@ -138,7 +139,7 @@ export function sendToPiano(ctx: AppContext, w: Written, closed?: () => void): v
       if (stockRecords(ctx.store)) throw new Error(t("Stop the recording first."));
       if (!empty) l.songs[n] = empty === false ? { n, hasData: true, bars: null, parts: null } : null;
     }
-    if (empty) return;
+    if (empty) return l.rec;
     draw(l.songs);
     throw new Error(t(empty === false ? "Song {n} is no longer empty. Choose again." : "The piano did not say whether song {n} is empty. Choose it again to replace it.", { n: n + 1 }));
   };
@@ -146,9 +147,13 @@ export function sendToPiano(ctx: AppContext, w: Written, closed?: () => void): v
     if (busy) return;
     busy = true;
     for (const b of list.querySelectorAll("button")) b.disabled = true;
+    let watch: Awaited<ReturnType<typeof songWatch>> | undefined;
     try {
-      await check(n, agreed);
-      const left = await putIntoSong(ctx, w, n, (s) => setText(status, s), () => check(n, agreed));
+      const song = watch = await songWatch(ctx.store, await check(n, agreed), n, !agreed);
+      const left = await putIntoSong(ctx, w, n, (s) => setText(status, s), async () => {
+        await check(n, agreed);
+        await song.check();
+      }, song.check);
       const done = t("{name} is now piano song {n}.", { name: w.title, n: n + 1 });
       toast(left.length ? `${done} ${t("{n} details a piano song cannot hold were left out or rounded.", { n: left.length })}` : done, 6000);
       if (!dead) me.close();
@@ -157,6 +162,7 @@ export function sendToPiano(ctx: AppContext, w: Written, closed?: () => void): v
       setText(status, why(e));
       for (const b of list.querySelectorAll("button")) b.disabled = false;
     }
+    watch?.off();
     busy = false;
   };
   /** `reading`: the song that is asked for now; nothing can be chosen until all are known */

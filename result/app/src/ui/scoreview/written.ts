@@ -3,6 +3,7 @@ import { t } from "../../i18n.ts";
 import { readSmf } from "../../protocol/kso.ts";
 import { barMs, quarterMs, recordingOf, toSmf, type Meter, type Recording } from "../../score/capture.ts";
 import { keyName } from "../../score/key.ts";
+import type { Tapped } from "../../score/taps.ts";
 import { smfToEvents } from "../../score/timeline.ts";
 import { ScoreTooLongError } from "../../score/transcribe.ts";
 import { writeScore, type Score } from "../../score/writescore.ts";
@@ -20,6 +21,9 @@ export interface Take extends Written {
   /** the user's corrections: shown and exported instead of `xml` */
   corrected?: Corrected;
 }
+
+/** A score with the facts takeSummary() tells. */
+export type Scored = Written & Pick<Take, "info" | "meter">;
 
 const two = (n: number) => String(n).padStart(2, "0");
 export const stamp = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
@@ -119,6 +123,10 @@ export function rawTake({ rec, title, opts, smf }: ScoreSource, live?: string): 
   };
 }
 
+/** The beats that were tapped for it. */
+const tapsOf = ({ beatTimes, beatUnit, downbeat, beatExact }: ScoreSource["opts"]) =>
+  (beatTimes?.length ? { taps: { times: [...beatTimes], unit: beatUnit ?? 12, down: downbeat ?? 0, ...(beatExact && { exact: true }) } } : {});
+
 const madeFrom = (rec: Recording, o: ScoreSource["opts"]) => ({ countIn: rec.countIn, length: rec.length, meter: rec.meter, origin: o.origin, free: o.free, auto: !!o.free && !o.meter });
 
 /** What rawTake() was made from; the same for a score written from it. A recording kept before `made`: from its SMF
@@ -150,12 +158,13 @@ function onClicks({ notes }: Recording, m: Meter): boolean {
 }
 
 /** A recording of the app with what it can be written from again, and its score as it is now (null: none yet). */
-export async function storedSource(id: string): Promise<{ src: ScoreSource; old: Written | null; meter: { beats: number; beatType: number }; edited: boolean } | null> {
+export async function storedSource(id: string): Promise<{ src: ScoreSource; old: Scored | null; meter: { beats: number; beatType: number }; edited: boolean; taps?: Tapped } | null> {
   const r = await recordings()?.get(id);
   if (!r) return null;
   const src = sourceOf(r);
   const time = /<beats>(\d+)<\/beats>\s*<beat-type>(\d+)</.exec(r.xml);
-  return { src, old: r.xml ? { title: r.info.title, xml: r.corrected?.xml ?? r.xml, smf: r.smf } : null, meter: time ? { beats: +time[1], beatType: +time[2] } : src.opts.meter ?? { beats: 4, beatType: 4 }, edited: !!r.corrected };
+  const meter = time ? { beats: +time[1], beatType: +time[2] } : src.opts.meter ?? { beats: 4, beatType: 4 };
+  return { src, old: r.xml ? { title: r.info.title, xml: r.corrected?.xml ?? r.xml, smf: r.smf, info: r.info, meter } : null, meter, edited: !!r.corrected, taps: r.info.made?.taps };
 }
 
 /** Another score for a recording that is kept: the same entry, its name, its date and the playing stay. false = it was
@@ -209,12 +218,12 @@ function takeOf(src: ScoreSource, { xml, transcription: tr }: Score): Take {
       bpm: Math.round(tr.meter.bpm),
       notes: rec.notes.length,
       durationMs: Math.max(0, Math.round(rec.length - rec.countIn)),
-      ...((src.own ?? !src.smf) && { made: madeFrom(rec, src.made ?? src.opts) }),
+      ...((src.own ?? !src.smf) && { made: { ...madeFrom(rec, src.made ?? src.opts), ...tapsOf(src.opts) } }),
     },
   };
 }
 
-export function takeSummary(w: Take): string {
+export function takeSummary(w: Pick<Take, "info" | "meter">): string {
   const i = w.info;
   return [t("{n} bars", { n: i.bars }), keyLabel(i.key), `♩ = ${i.bpm}`, `${w.meter.beats}/${w.meter.beatType}`, t("{n} notes", { n: i.notes })].join(" · ");
 }

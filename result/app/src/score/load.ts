@@ -4,9 +4,9 @@
 // scripts/bundlecore.ts) have no score viewer.
 import { type EngineWorker, type ScoreDesk, scoreDesk } from "./desk.ts";
 import type { Places } from "./places.ts";
-import { shelf, shelved } from "./shelf.ts";
+import { type Shelf, shelf, shelved } from "./shelf.ts";
 import { browserIdb } from "../state/idbkept.ts";
-import type { ExpansionMap, TimemapEntry } from "./timeline.ts";
+import type { ExpansionMap, TimemapEntry, Written } from "./timeline.ts";
 
 declare const __SCORE_ENGINE__: string | undefined;
 declare const __APP_VERSION__: string;
@@ -36,6 +36,8 @@ export interface Head {
   timemap: TimemapEntry[];
   /** repeated elements -> their ids in the playing order, the drawn one first (empty without repeats) */
   expansion?: ExpansionMap;
+  /** which bars the timemap's measures are */
+  written?: Written;
   /** Verovio's MIDI file of the score */
   midi: Uint8Array;
 }
@@ -55,8 +57,9 @@ export interface ScoreEngine {
   layout(o: LayoutOptions): string[];
   /** the same in steps, the pages drawn one at a time; a page can be drawn between read() and sound() */
   steps?: {
-    /** false when Verovio cannot read it */
-    read(xml: string, o: LayoutOptions): boolean;
+    /** false when Verovio cannot read it. `bare`: it does not get to see the jump marks, which can crash it; the order
+     *  they ask for is played all the same */
+    read(xml: string, o: LayoutOptions, bare?: boolean): boolean;
     /** what the score read last plays; null when there is no bar in it */
     sound(): Head | null;
     layout(o: LayoutOptions): void;
@@ -72,6 +75,7 @@ let loader: (() => Promise<ScoreEngine>) | null = ENGINE_URL
 let worker: (() => EngineWorker) | null = ENGINE_URL && typeof Worker === "function"
   ? () => new Worker(new URL(ENGINE_URL, document.baseURI), { type: "module" })
   : null;
+let drawings = (): Shelf | null => (ENGINE_URL ? shelf(browserIdb(), `${__APP_VERSION__} ${ENGINE_URL}`) : null);
 let desk: ScoreDesk | null = null;
 
 /** This build can show scores. */
@@ -82,7 +86,7 @@ export function scoreAvailable(): boolean {
 /** The way to the engine, before the engine is there: a kept drawing needs none. */
 export function openDesk(): ScoreDesk {
   if (!loader) throw new Error("no score engine in this build");
-  return (desk ??= shelved(scoreDesk(loader, worker), ENGINE_URL ? shelf(browserIdb(), `${__APP_VERSION__} ${ENGINE_URL}`) : null));
+  return (desk ??= shelved(scoreDesk(loader, worker), drawings()));
 }
 /** The engine, loaded once (a failed load is tried again next time). It works beside the page; one that broke or hangs
  *  is replaced by itself. */
@@ -98,9 +102,10 @@ export function warmEngine(): void {
   openDesk().warm();
 }
 
-/** Tests: use this engine loader (null = a build without one), in a worker made by `w` when given. */
-export function _setEngineLoaderForTests(f: (() => Promise<ScoreEngine>) | null, w: (() => EngineWorker) | null = null): void {
+/** Tests: use this engine loader (null = a build without one), in a worker made by `w` and behind the shelf `kept` when given. */
+export function _setEngineLoaderForTests(f: (() => Promise<ScoreEngine>) | null, w: (() => EngineWorker) | null = null, kept: Shelf | null = null): void {
   loader = f;
   worker = w;
+  drawings = () => kept;
   desk = null;
 }
