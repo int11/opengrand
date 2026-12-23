@@ -242,6 +242,7 @@ html:has(> .fv) { overflow: hidden; }
 .fv-edit { display: grid; gap: calc(6 * var(--u)); outline: none; }
 .fv-ehead, .fv-eacts, .fv-egroup { display: flex; align-items: center; gap: calc(6 * var(--u)); }
 .fv-eacts { flex-wrap: wrap; justify-content: space-between; }
+.fv-echange { margin-left: auto; column-gap: calc(14 * var(--u)); }
 .fv-edittext { flex: 1 1 0; min-width: 0; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .fv button.fv-tool { display: grid; justify-items: center; align-content: center; gap: calc(1 * var(--u)); min-width: calc(60 * var(--u)); height: calc(54 * var(--u)); padding: 0 calc(4 * var(--u)); }
 .fv-tool b { min-height: calc(24 * var(--u)); font-size: calc(18 * var(--u)); line-height: calc(24 * var(--u)); }
@@ -283,7 +284,8 @@ html:has(> .fv) { overflow: hidden; }
   .fv-resacts { grid-template-columns: minmax(0, 1fr); }
   .fv-toast { bottom: calc(240 * var(--u)); }
   .fv-tools { flex: 1 0 100%; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; }
-  .fv-eacts .fv-egroup:first-child { flex: 1 0 100%; }
+  .fv-echange { display: contents; }
+  .fv-eacts .fv-egroup:not(.fv-tools) { flex: 1 1 auto; }
   .fv button.fv-tool { min-width: 0; height: calc(44 * var(--u)); padding: 0; }
   .fv-tool small { display: none; }
   .fv-eacts .fv-pill { flex: 1 1 auto; justify-content: center; min-width: 0; padding: 0 calc(8 * var(--u)); font-size: calc(14 * var(--u)); }

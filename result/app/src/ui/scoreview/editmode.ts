@@ -66,7 +66,7 @@ export function editMode(o: EditHost): EditMode {
   let past: Step[] = [], later: Step[] = [];
 
   const text = h("span", { class: "fv-edittext", role: "status" });
-    const undoBtn = iconBtn("undo", t("Undo"), "undo", () => back(past, later));
+  const undoBtn = iconBtn("undo", t("Undo"), "undo", () => back(past, later));
   const redoBtn = iconBtn("redo", t("Redo"), "redo", () => back(later, past));
   const playBtn = iconBtn("play", t("Play"), "edit-play", () => o.play());
   const pill = (act: string, label: string, run: () => void) => h("button", { type: "button", class: "fv-pill", "data-act": act, onclick: run }, label);
@@ -99,7 +99,9 @@ export function editMode(o: EditHost): EditMode {
   const el = h("div", { class: "fv-edit", role: "group", "aria-label": t("Correct the score"), hidden: true, tabindex: "-1" },
     h("div", { class: "fv-ehead" }, text, clear, undoBtn, redoBtn, playBtn,
       h("button", { type: "button", class: "fv-pill on", "data-act": "edit-done", onclick: () => me.stop() }, t("Done"))),
-    h("div", { class: "fv-eacts" }, h("div", { class: "fv-egroup" }, ...hands, whole, revert, addBtn), h("div", { class: "fv-egroup fv-tools" }, ...tools)));
+    // left: what is selected and what is new; right: what is done to the selected notes
+    h("div", { class: "fv-eacts" }, h("div", { class: "fv-egroup" }, addBtn, whole, revert),
+      h("div", { class: "fv-egroup fv-echange" }, h("div", { class: "fv-egroup" }, ...hands), h("div", { class: "fv-egroup fv-tools" }, ...tools))));
 
   function draw(): void {
     if (!score) return;
