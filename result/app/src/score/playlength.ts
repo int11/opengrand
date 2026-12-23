@@ -2,9 +2,10 @@
 // `times`, D.C. / D.S.) as copies of the bars, on the page's own thread: a few hundred bytes can ask for hours of work
 // and gigabytes. This reads the text once, before the engraver gets it.
 
+import { countJumps, playOrder } from "./order.ts";
+
 export interface PlayLength {
-  /** measures of the longest part, each repeat counted. The engraver's own count, or a little more; less
-   *  (rarely down to half) only where endings, segnos and repeats cross each other */
+  /** measures of the longest part, each repeat counted: what is played (order.ts), or a little more */
   bars: number;
   /** notes and rests of all parts, each repeat counted; a bar full of other things counts for its size */
   notes: number;
@@ -72,10 +73,12 @@ export function playLength(xml: string): PlayLength {
     more[first] += times;
     more[last + 1] = (more[last + 1] ?? 0) - times;
   };
+  const played: number[] = []; // the times each measure is played in the order with its jumps
   const partEnd = () => {
-    let passes = 1, bars = 0;
+    let sum = 1, bars = 0;
     for (let i = 0; i < notes.length; i++) {
-      passes += more[i];
+      sum += more[i];
+      const passes = Math.max(sum, played[i] ?? 0);
       bars += passes;
       total.notes += passes * notes[i];
       total.copies += passes * passes * notes[i];
@@ -85,6 +88,9 @@ export function playLength(xml: string): PlayLength {
     more = [];
     from = 0;
   };
+  const marks = countJumps(xml);
+  if (marks > MAX_PLAYED.jumps) total.jumps = marks;
+  else if (marks) for (const b of playOrder(xml)) played[b] = (played[b] ?? 0) + 1;
   const tags = /<(?:note|duration|divisions|\/?measure|part|repeat|sound)(?=[\s/>])[^<>]*/g;
   for (let m = tags.exec(xml); m; m = tags.exec(xml)) {
     const t = m[0];

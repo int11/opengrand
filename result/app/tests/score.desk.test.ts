@@ -168,7 +168,7 @@ test("no worker starts: one engine in the page, with a pause between pages in wh
   const drawn: number[] = [];
   const engine: ScoreEngine = {
     load: () => null, layout: () => [],
-    steps: { load: () => ({ timemap: [], midi: new Uint8Array() }), layout() {}, count: () => 5, page: (i) => (drawn.push(i), `p${i}`) },
+    steps: { read: () => true, sound: () => ({ timemap: [], midi: new Uint8Array() }), layout() {}, count: () => 5, page: (i) => (drawn.push(i), `p${i}`) },
   };
   const desk = scoreDesk(async () => (made++, engine), () => { throw new Error("blocked"); });
   assert.equal((await desk.load("a", O))!.pages.length, 5);

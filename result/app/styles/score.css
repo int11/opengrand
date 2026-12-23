@@ -85,7 +85,7 @@
 
 /* ---- the paper ---- */
 .fv-score { background: #fff; }
-.fv-paper { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow-x: hidden; overflow-y: auto; background: #fff; color: #111; touch-action: pan-x pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; scrollbar-color: #bbb transparent; }
+.fv-paper { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable; background: #fff; color: #111; touch-action: pan-x pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: thin; scrollbar-color: #bbb transparent; }
 .fv-sheet { padding: calc(84 * var(--u)) 0 calc(190 * var(--u)); }
 .fv-title { padding: 0 calc(20 * var(--u)); color: #111; text-align: center; font: 600 calc(32 * var(--u))/1.25 "Noto Serif KR", "Noto Serif CJK KR", "Nanum Myeongjo", Batang, "Times New Roman", serif; }
 .fv-by { padding: calc(4 * var(--u)) clamp(16px, 4vw, 60px) calc(10 * var(--u)); color: #444; text-align: right; font-size: calc(14 * var(--u)); }

@@ -4,9 +4,12 @@
 // scripts/bundlecore.ts) have no score viewer.
 import { type EngineWorker, type ScoreDesk, scoreDesk } from "./desk.ts";
 import type { Places } from "./places.ts";
+import { shelf, shelved } from "./shelf.ts";
+import { browserIdb } from "../state/idbkept.ts";
 import type { ExpansionMap, TimemapEntry } from "./timeline.ts";
 
 declare const __SCORE_ENGINE__: string | undefined;
+declare const __APP_VERSION__: string;
 const ENGINE_URL: string = typeof __SCORE_ENGINE__ === "string" ? __SCORE_ENGINE__ : "";
 
 export interface LayoutOptions {
@@ -50,9 +53,12 @@ export interface ScoreEngine {
   /** Draw the loaded score again for another width / scale / page height (the element ids stay; `transpose` needs
    *  load()). */
   layout(o: LayoutOptions): string[];
-  /** the same in steps, the pages drawn one at a time */
+  /** the same in steps, the pages drawn one at a time; a page can be drawn between read() and sound() */
   steps?: {
-    load(xml: string, o: LayoutOptions): Head | null;
+    /** false when Verovio cannot read it */
+    read(xml: string, o: LayoutOptions): boolean;
+    /** what the score read last plays; null when there is no bar in it */
+    sound(): Head | null;
     layout(o: LayoutOptions): void;
     count(): number;
     page(i: number): string;
@@ -73,13 +79,23 @@ export function scoreAvailable(): boolean {
   return loader !== null;
 }
 
+/** The way to the engine, before the engine is there: a kept drawing needs none. */
+export function openDesk(): ScoreDesk {
+  if (!loader) throw new Error("no score engine in this build");
+  return (desk ??= shelved(scoreDesk(loader, worker), ENGINE_URL ? shelf(browserIdb(), `${__APP_VERSION__} ${ENGINE_URL}`) : null));
+}
 /** The engine, loaded once (a failed load is tried again next time). It works beside the page; one that broke or hangs
  *  is replaced by itself. */
 export async function loadEngine(): Promise<ScoreDesk> {
-  if (!loader) throw new Error("no score engine in this build");
-  const d = (desk ??= scoreDesk(loader, worker));
+  const d = openDesk();
   await d.ready();
   return d;
+}
+/** The user is where scores are opened: have the engine ready. Not where it costs too much memory or data. */
+export function warmEngine(): void {
+  const n = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean; type?: string } };
+  if (!worker || (n.deviceMemory ?? 8) <= 2 || n.connection?.saveData || n.connection?.type === "cellular") return;
+  openDesk().warm();
 }
 
 /** Tests: use this engine loader (null = a build without one), in a worker made by `w` when given. */

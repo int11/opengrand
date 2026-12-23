@@ -15,6 +15,10 @@ export interface Watch {
   signal?: AbortSignal;
   /** page `i` of `count`, in order; `score` is what the promise resolves to. With it `score.pages` stays empty. */
   more?(page: ScorePage, i: number, count: number, score: Rendered): void;
+  /** the first page of a score being read, to look at while its sound is worked out; `more` gives the same page again */
+  first?(page: ScorePage): void;
+  /** a piece of the library: its drawing may be kept on this device (shelf.ts) */
+  keep?: boolean;
 }
 
 export interface ScoreDesk {
@@ -25,6 +29,11 @@ export interface ScoreDesk {
   layout(of: Rendered, o: LayoutOptions, w?: Watch): Promise<Rendered>;
   /** an engine is there; rejected when none could be loaded */
   ready(): Promise<void>;
+  /** Start the engine and let it draw something, so that the first score opens sooner. Only a worker does this, and it
+   *  ends as soon as a score is asked for. */
+  warm(): void;
+  /** `score` was made from `xml` elsewhere (shelf.ts): layout() takes it and reads it when it must */
+  adopt(score: Rendered, xml: string): void;
 }
 
 /** What this needs of a Worker. */
@@ -44,6 +53,8 @@ const GRACE_MS = 400;
 
 /** An engine that runs jobs: `step` for each step; resolves when the job is over, rejects when the engine broke. */
 interface Runner {
+  /** it works beside the page */
+  beside: boolean;
   run(job: Job, step: (s: Step) => void): Promise<void>;
   /** end the running job at the next step */
   stop(): void;
@@ -54,6 +65,7 @@ interface Runner {
 function inThread(e: ScoreEngine): Runner {
   let off = false;
   return {
+    beside: false,
     async run(job, step) {
       off = false;
       for (const s of engrave(e, job)) {
@@ -99,6 +111,7 @@ function inWorker(make: () => EngineWorker, died: () => void): Promise<Runner> {
         clearTimeout(timer);
         up = true;
         return started({
+          beside: true,
           run: (j, step) => new Promise<void>((ok, no) => {
             job = { step, end: (why) => (why ? no(why) : ok()) };
             w.postMessage({ n: ++n, job: j });
@@ -131,6 +144,8 @@ interface Task {
   of: Rendered | null;
   /** its promise has ended */
   over: boolean;
+  /** nobody waits for it: a warm-up */
+  warm?: boolean;
   /** when it was taken back while it ran */
   leftAt: number;
   ok(r: Rendered | null): void;
@@ -180,6 +195,12 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
     }
     if (t.over) return;
     now.runner = runner;
+    if (t.warm) {
+      if (!runner.beside) return;
+      now.reads = false;
+      await runner.run({ do: "warm" }, () => {}).catch(() => { if (engine === from) drop(); });
+      return;
+    }
     now.reads = reads(t);
     let score = now.reads ? null : t.of;
     const pages: string[] = [];
@@ -187,7 +208,16 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
     if (now.reads) held = null;
     try {
       await runner.run(now.reads ? { do: "load", xml: t.xml, o: t.o } : { do: "layout", o: t.o }, (s) => {
-        if (t.over) return;
+        if (t.over || "warm" in s) return;
+        if ("first" in s) {
+          try {
+            t.w.first?.(s.first);
+          } catch (e) {
+            t.no(e);
+            runner.stop();
+          }
+          return;
+        }
         if ("page" in s) {
           if (!t.w.more) return void pages.push(s.page.svg);
           try {
@@ -229,7 +259,7 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
   /** A score to be read waits behind work nobody wants: a new engine is there sooner. */
   function hurry(): void {
     const r = running;
-    if (!r?.task.over || !r.runner) return;
+    if (!r?.task.over || !r.runner || r.task.warm) return;
     const next = queue.find((t) => !t.over);
     if (!next || !(r.reads || reads(next))) return;
     const left = r.task.leftAt + GRACE_MS - performance.now();
@@ -257,6 +287,10 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
       };
       signal?.addEventListener("abort", leave);
       queue.push(t);
+      if (running?.task.warm) {
+        running.task.over = true;
+        running.runner?.stop();
+      }
       void pump();
     });
   }
@@ -265,5 +299,11 @@ export function scoreDesk(load: () => Promise<ScoreEngine>, worker: (() => Engin
     load: (xml, o, w = {}) => ask(xml, o, w, null),
     layout: (of, o, w = {}) => ask(texts.get(of) ?? "", o, w, of) as Promise<Rendered>,
     ready: async () => void (await start()),
+    warm() {
+      if (!worker || engine || running) return;
+      queue.push({ xml: "", o: { width: 0, scale: 0 }, w: {}, of: null, over: false, warm: true, leftAt: 0, ok() {}, no() {} });
+      void pump();
+    },
+    adopt: (score, xml) => void texts.set(score, xml),
   };
 }
