@@ -67,7 +67,8 @@ OpenGrand does not run on iOS (no Web Bluetooth there).
 - **Score library** - 780 piano pieces from the public domain or under Creative Commons licenses, with search and
   favorites. Sources and licenses: [SOURCES.md](result/app/score-library/SOURCES.md).
 - **Record to score** - records what you play over MIDI and writes it as a score. Save as MusicXML or MIDI, or put it
-  into the piano (needs a USB memory in the piano).
+  into the piano (needs a USB memory in the piano). Played without a metronome? Tap the beats while the recording plays
+  back, and the bars follow your taps. Wrong notes in the score can be corrected by hand.
 - **Import** - MusicXML, MIDI and KSO files, piano audio, and sheet music as PDF or picture. See
   [Import: what to expect](#import-what-to-expect).
 - **Bluetooth audio source switching** - see the paired audio sources and hand the speaker over from one
@@ -94,9 +95,9 @@ derived by, this repository. Most users do not need this.
 
 | Phone | Desktop |
 |---|---|
-| <img src="assets/phone.png" alt="OpenGrand app on a phone, Sound tab" width="260"> | <img src="assets/desktop.png" alt="OpenGrand app on the desktop, Sound tab" width="560"> |
+| <img src="assets/phone.png" alt="OpenGrand app on a phone, Music tab" width="260"> | <img src="assets/desktop.png" alt="OpenGrand app on the desktop, a score open" width="560"> |
 
-*Screenshots use the simulator. The pictures and the clip above show an earlier design of the app.*
+*Screenshots use the simulator. The clip at the top shows an earlier design of the app.*
 
 ## Under the hood
 

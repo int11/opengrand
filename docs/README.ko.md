@@ -62,7 +62,8 @@ OpenGrand는 iOS에서는 동작하지 않습니다(Web Bluetooth 없음).
 - **악보 모음** — 저작권이 끝났거나 크리에이티브 커먼즈 라이선스인 피아노곡 780곡입니다. 검색과 즐겨찾기를 지원합니다.
   출처와 라이선스는 [SOURCES.md](../result/app/score-library/SOURCES.md)에 있습니다.
 - **녹음을 악보로** — 연주를 MIDI로 녹음해 악보로 적습니다. MusicXML이나 MIDI로 저장하거나 피아노에 넣을 수 있습니다
-  (피아노에 넣으려면 피아노에 USB 메모리가 꽂혀 있어야 합니다).
+  (피아노에 넣으려면 피아노에 USB 메모리가 꽂혀 있어야 합니다). 메트로놈 없이 쳤다면 녹음을 다시 들으며 박을 짚어 마디를
+  맞출 수 있고, 악보에서 틀린 음은 손으로 고칠 수 있습니다.
 - **가져오기** — MusicXML · MIDI · KSO 파일, 피아노 음원, PDF나 그림으로 된 악보를 엽니다.
   조건은 [가져오기의 조건과 한계](#가져오기의-조건과-한계)에 있습니다.
 - **블루투스 오디오 소스 전환** — 페어링된 오디오 기기를 보고 스피커를 폰 · 태블릿 · TV 사이에서 넘김.
@@ -85,9 +86,9 @@ OpenGrand는 iOS에서는 동작하지 않습니다(Web Bluetooth 없음).
 
 | 폰 | 데스크톱 |
 |---|---|
-| <img src="../assets/phone.ko.png" alt="폰에서 연 OpenGrand 앱, 음색 화면" width="260"> | <img src="../assets/desktop.ko.png" alt="데스크톱에서 연 OpenGrand 앱, 음색 화면" width="560"> |
+| <img src="../assets/phone.ko.png" alt="폰에서 연 OpenGrand 앱, 뮤직 화면" width="260"> | <img src="../assets/desktop.ko.png" alt="데스크톱에서 연 OpenGrand 앱, 악보를 연 화면" width="560"> |
 
-*시뮬레이터로 찍은 화면입니다. 이 그림과 위의 영상은 이전 디자인입니다.*
+*시뮬레이터로 찍은 화면입니다. 맨 위의 영상은 이전 디자인입니다.*
 
 ## 내부 구조
 
