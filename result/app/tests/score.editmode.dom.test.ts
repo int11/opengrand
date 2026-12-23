@@ -239,7 +239,7 @@ test("a new note is put where the staff is tapped, with the length of the note i
     proto.getBoundingClientRect = real;
   }
   const bar2 = (await s.kept()).corrected!.xml.split("<measure")[2];
-  assert.match(bar2, /<step>E<\/step>[\s\S]*?<chord\/>[\s\S]*?<step>G<\/step><octave>4<\/octave><\/pitch><duration>4<\/duration>/);
+  assert.match(bar2, /<step>E<\/step>[\s\S]*?<chord\/>[\s\S]*?<step>G<\/step><octave>4<\/octave><\/pitch><duration>96<\/duration><voice>1<\/voice><type>quarter<\/type>/);
   assert.equal(s.picked().length, 1, "the new note is selected");
   assert.equal(s.q('[data-act="add-note"]').getAttribute("aria-pressed"), "false");
 });
