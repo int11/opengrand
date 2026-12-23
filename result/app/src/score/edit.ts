@@ -14,6 +14,8 @@ export interface EditScore {
   /** ticks of a quarter, the same in every part and bar */
   readonly div: number;
   readonly nextId: number;
+  /** bars (0-based) whose length the import doubts: only these get shorter by a correction */
+  readonly doubt?: ReadonlySet<number>;
 }
 /** What is in force where a bar starts. */
 interface Ctx { beats: number; beatType: number; staves: number; keys: Record<number, Sig>; clefs: Record<number, Clef>; free: boolean }
@@ -234,7 +236,7 @@ function attributes(c: Ctx, xml: string): Ctx {
 }
 
 /** Take a score apart. null when it is not one this can correct. */
-export function openEdit(xml: string): EditScore | null {
+export function openEdit(xml: string, doubt?: ReadonlySet<number>): EditScore | null {
   const found = [...xml.matchAll(/<part\s[^>]*[^>\/]>[^]*?<\/part>/g)];
   if (!found.length) return null;
   let div = 96; // a triplet 64th and a dotted 32nd are whole numbers of it
@@ -269,7 +271,7 @@ export function openEdit(xml: string): EditScore | null {
   });
   if (!parts[0].bars.length) return null;
   const first = found[0], last = found[found.length - 1];
-  return { pre: xml.slice(0, first.index), post: xml.slice(last.index! + last[0].length), parts, div, nextId };
+  return { pre: xml.slice(0, first.index), post: xml.slice(last.index! + last[0].length), parts, div, nextId, doubt };
 }
 
 /** The text for the engraver: each note with its id. */
@@ -311,25 +313,25 @@ class Work {
     return out.sort((x, y) => x.b - y.b || x.ev.at - y.ev.at);
   }
 
-  /** The note a tie goes on to, or comes from. */
+  /** The note a tie goes on to, or comes from. Two voices can tie the same key over the same time: each start has one stop. */
   mate(x: At, way: "next" | "prev"): At | null {
-    const [mine, its] = way === "next" ? (["start", "stop"] as const) : (["stop", "start"] as const);
-    if (!x.note.tied(mine) || x.ev.grace) return null;
-    const bar = this.bar(x.p, x.b)!;
-    const t = way === "next" ? end(x.ev) : x.ev.at;
-    let b = x.b, at = t, other: Bar | null = bar;
-    if (way === "next" ? t >= bar.far : t <= 0) {
-      b += way === "next" ? 1 : -1;
-      other = this.bar(x.p, b);
-      at = way === "next" ? 0 : other?.far ?? 0;
+    if (!x.note.tied(way === "next" ? "start" : "stop")) return null;
+    const bar = this.bar(x.p, x.b)!, t = way === "next" ? end(x.ev) : x.ev.at;
+    const ends = (b: number, at: number, type: "start" | "stop"): At[] => (this.bar(x.p, b)?.voices ?? []).flatMap((v) => v.list.flatMap((ev) =>
+      (type === "start" ? end(ev) : ev.at) !== at ? [] : ev.notes.filter((n) => n.pitched && n.midi === x.note.midi && n.tied(type)).map((note) => ({ p: x.p, b, ev, note }))));
+    // the bar line stands between the last time of a bar and the first of the next
+    const over = way === "next" ? t >= bar.far : t <= 0, left = over && way === "prev" ? x.b - 1 : x.b;
+    const starts = ends(left, over ? this.bar(x.p, left)?.far ?? 0 : t, "start"), stops = ends(over ? left + 1 : x.b, over ? 0 : t, "stop");
+    if (over) for (const s of ends(left + 1, 0, "start")) if (s.ev.grace) starts.push(s); // a grace note on the first beat
+    const pairs = new Map<Note, At>();
+    for (const near of [(a: At, z: At) => a.ev.voice.name === z.ev.voice.name, (a: At, z: At) => a.note.staff === z.note.staff, () => true]) {
+      for (const a of starts) for (const z of stops) {
+        if (pairs.has(a.note) || pairs.has(z.note) || a.note === z.note || !near(a, z)) continue;
+        if (a.ev.grace && a.ev.at === z.ev.at && a.b === z.b && (a.ev.voice !== z.ev.voice || a.ev.voice.list.indexOf(a.ev) > z.ev.voice.list.indexOf(z.ev))) continue;
+        pairs.set(a.note, z); pairs.set(z.note, a);
+      }
     }
-    if (!other) return null;
-    const hits: At[] = [];
-    for (const v of other.voices) for (const ev of v.list) {
-      if (ev.grace || (way === "next" ? ev.at : end(ev)) !== at) continue;
-      for (const note of ev.notes) if (note !== x.note && note.pitched && note.midi === x.note.midi && note.tied(its)) hits.push({ p: x.p, b, ev, note });
-    }
-    return hits.find((h) => h.ev.voice.name === x.ev.voice.name) ?? hits[0] ?? null;
+    return pairs.get(x.note) ?? null;
   }
   /** Each note with all it is tied to. */
   chains(list: At[], ways: ("next" | "prev")[] = ["prev", "next"]): At[] {
@@ -356,8 +358,10 @@ class Work {
     const half = () => this.far(b - 1) + far === m || far + this.far(b + 1) === m;
     return far < m && (odd || half()) ? far : bar.ctx.free ? far : m;
   }
-  /** Ticks a voice is too long by, where another one shows how long the bar is (or there is no other). */
+  /** Ticks a voice of a doubtful bar is too long by, where another one shows how long the bar is (or there is no other).
+   *  Any other bar that is longer than its time signature was written so (cadenzas, runs of small notes). */
   excess(p: number, b: number, v: Voice): number {
+    if (!this.s.doubt?.has(b)) return 0;
     const full = this.full(p, b), stop = lastEnd(v);
     if (stop <= full) return 0;
     const others = this.s.parts.flatMap((_, q) => this.bar(q, b)?.voices ?? []).filter((x) => x !== v && x.list.length);
@@ -377,7 +381,7 @@ class Work {
   /** Rests over [from, to), one for each part of the bar it is counted in; null when no written values make it. */
   rests(bar: Bar, v: Voice, from: number, to: number, hidden = false): Event[] | null {
     const out: Event[] = [], q = this.div, beat = compound(bar.ctx) ? (12 * q) / bar.ctx.beatType : 0;
-    const sizes = ["whole", "half", "quarter", "eighth", "16th", "32nd", "64th"].flatMap((type) => {
+    const sizes = TYPES.slice(1).flatMap((type) => {
       const d = valueOf(type) * q;
       return d * 1.5 === beat ? [{ d: beat, type, dots: 1 }, { d, type, dots: 0 }] : [{ d, type, dots: 0 }];
     });
@@ -450,6 +454,11 @@ class Work {
     while (k > 0 && l[k - 1].grace) k--;
     return l.slice(k, i);
   }
+  /** The grace notes behind `e` when it is the last note of its voice. */
+  after(e: Event): Event[] {
+    const l = e.voice.list, more = l.slice(l.indexOf(e) + 1);
+    return more.every((x) => x.grace) ? more : [];
+  }
   /** What spans several notes (slurs) goes over to the neighbours that stay. */
   slurs(e: Event): void {
     const l = e.voice.list.filter((x) => !x.grace && !isRest(x)), i = l.indexOf(e);
@@ -461,15 +470,16 @@ class Work {
       else to.notes[0].setMarks([...to.notes[0].marks(), x]);
     }
   }
-  /** Nothing sounds here any more: a rest, or less time where the voice is too long. */
-  free(p: number, b: number, e: Event): void {
+  /** Nothing sounds here any more: a rest, or less time where the voice is too long (never when the note only `moves`). */
+  free(p: number, b: number, e: Event, moves = false): void {
     const bar = this.bar(p, b)!, v = e.voice;
     this.touch(p, b, v);
     const n = e.notes[0], r = ratioOf(e);
     if (n.pitched) this.slurs(e);
     const lead = this.graces(e);
+    for (const ev of lead) for (const note of ev.notes) for (const way of ["prev", "next"] as const) if (note.tied(way === "prev" ? "stop" : "start")) this.cut({ p, b, ev, note }, way);
     if (lead.length) this.swap(bar, v, lead, []);
-    const less = r ? 0 : Math.min(e.dur, this.excess(p, b, v));
+    const less = r || moves ? 0 : Math.min(e.dur, this.excess(p, b, v));
     const from = e.at, stop = end(e), left = e.dur - less;
     let put: Event[] | null = null;
     if (!less && n.has("type")) {
@@ -478,6 +488,15 @@ class Work {
     for (const x of put ?? []) x.notes[0].set("staff", `<staff>${n.staff}</staff>`);
     this.swap(bar, v, [e], put ?? []);
     if (less) this.shift(bar, v, stop, -less);
+  }
+
+  /** One note away: out of its chord, or with all of it. */
+  away(x: At): void {
+    this.touch(x.p, x.b);
+    if (x.ev.notes.length > 1) { this.pick(x.ev, x.note); x.ev.fresh = x.ev.voice.fresh = true; return; }
+    if (!x.ev.grace) { this.free(x.p, x.b, x.ev); return; }
+    graceBeam(x.ev.voice.list, x.ev.voice.list.indexOf(x.ev));
+    this.swap(this.bar(x.p, x.b)!, x.ev.voice, [x.ev], []);
   }
 
   /** Remaining time of a rest that a note takes part of. */
@@ -506,8 +525,10 @@ class Work {
     for (const k of this.touched) {
       const [p, b] = k.split(":").map(Number), bar = this.bars.get(k)!;
       for (const v of [...bar.voices]) if (v.fresh) this.tidy(p, b, bar, v);
+      const was = readBar(this.s.parts[p].bars[b], bar.ctx);
+      this.holes(bar, was);
       for (const v of bar.voices) if (v.fresh) beam(bar, v, this.div);
-      accidentals(bar, readBar(this.s.parts[p].bars[b], bar.ctx));
+      accidentals(bar, was);
       const text = writeBar(bar);
       if (text !== texts[p][b]) bars.add(b);
       texts[p][b] = text;
@@ -516,6 +537,24 @@ class Work {
       score: { ...this.s, nextId: this.nextId, parts: this.s.parts.map((p, i) => ({ ...p, bars: texts[i] })) },
       ids, keys: [...new Set(keys)].sort((a, b) => a - b), bars: [...bars].sort((a, b) => a - b),
     };
+  }
+
+  /** Rests where a staff has nothing now and had something before: its voice went over to the other staff there. */
+  holes(bar: Bar, was: Bar): void {
+    for (const staff of new Set(was.voices.flatMap((v) => v.list.flatMap((e) => e.notes.map((n) => n.staff))))) {
+      const old = open(was, staff);
+      for (const [from, to] of open(bar, staff)) {
+        const cuts = [from, ...old.flat().filter((t) => t > from && t < to), to];
+        for (let i = 0; i + 1 < cuts.length; i++) {
+          const [a, z] = [cuts[i], cuts[i + 1]];
+          if (old.some(([x, y]) => x <= a && y >= z)) continue;
+          const v = bar.voices.find((x) => x.staff === staff && x.list.every((e) => end(e) <= a || e.at >= z)), put = v && this.rests(bar, v, a, z);
+          if (!put) continue;
+          for (const e of put) e.notes[0].set("staff", `<staff>${staff}</staff>`);
+          this.swap(bar, v, [], put);
+        }
+      }
+    }
   }
 
   /** Rests as they are written: none in a second voice, one for a whole bar, else one for each beat. */
@@ -530,8 +569,8 @@ class Work {
       if (put) this.swap(bar, v, g, put);
     }
     const plain = (e: Event | undefined) => !!e && isRest(e) && !ratioOf(e) && !e.notes[0].has("notations");
-    if (!v.list.some((e) => !isRest(e) && !e.grace)) {
-      const alone = !bar.voices.some((x) => x !== v && x.list.some((e) => e.notes[0].staff === v.staff));
+    if (v.list.every(isRest)) {
+      const alone = !bar.voices.some((x) => x !== v && x.list.some((e) => e.notes.some((n) => n.staff === v.staff)));
       if (alone && main) {
         const r = this.rest(v, 0, bar.far || this.full(p, b), { type: "whole", dots: 0, tm: "" });
         r.notes[0].drop("type").set("rest", '<rest measure="yes"/>');
@@ -548,7 +587,7 @@ class Work {
     const runs: Event[][] = [];
     let last: Event | null = null;
     for (const e of v.list) {
-      if (plain(e)) { if (last && end(last) === e.at) runs[runs.length - 1].push(e); else runs.push([e]); }
+      if (plain(e)) { if (last && end(last) === e.at && last.notes[0].staff === e.notes[0].staff) runs[runs.length - 1].push(e); else runs.push([e]); }
       last = plain(e) ? e : null;
     }
     for (const run of runs) {
@@ -564,9 +603,20 @@ const lastEnd = (v: Voice) => (v.list.length ? end(v.list[v.list.length - 1]) : 
 const solid = (v: Voice) => { let t = 0; return v.list.every((e) => { const ok = e.at === t; t = end(e); return ok; }); };
 /** The other voices leave no gap on the staff between two times. */
 function covered(bar: Bar, v: Voice, from: number, to: number, staff: number): boolean {
-  const l = bar.voices.filter((x) => x !== v).flatMap((x) => x.list.filter((e) => !e.grace && e.notes[0].staff === staff)).sort((a, c) => a.at - c.at);
+  const l = bar.voices.filter((x) => x !== v).flatMap((x) => x.list.filter((e) => !e.grace && e.notes.some((n) => n.staff === staff))).sort((a, c) => a.at - c.at);
   for (const e of l) if (e.at <= from) from = Math.max(from, end(e));
   return from >= to;
+}
+/** The times when a staff has neither note nor rest. */
+function open(bar: Bar, staff: number): [number, number][] {
+  const out: [number, number][] = [];
+  let t = 0;
+  for (const e of bar.voices.flatMap((x) => x.list.filter((k) => !k.grace && k.notes.some((n) => n.staff === staff))).sort((a, c) => a.at - c.at)) {
+    if (e.at > t) out.push([t, e.at]);
+    t = Math.max(t, end(e));
+  }
+  if (t < bar.far) out.push([t, bar.far]);
+  return out;
 }
 const compound = (c: Ctx) => c.beatType >= 8 && c.beats % 3 === 0 && c.beats > 3;
 
@@ -690,13 +740,7 @@ export function removeNotes(s: EditScore, ids: Iterable<string>): Outcome {
   if (!list.length && !rests.length) return { why: "none" };
   for (const x of list) w.cut(x, "prev");
   for (const x of [...list, ...rests].reverse()) {
-    if (!x.ev.voice.list.includes(x.ev)) continue; // a grace note went with its note
-    w.touch(x.p, x.b);
-    if (x.ev.notes.length > 1) { w.pick(x.ev, x.note); x.ev.fresh = x.ev.voice.fresh = true; continue; }
-    if (!x.ev.grace) { w.free(x.p, x.b, x.ev); continue; }
-    const g = w.bar(x.p, x.b)!, l = x.ev.voice.list, i = l.indexOf(x.ev);
-    graceBeam(l, i);
-    w.swap(g, x.ev.voice, [x.ev], []);
+    if (x.ev.voice.list.includes(x.ev)) w.away(x); // else a grace note that went with its note
   }
   return w.done([], []);
 }
@@ -738,7 +782,7 @@ export function stretchNotes(s: EditScore, ids: Iterable<string>, how: Stretch):
       // it ends here: what it was tied to goes with it
       for (const note of ev.notes) {
         const tail = w.chains([{ p, b, ev, note }], ["next"]).slice(1);
-        for (const y of tail.reverse()) { w.touch(y.p, y.b); if (y.ev.notes.length > 1) { w.pick(y.ev, y.note); y.ev.fresh = y.ev.voice.fresh = true; } else w.free(y.p, y.b, y.ev); }
+        for (const y of tail.reverse()) if (y.ev.voice.list.includes(y.ev)) w.away(y);
         note.untie("start");
       }
       const less = tm ? 0 : Math.min(-more, w.excess(p, b, v));
@@ -756,7 +800,7 @@ export function stretchNotes(s: EditScore, ids: Iterable<string>, how: Stretch):
     } else {
       if (ev.notes.some((k) => w.mate({ p, b, ev, note: k }, "next"))) return { why: "room" };
       const need = ev.at + dur, l = v.list, group = tm ? w.group(ev) : null;
-      const limit = group ? end(group[group.length - 1]) : w.full(p, b);
+      const limit = group ? end(group[group.length - 1]) : s.doubt?.has(b) ? w.full(p, b) : w.far(b);
       const eaten: Event[] = [];
       let t = stop, i = l.indexOf(ev) + 1;
       for (; t < need; i++) {
@@ -767,7 +811,7 @@ export function stretchNotes(s: EditScore, ids: Iterable<string>, how: Stretch):
         t = end(e);
         eaten.push(e);
       }
-      if (group && need > limit) return { why: "room" };
+      if (need > limit) return { why: "room" };
       if (t < need) {
         // the voice is shorter than its bar: the notes behind move on
         const short = limit - lastEnd(v), others = s.parts.flatMap((_, q) => w.bar(q, b)?.voices ?? []).filter((o) => o !== v);
@@ -810,15 +854,15 @@ export function toHand(s: EditScore, ids: Iterable<string>, hand: 0 | 1): Outcom
   const w = new Work(s), place = hands(s), want = [...ids];
   if (!place) return { why: "staff" };
   const { p: tp, staff } = place(hand), both = new Set([place(0).p, place(1).p]);
-  const list = w.chains(w.find(want).filter((x) => x.note.pitched && !x.ev.grace && both.has(x.p) && (x.p !== tp || x.note.staff !== staff))).filter((x) => x.p !== tp || x.note.staff !== staff);
+  const list = w.chains(w.find(want).filter((x) => x.note.pitched && !x.ev.grace && both.has(x.p) && (x.p !== tp || x.note.staff !== staff))).filter((x) => !x.ev.grace && (x.p !== tp || x.note.staff !== staff));
   if (!list.length) return { why: "none" };
   const groups = new Map<Event, At[]>();
   for (const x of list) groups.set(x.ev, [...(groups.get(x.ev) ?? []), x]);
-  const keys: number[] = [], gone = new Set<string>();
+  const keys: number[] = [];
   for (const [ev, xs] of groups) {
     const { p, b } = xs[0], to = w.bar(tp, b);
     if (!to) return { why: "staff" };
-    const notes = xs.map((x) => x.note);
+    const notes = ev.notes.filter((n) => xs.some((x) => x.note === n)); // in the order of the chord
     for (const n of notes) if (want.includes(n.id)) keys.push(n.midi);
     w.touch(p, b, ev.voice);
     if (p === tp && ev.voice.staff === staff) { // it stood on the other staff only on the way
@@ -830,13 +874,13 @@ export function toHand(s: EditScore, ids: Iterable<string>, hand: 0 | 1): Outcom
     const g = w.group(ev), span: [number, number] = [g[0].at, end(g[g.length - 1])];
     const first = ev.notes[0], tm = first.all("time-modification")[0] ?? "";
     const own = first.marks().filter((m) => !/^<(tied|slur|tuplet)\b(?!-)/.test(m));
-    const lead = whole ? w.graces(ev) : [];
+    const lead = whole ? w.graces(ev) : [], tail = whole ? w.after(ev) : [];
     const from = { at: ev.at, dur: ev.dur };
     if (whole) {
       const hull = notes[0].copy();
       ev.notes = [hull];
-      if (lead.length) w.swap(w.bar(p, b)!, ev.voice, lead, []);
-      w.free(p, b, ev);
+      if (lead.length + tail.length) w.swap(w.bar(p, b)!, ev.voice, [...lead, ...tail], []);
+      w.free(p, b, ev, true);
     } else {
       for (const n of notes) w.pick(ev, n);
       ev.fresh = true;
@@ -847,54 +891,37 @@ export function toHand(s: EditScore, ids: Iterable<string>, hand: 0 | 1): Outcom
       n.fresh = true;
     }
     w.touch(tp, b);
-    const lost = put(w, tp, b, staff, { ...from, tm, span, notes, lead });
-    for (const n of lost) gone.add(n.id);
+    put(w, tp, b, staff, { ...from, tm, span, notes, lead, tail });
   }
-  return w.done(want.filter((x) => !gone.has(x)), keys);
+  return w.done(want, keys);
 }
 
-interface Load { at: number; dur: number; tm: string; span: [number, number]; notes: Note[]; lead: Event[] }
+interface Load { at: number; dur: number; tm: string; span: [number, number]; notes: Note[]; lead: Event[]; /** grace notes before and behind it */ tail: Event[] }
 
-/** Notes into a staff. Returns those that are not written because the same key sounds there already. */
-function put(w: Work, p: number, b: number, staff: number, x: Load): Note[] {
+/** Notes into a staff, as long as they were. */
+function put(w: Work, p: number, b: number, staff: number, x: Load): void {
   const bar = w.bar(p, b)!, ratio = x.tm ? `${child(x.tm, "actual-notes")}:${child(x.tm, "normal-notes")}` : "";
   const comes = (v: Voice) => v.list.some((e) => !e.grace && end(e) === x.at && e.notes.some((n) => n.tied("start") && x.notes.some((k) => k.pitched && k.midi === n.midi && k.tied("stop"))));
   // first the voice it is tied from: the engraver reads the start of a tie before its end
   const voices = bar.voices.filter((v) => v.staff === staff);
   const at = (v: Voice) => v.list.find((e) => !e.grace && e.at === x.at && !isRest(e) && e.notes[0].pitched);
   const adopt = (v: Voice) => {
-    for (const g of x.lead) { g.voice = v; for (const n of g.notes) { n.set("voice", `<voice>${v.name}</voice>`).set("staff", `<staff>${staff}</staff>`).drop("stem"); n.fresh = true; } }
+    for (const g of [...x.lead, ...x.tail]) { g.voice = v; for (const n of g.notes) { n.set("voice", `<voice>${v.name}</voice>`).set("staff", `<staff>${staff}</staff>`).drop("stem"); n.fresh = true; } }
   };
-  const join = (v: Voice, host: Event): Note[] => {
-    const lost: Note[] = [];
-    for (const n of x.notes) {
-      const same = host.notes.find((k) => k.pitched && k.midi === n.midi);
-      const here = { p, b, ev: { ...host, notes: [n] }, note: n };
-      if (same) { // the key that sounds there already takes over the ties
-        for (const type of ["stop", "start"] as const) {
-          if (!n.tied(type) || same.tied(type)) { if (!same.tied(type)) w.cut(here, type === "stop" ? "prev" : "next"); }
-          else if (type === "stop" || host.dur === x.dur) same.tie(type);
-          else w.cut(here, "next");
-        }
-        lost.push(n);
-        continue;
-      }
-      if (host.dur !== x.dur) { w.cut({ ...here, ev: { ...here.ev, dur: x.dur } }, "next"); }
-      const h = host.notes[0];
-      n.set("voice", `<voice>${v.name}</voice>`).set("type", ...h.all("type")).set("dot", ...h.all("dot")).set("time-modification", ...h.all("time-modification"));
-      host.notes.push(n);
-    }
+  const join = (v: Voice, host: Event): void => {
+    const h = host.notes[0];
+    for (const n of x.notes) n.set("voice", `<voice>${v.name}</voice>`).set("type", ...h.all("type")).set("dot", ...h.all("dot")).set("time-modification", ...h.all("time-modification"));
+    host.notes.push(...x.notes);
     host.notes.forEach((n) => n.drop("stem"));
-    if (x.lead.length) { adopt(v); const i = v.list.indexOf(host), e = v.list[i]; w.swap(bar, v, [e], [...x.lead, e]); }
+    if (x.lead.length + x.tail.length) { adopt(v); w.swap(bar, v, [host], [...x.lead, host, ...x.tail]); }
     host.fresh = true;
     w.touch(p, b, v);
-    return lost;
   };
   const place = (v: Voice, out: Event[], events: Event[]) => {
     const ev = events.find((e) => e.at === x.at)!;
     adopt(v);
     const i = events.indexOf(ev);
-    w.swap(bar, v, out, [...events.slice(0, i), ...x.lead, ...events.slice(i)]);
+    w.swap(bar, v, out, [...events.slice(0, i), ...x.lead, ev, ...x.tail, ...events.slice(i + 1)]);
     bar.far = Math.max(bar.far, x.at + x.dur);
     w.touch(p, b, v);
   };
@@ -942,11 +969,9 @@ function put(w: Work, p: number, b: number, staff: number, x: Load): Note[] {
     return true;
   };
   for (const some of [voices.filter(comes), voices.filter((v) => !comes(v))]) {
-    for (const v of some) { const h = at(v); if (h && h.dur === x.dur && ratioOf(h) === ratio) return join(v, h); }
-    if (some.some(free)) return [];
+    for (const v of some) { const h = at(v); if (h && h.dur === x.dur && ratioOf(h) === ratio && !h.notes.some((n) => x.notes.some((k) => k.midi === n.midi))) return join(v, h); }
+    if (some.some(free)) return;
   }
-  // two voices are there already: with the chord that starts here, as long as that is
-  if (voices.length > 1) for (const v of voices) { const h = at(v); if (h && ratioOf(h) === ratio && !x.notes.some((n) => n.tied("start"))) return join(v, h); }
   const used = new Set(bar.voices.map((v) => v.name));
   let n = (staff - 1) * 4 + 1;
   while (used.has(String(n))) n++;
@@ -954,7 +979,6 @@ function put(w: Work, p: number, b: number, staff: number, x: Load): Note[] {
   const own = fill(v, voices.length > 0), start = own[0].at, stop = end(own[own.length - 1]);
   const gap = (a: number, z: number) => (z <= a || covered(bar, v, a, z, staff) ? [] : w.rests(bar, v, a, z) ?? []);
   place(v, [], [...gap(0, start), ...own, ...gap(stop, bar.far)]);
-  return [];
 }
 
 /** A new note where `id` stands: into its chord, or in place of the rest, as long as the note next to it. */

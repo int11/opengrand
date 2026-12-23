@@ -28,7 +28,7 @@ const open = (xml: string): EditScore => { const s = openEdit(xml); assert.ok(s)
 function ok(s: EditScore, r: Outcome): Edited {
   assert.ok(!("why" in r), `refused: ${(r as { why: string }).why}`);
   const a = checkEdit(editXml(s)), b = checkEdit(editXml(r.score));
-  assert.deepEqual(b.faults, a.faults);
+  assert.deepEqual(b.faults.filter((f) => !a.faults.includes(f)), []);
   assert.deepEqual(b.bars, a.bars);
   checkScore(savedXml(editXml(r.score)));
   return r;
@@ -166,6 +166,116 @@ test("a score is not changed by its corrections: undo is the one before", () => 
   ok(s, shiftNotes(s, ["a"], 1));
   ok(s, removeNotes(s, ["a"]));
   assert.equal(editXml(s), was);
+});
+
+const LIB = JSON.parse(readFileSync(`${root}/score-library/index.json`, "utf8")).pieces as { id: string; file: string }[];
+const piece = async (id: string) => open(await readScoreFile(new Uint8Array(readFileSync(`${root}/${LIB.find((x) => x.id === id)!.file}`))));
+/** A few bars of a score behind an empty one that says the units and the key: checking a whole score each time would take minutes. */
+const part = (s: EditScore, from: number, to: number): EditScore => ({ ...s, parts: s.parts.map((p) => {
+  const c = p.ctx[from], keys = Object.entries(c.keys).map(([st, k]) => `<key${st === "0" ? "" : ` number="${st}"`}><fifths>${k.fifths}</fifths></key>`).join("");
+  return { ...p, bars: [`<measure number="x"><attributes><divisions>${s.div}</divisions>${keys}</attributes></measure>`, ...p.bars.slice(from, to + 1)], ctx: [c, ...p.ctx.slice(from, to + 1)] };
+}) });
+/** The written notes by id: start, key, length, ties. */
+const written = (s: EditScore) => Object.fromEntries(checkEdit(editXml(s)).notes);
+const other = (s: EditScore, id: string): 0 | 1 => (at(s, id).hand ? 0 : 1);
+
+test("a bar written longer than its time signature keeps its length and every time in it", async () => {
+  for (const [id, b] of [["mutopia-beethoven-op31-2-2", 4], ["mutopia-beethoven-op31-2-2", 93], ["nifc-chopin-op45", 78]] as const) {
+    const s = part(await piece(id), b, b + 1), all = notesIn(s, 1, 1).filter((_, i) => i % 4 === 0), was = checkEdit(editXml(s)), q = s.parts[0].ctx[1];
+    assert.ok(was.bars[0][1] > (q.beats * 4) / q.beatType, `${id} ${b}`);
+    for (const n of all) {
+      const over = toHand(s, [n], other(s, n));
+      if (!("why" in over)) assert.deepEqual(written(ok(s, over).score), written(s), `${id} ${n}`);
+      const times = (x: EditScore, from: EditScore) => { const w = written(x); return Object.keys(written(from)).filter((i) => w[i]).map((i) => `${i} ${w[i].split(" ")[0]}`); };
+      const gone = removeNotes(s, [n]);
+      if (!("why" in gone)) assert.deepEqual(times(ok(s, gone).score, gone.score), times(s, gone.score));
+      for (const r of [shiftNotes(s, [n], 1), stretchNotes(s, [n], "half")]) if (!("why" in r)) assert.deepEqual(times(ok(s, r).score, r.score), times(s, r.score));
+    }
+  }
+});
+
+test("a bar the import doubts gets shorter by what goes, another one with the same notes does not; a move never shortens", () => {
+  const bar = note({ d: 4, p: "C5", id: "a" }) + note({ d: 4, p: "D5", id: "b" }) + note({ d: 4, p: "E5" }) + note({ d: 4, p: "F5" }) + note({ d: 4, p: "G5", id: "e" }) + back(20) + note({ d: 16, p: "C3", v: 5, s: 2 });
+  const xml = score(note({ d: 16, p: "C5" }) + LEFT, bar, note({ d: 16, p: "C5" }));
+  const len = (r: Outcome) => checkEdit(editXml((r as Edited).score)).bars[0][1];
+  const sure = open(xml), doubted = openEdit(xml, new Set([1]))!;
+  assert.deepEqual([len(removeNotes(sure, ["b"])), len(removeNotes(doubted, ["b"]))], [5, 4]);
+  assert.deepEqual([len(stretchNotes(sure, ["b"], "half")), len(stretchNotes(doubted, ["b"], "half"))], [5, 4.5]);
+  const over = toHand(doubted, ["b"], 1) as Edited;
+  assert.deepEqual(written(over.score), written(doubted));
+  assert.equal(len(removeNotes(ok(doubted, shiftNotes(doubted, ["a"], 1)).score, ["a"])), 4, "still doubted after a correction");
+});
+
+test("a short bar grows only when the import doubts it", () => {
+  const xml = score(note({ d: 16, p: "C5" }) + LEFT, note({ d: 4, p: "C5" }) + note({ d: 4, p: "D5", id: "b" }) + note({ d: 4, p: "E5" }), note({ d: 16, p: "C5" }));
+  assert.equal(why(stretchNotes(open(xml), ["b"], "double")), "room");
+  assert.equal(checkEdit(editXml((stretchNotes(openEdit(xml, new Set([1]))!, ["b"], "double") as Edited).score)).bars[0][1], 4);
+});
+
+test("grace notes behind the last note go with it to the other hand", async () => {
+  const s = await piece("mutopia-mozart-k545-1"), l = Object.entries(written(s)), b = 69;
+  const ids = new Set(notesIn(s, b, b)), i = l.findIndex(([id], k) => ids.has(id) && /^\S+ \S+ (?!0\b)/.test(l[k][1]) && ids.has(l[k + 1]?.[0]) && / 0$/.test(l[k + 1][1]) && at(s, id).hand === 0 && +l[k][1].split(" ")[0] < +l[k + 1][1].split(" ")[0]);
+  assert.ok(i >= 0);
+  const over = ok(s, toHand(s, [l[i][0]], 1));
+  assert.equal(at(over.score, l[i + 1][0]).hand, 1);
+  assert.deepEqual(written(over.score), written(s));
+});
+
+test("ties keep both ends: into a grace note, between two voices with the same key, on a grace note that goes with its note", async () => {
+  const chopin = await piece("nifc-chopin-op41-1");
+  for (const n of [...notesIn(chopin, 69, 69), ...notesIn(chopin, 70, 70)]) for (const r of [shiftNotes(chopin, [n], 12), removeNotes(chopin, [n]), stretchNotes(chopin, [n], "half")]) if (!("why" in r)) ok(chopin, r);
+  const satie = await piece("mutopia-satie-croquis-2");
+  for (const n of notesIn(satie, 0, 3)) {
+    const over = toHand(satie, [n], other(satie, n));
+    if ("why" in over) continue;
+    assert.deepEqual(written(ok(satie, over).score), written(satie));
+    assert.deepEqual(written(ok(over.score, toHand(over.score, [n], at(satie, n).hand)).score), written(satie));
+  }
+  const waltz = await piece("nifc-chopin-op64-3");
+  for (const n of notesIn(waltz, 108, 108)) ok(waltz, removeNotes(waltz, [n]));
+});
+
+test("the same key in the other hand stays a note of its own, and a note keeps its length there", () => {
+  const s = open(score(note({ d: 4, p: "C4", id: "a" }) + note({ d: 12, p: "E5" }) + back(16) + note({ d: 8, p: "C4", v: 5, s: 2, id: "x" }) + note({ d: 8, p: "G3", v: 5, s: 2 }) + back(16) + note({ d: 16, p: "C3", v: 6, s: 2 })));
+  const over = ok(s, toHand(s, ["a"], 1));
+  assert.deepEqual(written(over.score), written(s));
+  assert.deepEqual(written(ok(over.score, toHand(over.score, ["a"], 0)).score), written(s));
+});
+
+test("two notes of a tuplet moved in any order keep its marks", async () => {
+  const s = part(await piece("nifc-chopin-op51"), 50, 50);
+  ok(s, toHand(s, ["og-1353", "og-1352"], other(s, "og-1353")));
+});
+
+test("scores of the library: no note is lost, moved in time or left with half a tie by a move to the other hand, one or many", async () => {
+  let seed = 5, done = 0;
+  const rnd = (n: number) => Math.floor(((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x80000000) * n);
+  for (let i = 7; i < LIB.length; i += 40) {
+    let s = await piece(LIB[i].id);
+    if (!hasHands(s)) continue;
+    const n = s.parts[0].bars.length, from = rnd(Math.max(1, n - 6));
+    s = part(s, from, from + 5);
+    const ties = (x: EditScore) => checkEdit(editXml(x)).faults.filter((f) => f.includes("tie"));
+    const all = notesIn(s, 1, 6), was = written(s), half = ties(s);
+    const move = (x: EditScore, ids: string[], hand: 0 | 1): EditScore => {
+      const r = toHand(x, ids, hand);
+      if ("why" in r) return x;
+      done++;
+      assert.deepEqual(ties(r.score), half, `${LIB[i].id} from ${from}: ${ids}`);
+      return r.score;
+    };
+    for (let k = 0; k < 6 && all.length; k++) { // there and back
+      const id = all[rnd(all.length)], over = move(s, [id], other(s, id));
+      assert.deepEqual(written(over), was, `${LIB[i].id} from ${from}: ${id}`);
+      assert.deepEqual(written(move(over, [id], at(s, id).hand)), was, `${LIB[i].id} from ${from}: ${id} back`);
+    }
+    let x = s;
+    for (let k = 0; k < 8 && all.length; k++) {
+      x = move(x, all.filter(() => rnd(5) === 0), rnd(2) as 0 | 1);
+      assert.deepEqual(written(x), was, `${LIB[i].id} from ${from}: move ${k}`);
+    }
+  }
+  assert.ok(done > 200, `${done} moves`);
 });
 
 test("any corrections on scores of the library leave them valid", async () => {

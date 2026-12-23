@@ -9,6 +9,8 @@ export interface Checked {
   bars: number[][];
   /** the notes as heard (ties joined), in time order; grace notes have no length */
   sound: Sound[];
+  /** each written note by its id: "start key length ties", grace notes as long as 0 */
+  notes: Map<string, string>;
 }
 const PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const Q: Record<string, number> = { long: 16, breve: 8, whole: 4, half: 2, quarter: 1, eighth: 0.5, "16th": 0.25, "32nd": 0.125, "64th": 1 / 16, "128th": 1 / 32, "256th": 1 / 64 };
@@ -17,7 +19,7 @@ const get = (s: string, tag: string) => new RegExp(`<${tag}(?:\\s[^>]*)?>([^<]*)
 const r6 = (x: number) => Math.round(x * 1e5) / 1e5;
 
 export function checkEdit(xml: string): Checked {
-  const faults: string[] = [], bars: number[][] = [], sound: Sound[] = [];
+  const faults: string[] = [], bars: number[][] = [], sound: Sound[] = [], written = new Map<string, string>();
   const ids = new Set<string>();
   [...xml.matchAll(/<part\s[^>]*>([^]*?)<\/part>/g)].forEach((part, p) => {
     let div = 1, t0 = 0;
@@ -59,11 +61,11 @@ export function checkEdit(xml: string): Checked {
             if (at < before - 1e-3) bad(`voice ${voice} over itself`);
             const slot = (ends.get(voice) ?? 0) <= at + 1e-3 ? voice : voice + "'";
             ends.set(slot, at + dur);
-            filled.set(staff, [...(filled.get(staff) ?? []), [at, at + dur]]);
             cur += dur;
             far = Math.max(far, cur);
           }
         }
+        if (!grace) filled.set(staff, [...(filled.get(staff) ?? []), [at, at + dur]]);
         const type = get(s, "type"), tm = s.includes("<time-modification") ? Number(get(s, "normal-notes")) / Number(get(s, "actual-notes")) : 1;
         if (type && !grace && Q[type]) {
           const dots = (s.match(/<dot\b/g) ?? []).length, want = Q[type] * (2 - 0.5 ** dots) * tm;
@@ -89,6 +91,7 @@ export function checkEdit(xml: string): Checked {
         const accName = get(s, "accidental"), start = /<tie\b[^>]*type="start"/.test(s), stop = /<tie\b[^>]*type="stop"/.test(s);
         notes.push({ at, staff, step, oct, alter, acc: accName === undefined ? null : ACC[accName] ?? alter, held: stop && at < 1e-6, k });
         const t = t0 + at;
+        written.set(id, `${r6(t)} ${midi} ${grace ? 0 : r6(dur)}${stop ? " stop" : ""}${start ? " start" : ""}`);
         heard.push({ t, midi, dur: grace ? 0 : dur, id, start: start && !grace, stop, bar: b });
       }
       for (const [staff, l] of filled) {
@@ -126,5 +129,5 @@ export function checkEdit(xml: string): Checked {
     }
     lost(Infinity);
   });
-  return { faults, bars, sound: sound.sort((a, b) => a.t - b.t || a.midi - b.midi || a.dur - b.dur) };
+  return { faults, bars, sound: sound.sort((a, b) => a.t - b.t || a.midi - b.midi || a.dur - b.dur), notes: written };
 }

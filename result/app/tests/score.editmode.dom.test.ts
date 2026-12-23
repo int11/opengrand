@@ -314,6 +314,23 @@ test("the text names every bar of the selection; going to another bar to check l
   assert.equal(text(), "1 selected · Bar 1");
 });
 
+test("only a bar the import doubts gets shorter when a note goes", async () => {
+  const long = XML.replace(/(<measure number="2">)/, `$1${note("G", 4, 4, "quarter", 1, 1)}`).replace(/(<measure number="2">.*?<backup><duration>)8/, "$112"), kept = async (check?: { bar: number; number: number; why: "long" }[]) => {
+    const log: string[] = [], s = await setup({ engine: engine(log) });
+    s.views.openScore({ kind: "file", name: "x.musicxml", data: new TextEncoder().encode(long), check });
+    await tick(60);
+    s.act("edit");
+    await tick(30);
+    top().querySelector("g.measure:nth-of-type(2) .note .notehead")!.dispatchEvent(new W.MouseEvent("click", { bubbles: true }));
+    s.act("remove");
+    await tick(30);
+    const bar = /<measure number="2">.*?<\/measure>/s.exec(log[log.length - 1])![0];
+    await closeAll();
+    return bar.match(/<rest/g)?.length ?? 0;
+  };
+  assert.deepEqual([await kept(), await kept([{ bar: 1, number: 2, why: "long" }])], [1, 0]);
+});
+
 test("several bars in words: runs, an upbeat, a bar in two halves", () => {
   assert.equal(barsLabel([9, 3, 9]), "Bars 4, 10");
   assert.equal(barsLabel([0, 1, 2, 5]), "Bars 1–3, 6");

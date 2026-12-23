@@ -209,9 +209,9 @@ export function editMode(o: EditHost): EditMode {
     get bar() { return bar; },
     start(d) {
       if (layer) return;
-      const s = openEdit(d.xml);
+      const doubt = new Set(d.check?.map((c) => c.bar)), s = openEdit(d.xml, doubt);
       if (!s) return toast(t("This score cannot be corrected here."));
-      first = d.of === undefined ? s : openEdit(d.of);
+      first = d.of === undefined ? s : openEdit(d.of, doubt);
       doc = d;
       kept = keeper(d, {
         adopted: () => o.changed(),
