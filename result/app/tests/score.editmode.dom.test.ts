@@ -7,6 +7,10 @@ import { tick } from "./_dom.ts";
 import { fakeIdb } from "./_idb.ts";
 import { type Engine, W, closeAll, setup, top } from "./_scoreview.ts";
 import { staffSmf } from "./fixtures/smf2.ts";
+import { stillToCheck } from "../src/ui/scoreview/edited.ts";
+import { _setSaverForTests } from "../src/ui/savefile.ts";
+import { idbRecordingStore } from "../src/state/recstore.ts";
+import { recordings, setRecordingStore } from "../src/state/recordings.ts";
 import { idbImportStore, _setImportStoreForTests, importStore } from "../src/state/importstore.ts";
 
 const note = (step: string, oct: number, dur: number, type: string, staff: number, voice: number) =>
@@ -15,13 +19,14 @@ const bar = (n: number, first = "") => `<measure number="${n}">${first}${note("C
 const XML = `<?xml version="1.0"?><score-partwise version="4.0"><movement-title>Two hands</movement-title><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list><part id="P1">`
   + bar(1, "<attributes><divisions>4</divisions><time><beats>2</beats><beat-type>4</beat-type></time><staves>2</staves><clef number=\"1\"><sign>G</sign><line>2</line></clef><clef number=\"2\"><sign>F</sign><line>4</line></clef></attributes>") + bar(2) + bar(3) + "</part></score-partwise>";
 
+const LINES = "<path></path>".repeat(5);
 /** Draws every note and rest of the text with its id. */
 function engine(log: string[]): Engine {
   const read = (xml: string) => {
     log.push(xml);
     const bars = [...xml.matchAll(/<measure\b[\s\S]*?<\/measure>/g)].map((m, i) => {
       const notes = [...m[0].matchAll(/<note\b[^>]*?(?:\sid="([^"]+)")?[^>]*>([\s\S]*?)<\/note>/g)].map((n) => ({ id: n[1] ?? "", rest: n[2].includes("<rest"), staff: /<staff>2/.test(n[2]) ? 2 : 1 }));
-      const st = (k: number) => `<g class="staff">${notes.filter((n) => n.staff === k && n.id).map((n) => `<g id="${n.id}" class="${n.rest ? "rest" : "note"}"><g class="notehead"></g></g>`).join("")}</g>`;
+      const st = (k: number) => `<g class="staff">${LINES}${notes.filter((n) => n.staff === k && n.id).map((n) => `<g id="${n.id}" class="${n.rest ? "rest" : "note"}"><g class="notehead"></g></g>`).join("")}</g>`;
       return `<g id="b${log.length}-${i}" class="measure">${st(1)}${st(2)}</g>`;
     });
     return `<svg><g class="system">${bars.join("")}</g></svg>`;
@@ -43,7 +48,14 @@ function engine(log: string[]): Engine {
 
 
 beforeEach(() => { _setImportStoreForTests(idbImportStore(fakeIdb() as never)); localStorage.clear(); });
-afterEach(async () => { await closeAll(); _setImportStoreForTests(null); });
+const realFetch = globalThis.fetch;
+afterEach(async () => {
+  await closeAll();
+  _setImportStoreForTests(null);
+  setRecordingStore(null);
+  _setSaverForTests(null);
+  globalThis.fetch = realFetch;
+});
 
 async function opened() {
   const log: string[] = [];
@@ -200,4 +212,103 @@ test("Esc and back end the correcting, not the score", async () => {
   await tick(30);
   assert.ok(!top().classList.contains("fixing"));
   assert.equal(top().dataset.view, "score");
+});
+
+test("a new note is put where the staff is tapped, with the length of the note it stands at", async () => {
+  const s = await opened();
+  s.act("edit");
+  await tick(30);
+  // jsdom has no layout: bar i is 100 px wide, the staves are at y 100 and 200 with 10 px between the lines, a note 40 px
+  const proto = (window as unknown as { Element: typeof Element }).Element.prototype, real = proto.getBoundingClientRect;
+  proto.getBoundingClientRect = function (this: Element) {
+    const box = (x: number, y: number, w: number, h: number) => ({ x, y, left: x, top: y, right: x + w, bottom: y + h, width: w, height: h }) as DOMRect;
+    const st = this.closest("g.staff"), m = this.closest("g.measure");
+    if (!st || !m) return box(0, 0, 400, 400);
+    const bx = [...m.parentElement!.children].indexOf(m) * 100, y = 100 + [...m.children].indexOf(st) * 100;
+    if (this.tagName === "path") return box(bx, y + [...st.children].indexOf(this) * 10, 100, 0);
+    const n = this.closest(".note, .rest");
+    return n ? box(bx + 10 + [...st.querySelectorAll(".note, .rest")].indexOf(n) * 40, y + 20, 10, 10) : box(bx, y, 100, 40);
+  };
+  try {
+    s.act("add-note");
+    assert.equal(s.q('[data-act="add-note"]').getAttribute("aria-pressed"), "true");
+    // bar 2, over its second note, the fourth line from the top: G4
+    top().querySelector("g.measure:nth-of-type(2) > g.staff")!.dispatchEvent(new W.MouseEvent("click", { bubbles: true, clientX: 156, clientY: 131 }));
+    await tick(60);
+  } finally {
+    proto.getBoundingClientRect = real;
+  }
+  const bar2 = (await s.kept()).corrected!.xml.split("<measure")[2];
+  assert.match(bar2, /<step>E<\/step>[\s\S]*?<chord\/>[\s\S]*?<step>G<\/step><octave>4<\/octave><\/pitch><duration>4<\/duration>/);
+  assert.equal(s.picked().length, 1, "the new note is selected");
+  assert.equal(s.q('[data-act="add-note"]').getAttribute("aria-pressed"), "false");
+});
+
+test("a piece of the library stays as it is: a copy is made, corrected and kept among the imported scores", async () => {
+  const s = await setup({ engine: engine([]) });
+  const piece = { id: "two", composer: "A. Person", title: "Two hands", collection: "", number: "", difficulty: 0, file: "score-library/two.musicxml", license: "CC0-1.0", source: "test", attribution: "" };
+  globalThis.fetch = (async (u: string) => new Response(String(u).endsWith("index.json") ? JSON.stringify({ version: 1, pieces: [piece] }) : XML)) as typeof fetch;
+  s.views.openScore({ kind: "library", id: "two" });
+  await tick(60);
+  s.act("edit");
+  await tick(20);
+  assert.ok(!top().classList.contains("fixing"));
+  assert.equal((await importStore().list()).length, 0, "nothing is made before it is asked for");
+  const b = document.querySelector<HTMLButtonElement>(".fv-toast button")!;
+  assert.equal(b.textContent, "Make a copy");
+  b.click();
+  await tick(60);
+  assert.ok(top().classList.contains("fixing"));
+  const id = top().querySelector(".note")!.id;
+  top().querySelector(`#${id} .notehead`)!.dispatchEvent(new W.MouseEvent("click", { bubbles: true }));
+  s.act("semitone-up");
+  await tick(60);
+  const [info, ...more] = await importStore().list();
+  assert.equal(more.length, 0);
+  assert.equal(info.title, "Two hands");
+  const d = (await importStore().get(info.id))!.data;
+  assert.equal(d.corrected!.of, XML);
+  assert.match(d.corrected!.xml, /<alter>1<\/alter>/);
+});
+
+test("a corrected recording: the take stays, the score view and both exports have the correction", async () => {
+  setRecordingStore(idbRecordingStore(fakeIdb() as never));
+  const smf = staffSmf([[60], [36]]);
+  const info = await recordings()!.add({ info: { title: "Evening", created: 1, bars: 3, key: "C major", bpm: 120, notes: 9, durationMs: 3000 }, xml: XML, smf } as never);
+  const saved: Record<string, Uint8Array> = {};
+  _setSaverForTests(async (name: string, bytes: Uint8Array) => { saved[name.split(".").pop()!] = bytes; return true; });
+  const log: string[] = [];
+  const s = await setup({ engine: engine(log) });
+  const go = async () => { s.views.openScore({ kind: "recording", id: info.id }); await tick(60); };
+  const out = async (k: string) => { s.act("export"); s.act(k); await tick(60); };
+  await go();
+  await out("export-mid");
+  assert.deepEqual(saved.mid, smf, "not corrected: what was played");
+  s.act("edit");
+  await tick(30);
+  const id = top().querySelector(".note")!.id;
+  top().querySelector(`#${id} .notehead`)!.dispatchEvent(new W.MouseEvent("click", { bubbles: true }));
+  s.act("remove");
+  await tick(60);
+  s.act("edit-done");
+  await tick(30);
+  const r = (await recordings()!.get(info.id))!;
+  assert.equal(r.xml, XML);
+  assert.deepEqual(r.smf, smf);
+  const xml = r.corrected!.xml;
+  assert.notEqual(xml, XML);
+  await go();
+  await out("export-xml");
+  await out("export-mid");
+  const text = new TextDecoder().decode(saved.musicxml);
+  assert.equal((text.match(/<rest/g) ?? []).length, 1);
+  assert.deepEqual(saved.mid, staffSmf([[72, 76], [48]]), "corrected: what is written");
+});
+
+test("a bar to look at is off the list once it was corrected", () => {
+  const check = [{ bar: 0, number: 1, why: "long" }, { bar: 1, number: 2, why: "short" }] as const;
+  const bars = XML.split("<measure");
+  bars[2] = bars[2].replace("<step>E</step>", "<step>F</step>");
+  assert.deepEqual(stillToCheck([...check], { of: XML, xml: bars.join("<measure") })!.map((x) => x.bar), [0]);
+  assert.equal(stillToCheck(undefined, { of: XML, xml: XML }), undefined);
 });

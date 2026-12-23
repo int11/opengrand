@@ -5,8 +5,8 @@ import { STRINGS } from "../../i18n.strings.ts";
 export const EDIT_ROWS: readonly (readonly [string, string, string])[] = [
   ["Correct the score", "楽譜を直す", "고치기"],
   ["Done", "完了", "완료"],
-  ["Tap a note to correct it.", "直す音符をタップしてください。", "고칠 음을 누르세요."],
-  ["Tap the place for the new note.", "新しい音符を置く場所をタップしてください。", "새 음을 넣을 자리를 누르세요."],
+  ["Tap a note to correct it.", "直す音符をタップ", "고칠 음을 누르세요."],
+  ["Tap the place for the new note.", "音符を置く場所をタップ", "새 음을 넣을 자리를 누르세요."],
   ["{n} selected · {bar}", "{n}個選択 · {bar}", "{n}개 선택 · {bar}"],
   ["Clear the selection", "選択を解除", "선택 해제"],
   ["Whole bars", "小節全体", "마디 전체"],

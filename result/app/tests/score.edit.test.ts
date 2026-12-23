@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { addNote, editXml, hasHands, noteInfo, notesIn, openEdit, removeNotes, savedXml, shiftNotes, staffPitch, stretchNotes, toHand, type Edited, type EditScore, type Outcome } from "../src/score/edit.ts";
+import { addNote, editXml, hasHands, nextNote, noteInfo, notesIn, openEdit, removeNotes, savedXml, shiftNotes, staffPitch, stretchNotes, toHand, type Edited, type EditScore, type Outcome } from "../src/score/edit.ts";
 import { checkScore, readScoreFile } from "../src/score/mxl.ts";
 import { checkEdit } from "./_scorecheck.ts";
 
@@ -200,4 +200,19 @@ test("any corrections on scores of the library leave them valid", async () => {
     }
   }
   assert.ok(done > 120, `${done} corrections`);
+});
+
+test("the next and the last note of the same hand: over rests and bar lines, the top note of a chord, the end stays", () => {
+  const s = open(score(
+    note({ d: 4, p: "C5", id: "a" }) + note({ d: 4 }) + note({ d: 8, p: "C5", id: "b" }) + note({ d: 8, p: "E5", chord: true, id: "c" }) + LEFT,
+    note({ d: 16 }) + back(16) + note({ d: 16, p: "D3", v: 5, s: 2, id: "M" }),
+    note({ d: 16, p: "G5", id: "d" }) + back(16) + note({ d: 16, v: 5, s: 2 })));
+  assert.equal(nextNote(s, "a", 1), "c");
+  assert.equal(nextNote(s, "b", 1), "d");
+  assert.equal(nextNote(s, "d", -1), "c");
+  assert.equal(nextNote(s, "c", -1), "a");
+  assert.equal(nextNote(s, "L", 1), "M");
+  assert.equal(nextNote(s, "M", 1), null);
+  assert.equal(nextNote(s, "a", -1), null);
+  assert.equal(nextNote(s, "gone", 1), null);
 });
