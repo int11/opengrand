@@ -4,6 +4,7 @@
 //  - the player's playing is not touched: the new score replaces the old one only when the user keeps it;
 //  - a tap counts at the moment it was made (the event's own time), in the time of the take;
 //  - piano keys that tap are neither recorded nor sent again; the app's own notes echoed back are not taps;
+//  - leaving with more than a few taps takes a second step, by its button, back or Esc alike;
 //  - back one bar, or another place while paused: the taps after it go, and the take comes in a little before it.
 import { t } from "../../i18n.ts";
 import { toSmf } from "../../score/capture.ts";
@@ -16,7 +17,8 @@ import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
 import { METERS, type ScoreSource } from "../scorerec.ts";
 import type { Written } from "./exports.ts";
-import { mountView } from "./layers.ts";
+import { CONFIRM } from "../confirm2.ts";
+import { type Layer, mountView, openLayer } from "./layers.ts";
 import { lost, onLost, releaseLater } from "./link.ts";
 import { iconBtn, keepAwake, pianoRecords, row, segmented, setText, stepper, toast } from "./parts.ts";
 import { takeRoll } from "./roll.ts";
@@ -174,6 +176,7 @@ export function openTapsView(ctx: AppContext, o: TapsTask, closed: () => void): 
   }
   function begin() {
     taps = [];
+    guarding();
     exact = false;
     skipTo = -Infinity;
     began = false;
@@ -213,6 +216,8 @@ export function openTapsView(ctx: AppContext, o: TapsTask, closed: () => void): 
   }
   function drawCount() {
     const n = taps.length;
+    unask(); // tapping on: not leaving
+    guarding();
     oneBtn.disabled = backBtn.disabled = !n;
     pad.classList.toggle("one", n > 0 && beatOf(n - 1) === 1);
     drawPlace();
@@ -251,7 +256,7 @@ export function openTapsView(ctx: AppContext, o: TapsTask, closed: () => void): 
     h("div", { class: "fv-reshead" }, o.old && which.el, summary, repaired, edited),
     preview,
     h("div", { class: "fv-resacts" },
-      h("div", { class: "fv-acts" }, keepBtn, btn("tap-old", o.old ? t("Keep the old one") : t("Close"), () => me.close())),
+      h("div", { class: "fv-acts" }, keepBtn, btn("tap-old", o.old ? t("Keep the old one") : t("Close"), () => close())),
       h("div", { class: "fv-acts" }, time2, bars.el, exactBtn),
       h("div", { class: "fv-acts" }, againBtn)));
 
@@ -325,13 +330,14 @@ export function openTapsView(ctx: AppContext, o: TapsTask, closed: () => void): 
     const ok = await o.keep(take).catch((e) => { console.error("[taps]", e); return false; });
     keeping = keepBtn.disabled = false;
     toast(ok ? t("The score is changed. The playing itself is as it was.") : t("The recording could not be saved."));
-    if (ok && !dead) me.close();
+    if (ok && !dead) close();
   }
 
   // ---- the page ----
   const title = h("strong", { class: "fv-tt", role: "status" });
-  const top = h("div", { class: "fv-top" }, iconBtn("close", t("Close"), "tap-close", () => me.close()), h("div", { class: "fv-names" }, title));
-  const root = h("div", { class: "fv-record fv-taps", role: "dialog", "aria-label": t("Tap the beats") }, top, choose, pad, foot, result);
+  const top = h("div", { class: "fv-top" }, iconBtn("close", t("Close"), "tap-close", () => leave()), h("div", { class: "fv-names" }, title));
+  const ask = h("p", { class: "confirm-ask", role: "alert", "data-out": "tap-ask", hidden: true });
+  const root = h("div", { class: "fv-record fv-taps", role: "dialog", "aria-label": t("Tap the beats") }, top, ask, choose, pad, foot, result);
   root.dataset.view = "taps";
   function state(s: "choose" | "tap" | "writing" | "done") {
     root.dataset.state = s;
@@ -342,6 +348,53 @@ export function openTapsView(ctx: AppContext, o: TapsTask, closed: () => void): 
     setText(title, s === "writing" ? t("Writing the score…") : s === "done" ? t("The new score") : t("Tap the beats"));
   }
 
+  // A layer cannot refuse to close, so while there are taps to lose one more lies over the view: back and Esc close that
+  // one, which asks; the next closes the view.
+  let guard: Layer | null = null;
+  let asked = 0; // when (0: not asked)
+  let askTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The state or the number of taps changed. */
+  function guarding() {
+    const lose = !dead && taps.length > LEAST;
+    if (!lose) unask();
+    if (lose && !asked) hold();
+    else if (!lose) quietly(() => guard?.close());
+  }
+  function hold() {
+    guard ??= openLayer(() => {
+      guard = null;
+      if (!silent) leave();
+    });
+  }
+  let silent = false; // the guard closes without asking
+  function quietly(run: () => void) {
+    silent = true;
+    run();
+    silent = false;
+  }
+  const close = () => quietly(() => me.close());
+  function unask() {
+    clearTimeout(askTimer);
+    asked = 0;
+    ask.hidden = true;
+  }
+  function leave() {
+    const now = Date.now();
+    if (taps.length <= LEAST || (asked && now - asked >= CONFIRM.gapMs)) return close();
+    if (!asked) {
+      asked = now;
+      pause();
+      ask.hidden = false;
+      setText(ask, t("Leave without the new score? Your {n} taps are lost. Do it once more to leave.", { n: taps.length }));
+      clearTimeout(askTimer);
+      askTimer = setTimeout(() => { unask(); guarding(); }, CONFIRM.ms);
+    }
+    // a key held down or a double tap is not two decisions: back and Esc still meet the guard for that long
+    const rest = CONFIRM.gapMs - (now - asked);
+    if (rest <= 0) return quietly(() => guard?.close());
+    setTimeout(() => { if (asked && !dead) hold(); }); // not while the layers are being closed
+    setTimeout(() => { if (asked) quietly(() => guard?.close()); }, rest);
+  }
   const pause = () => { if (root.dataset.state === "tap") { waiting = null; player.pause(); drawPlay(); } };
   const onHide = () => { if (document.hidden) pause(); };
   ctx.midi.addEventListener("midi", onMidi);
@@ -355,6 +408,7 @@ export function openTapsView(ctx: AppContext, o: TapsTask, closed: () => void): 
   });
   const me = mountView(root, () => {
     dead = true;
+    clearTimeout(askTimer);
     run++;
     drawing?.abort();
     halt();
@@ -369,5 +423,5 @@ export function openTapsView(ctx: AppContext, o: TapsTask, closed: () => void): 
   drawChoice();
   state("choose");
   startBtn.focus({ preventScroll: true });
-  return { root, get open() { return me.open; }, close: () => me.close() };
+  return { root, get open() { return me.open; }, close };
 }

@@ -3,6 +3,7 @@
 import { getLang, t } from "../../i18n.ts";
 import { RECENT_KEY, fetchCatalog, fetchPiece, loadIds, pushRecent, saveIds } from "../../score/library.ts";
 import { ScoreFileError, checkScore, readScoreFile, scoreTitle } from "../../score/mxl.ts";
+import { toSmf } from "../../score/capture.ts";
 import { ScoreTooLongError } from "../../score/transcribe.ts";
 import type { LastScore } from "../../state/lastscore.ts";
 import { recordings } from "../../state/recordings.ts";
@@ -12,25 +13,44 @@ import { importRead } from "../importpictures.ts";
 import { scoreFileProblem } from "../musicimport.strings.ts";
 import { songFileScore } from "../recscore.ts";
 import type { ScoreSource } from "../scorerec.ts";
+import { barCount } from "./exports.ts";
 import { recover } from "./keep.ts";
 import { dropOldEntries } from "./layers.ts";
 import { toast } from "./parts.ts";
 import { openRecordView, type RecordView } from "./record.ts";
 import { addEditStrings } from "./edit.strings.ts";
-import { importCorrected, shownTake, stillToCheck } from "./edited.ts";
+import { forgetLate, importCorrected, shownTake, stillToCheck } from "./edited.ts";
 import { addRecStrings } from "./strings.ts";
 import { addTapStrings } from "./taps.strings.ts";
 import { openTapsView, type TapsView } from "./taps.ts";
 import { openScoreView, type ScoreDoc, type ScoreView } from "./view.ts";
-import { keepTake, rewriteStored, storedSource, storedTake, writeDownAsync } from "./written.ts";
+import { keepTake, rewriteStored, storedSource, writeDownAsync, type Take } from "./written.ts";
 
 /** Why it cannot be shown: a text for the reader. */
 class Say extends Error {}
 
 async function fromSource(src: ScoreSource, busy: () => void): Promise<ScoreDoc> {
   const w = await writeDownAsync(src, busy);
-  return { xml: checkScore(w.xml), title: w.title, written: w, keep: recordings() ? async () => (await keepTake(w).catch(() => null))?.id ?? null : undefined };
+  return { xml: checkScore(w.xml), title: w.title, written: w, keep: keeping(async () => w) };
 }
+/** Into the app's recordings, with what was corrected. */
+const keeping = (take: () => Promise<Take>): ScoreDoc["keep"] => (recordings() ? async (c) => {
+  try {
+    return (await keepTake(await take(), c))?.id ?? null;
+  } catch (e) {
+    console.error("[recordings]", e);
+    return null;
+  }
+} : undefined);
+/** A corrected score of a song file: `of` is what it was written down as at first, which stays the way back. */
+function ofSource(src: ScoreSource, of: string): Pick<ScoreDoc, "written" | "keep"> {
+  const { title, rec } = src;
+  return { written: { title, xml: of, smf: src.smf ?? toSmf(rec) }, keep: keeping(async () => {
+    const w = await writeDownAsync(src);
+    return { ...w, xml: of, info: { ...w.info, bars: barCount(of) } };
+  }) };
+}
+const SONG = /\.(midi?|kso)$/i;
 
 /** What `e` says to the reader. */
 function whyNot(e: unknown): string {
@@ -41,20 +61,23 @@ function whyNot(e: unknown): string {
 }
 
 /** `busy`: it takes a while, the score is being written down */
-async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
+async function read(o: ScoreOpen, busy: () => void, again: () => void): Promise<ScoreDoc> {
   const last = (kind: LastScore["kind"], id: string | undefined) => (id === undefined ? undefined : { kind, id });
+  let unread: (() => void) | undefined;
   const fixed = o.kind === "source" || o.kind === "file" ? await importCorrected(o.kept).catch((e) => {
     console.warn("[score]", e);
-    toast(t("Your corrections could not be read. This is the score as it was at first."), 8000);
+    toast(t("Your corrections could not be read. This is the score as it was at first."), 8000, { label: t("Open it again"), run: again });
+    unread = again;
     return undefined;
   }) : undefined;
   if (fixed && (o.kind === "source" || o.kind === "file")) {
     const file = o.kind === "file" ? o : null;
-    return { xml: checkScore(fixed.xml), of: fixed.of, title: nameOf(o), check: stillToCheck(file?.check, fixed), ...file?.from, bar: o.bar, last: last("import", o.kept) };
+    const s = o.kind === "source" ? o.source : SONG.test(o.name) ? songFileScore(o.name, o.data) : "";
+    return { ...(typeof s !== "string" && ofSource({ ...s, title: file?.title || s.title }, fixed.of)), xml: checkScore(fixed.xml), of: fixed.of, title: nameOf(o), check: stillToCheck(file?.check, fixed), ...file?.from, bar: o.bar, last: last("import", o.kept) };
   }
   if (o.kind === "source") {
     if (!o.source.rec.notes.length) throw new Say(t("The file has no notes."));
-    return { ...(await fromSource(o.source, busy)), bar: o.bar, last: last("import", o.kept) };
+    return { ...(await fromSource(o.source, busy)), bar: o.bar, unread, last: last("import", o.kept) };
   }
   if (o.kind === "recording") {
     const w = await shownTake(o.id, busy).catch((e) => { throw new Say((e as Error).message); });
@@ -63,8 +86,8 @@ async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
     return { xml, title: w.title, written: w, of: w.of, bar: o.bar, last: last("recording", o.id) };
   }
   if (o.kind === "file") {
-    const from = { bar: o.bar, last: last("import", o.kept) };
-    if (/\.(midi?|kso)$/i.test(o.name)) {
+    const from = { bar: o.bar, unread, last: last("import", o.kept) };
+    if (SONG.test(o.name)) {
       const s = songFileScore(o.name, o.data);
       if (typeof s === "string") throw new Say(s);
       return { ...(await fromSource(o.title ? { ...s, title: o.title } : s, busy)), ...from };
@@ -120,8 +143,8 @@ export function createFullViews(ctx: AppContext): FullViews {
       if (record?.recording) return toast(t("Stop the recording first."));
       closeAll();
       const v = show(nameOf(o));
-      void read(o, () => { if (v.open) v.say(t("Writing the score…")); }).then((doc) => {
-        if (doc.last?.kind === "import") importRead(doc.last.id, doc.xml);
+      void read(o, () => { if (v.open) v.say(t("Writing the score…")); }, () => ctx.views?.openScore(o)).then((doc) => {
+        if (doc.last?.kind === "import" && !doc.unread) importRead(doc.last.id, doc.xml);
         return v.open ? v.show(doc) : undefined;
       }).catch((e) => failed(v, e));
     },
@@ -140,7 +163,11 @@ export function createFullViews(ctx: AppContext): FullViews {
         if (!s) return void toast(t("This recording is no longer here."));
         if (!s.src.rec.notes.length) return void toast(t("The file has no notes."));
         closeAll(); // another view may have opened meanwhile
-        const v = openTapsView(ctx, { ...s, keep: (take) => rewriteStored(id, take) }, () => { if (taps === v) taps = null; });
+        const v = openTapsView(ctx, { ...s, keep: async (take) => {
+          const ok = await rewriteStored(id, take);
+          if (ok) forgetLate("recording", id);
+          return ok;
+        } }, () => { if (taps === v) taps = null; });
         taps = v;
       }).catch((e) => {
         console.error("[taps]", e);

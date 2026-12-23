@@ -26,6 +26,8 @@ export interface EditHost {
   play(): void;
   /** the score has another text now, or an entry of its own */
   changed(): void;
+  /** its entry holds another score now: show that one */
+  reload(): void;
   /** on or off */
   toggled(on: boolean): void;
 }
@@ -212,6 +214,7 @@ export function editMode(o: EditHost): EditMode {
       kept = keeper(d, {
         adopted: () => o.changed(),
         failed: (e) => toast(t("The corrections could not be saved: {why}", { why: e.message }), 8000, { label: t("Try again"), run: () => k.again() }),
+        changed: () => { layer?.close(); o.reload(); },
       });
       const k = kept;
       score = s;

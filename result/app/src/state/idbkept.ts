@@ -10,6 +10,9 @@
 const INFO = "info";
 const DATA = "data";
 
+/** Something else was put there meanwhile (another window): nothing was written over it. */
+export class ChangedError extends Error {}
+
 export interface KeptInfo { id: string; title: string; created: number }
 /** The texts of the failures; `held`: another window of the app keeps the database from being opened. */
 export interface KeptWords { none(): string; blocked(e: string): string; full(): string; gone(): string; held(): string }
@@ -22,8 +25,9 @@ export interface KeptStore<I extends KeptInfo, D extends object> {
   rename(id: string, title: string): Promise<void>;
   /** some of what the list shows; rejects when it is gone */
   note(id: string, part: Partial<Omit<I, "id">>): Promise<void>;
-  /** some of the contents, the rest stays (undefined takes a part away); rejects when it is gone. The list is the same. */
-  patch(id: string, part: Partial<D>): Promise<void>;
+  /** some of the contents, the rest stays (undefined takes a part away); rejects when it is gone. The list is the same.
+   *  `ok`: may it be written over what is there now? If not: ChangedError. */
+  patch(id: string, part: Partial<D>, ok?: (now: D) => boolean): Promise<void>;
   /** other contents under the same id; rejects when it is gone */
   replace(id: string, info: Omit<I, "id">, data: D): Promise<void>;
   remove(id: string): Promise<void>;
@@ -171,16 +175,18 @@ export function keptStore<I extends KeptInfo, D extends object>(idb: IDBFactory 
       changed();
       if (!found) throw new Error(say.gone());
     },
-    async patch(id, part) {
-      const found = await tx<boolean>("readwrite", [DATA], (s, box) => {
+    async patch(id, part, ok) {
+      const at = await tx<"gone" | "other" | "done">("readwrite", [DATA], (s, box) => {
         const r = s(DATA).get(id) as IDBRequest<D | undefined>;
         r.onsuccess = () => {
           if (!r.result) return;
-          box.v = true;
+          if (ok && !ok(r.result)) return void (box.v = "other");
+          box.v = "done";
           s(DATA).put({ ...r.result, ...part });
         };
-      }, false);
-      if (!found) throw new Error(say.gone());
+      }, "gone");
+      if (at === "gone") throw new Error(say.gone());
+      if (at === "other") throw new ChangedError("changed meanwhile");
     },
     async replace(id, info, data) {
       const found = await tx<boolean>("readwrite", [INFO, DATA], (s, box) => {

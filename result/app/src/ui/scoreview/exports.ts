@@ -13,7 +13,8 @@ export async function exportFile(w: Written, kind: "xml" | "mid"): Promise<strin
   return saveMessage(name, r);
 }
 
-export const exportNames = () => ({ xml: t("Sheet music (MusicXML)"), mid: t("MIDI file") });
+/** `corrected`: the MIDI file has the score's notes then, not the playing. */
+export const exportNames = (corrected = false) => ({ xml: t("Sheet music (MusicXML)"), mid: corrected ? t("MIDI of the corrected score") : t("MIDI file") });
 
 /** Bars drawn in a MusicXML score (the parts have the same number). */
 export function barCount(xml: string): number {
