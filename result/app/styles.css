@@ -96,7 +96,7 @@ header[data-phase="ready"] #connect { color: var(--dim); background: transparent
 [data-offline] { cursor: not-allowed; }
 #standby-note { display: none; }
 /* over a full view (score, recording) the notices stay on top of it */
-body.fullview-open #notices { position: fixed; left: 0; right: 0; top: 0; z-index: 250; }
+body.fullview-open #notices { position: fixed; left: 0; right: 0; top: 0; z-index: 250; background: var(--bg); }
 body.fullview-open #standby-note { display: flex; }
 body.fullview-open #notices > p.muted { background: var(--s2); }
 

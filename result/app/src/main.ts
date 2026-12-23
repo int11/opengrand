@@ -435,12 +435,15 @@ function attachSession(s: PianoSession): void {
 // on), then shows one line. Called by the connection
 // manager at the first contact of a session (ready: the phase "waking" until this ends; or displaced while
 // connecting — 19 00 / 19 02 answer on any port, the panel holding the binding does not matter).
+let wakeTimer: ReturnType<typeof setTimeout> | undefined;
 function autoWake(s: PianoSession): Promise<void> | null {
   wakeNote.hidden = true;
   if (kwmShell || embedded || !ctx.settings.autoWake) return null;
   return wakeOnConnect(s).then((woke) => {
     if (!woke || session !== s) return;
     tell(wakeNote, () => t("Woke the piano from standby."));
+    clearTimeout(wakeTimer);
+    wakeTimer = setTimeout(() => { wakeNote.hidden = true; }, 6000);
     btAudio.refresh();
     power.refresh();
     if (current === "settings") show(current); // the power card shows the new state
