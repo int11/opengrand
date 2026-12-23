@@ -9,6 +9,9 @@
   background: #000; color: var(--fink); font-size: calc(16 * var(--u)); line-height: 1.4; outline: none;
   -webkit-user-select: none; user-select: none;
 }
+/* the tab under the view keeps its place but not its scroll bar, which would stand beside the paper's own (before Chrome
+   105 it stays) */
+html:has(> .fv) { overflow: hidden; }
 @media (min-width: 900px) and (min-height: 700px) and (pointer: coarse) { .fv, .fv-toast { --u: calc(1.2px * var(--ui-scale, 1)); } }
 .fv *, .fv-toast { box-sizing: border-box; }
 .fv button, .fv select, .fv input { font: inherit; color: inherit; min-width: 0; }
