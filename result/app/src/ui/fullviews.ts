@@ -4,7 +4,14 @@
 import type { ScoreSource } from "./scorerec.ts";
 
 /** A drawn bar (0-based) that was probably read wrong from a picture, under its printed number (import/omrclean.ts). */
-export interface BarCheck { bar: number; number: number | string; why: "long" | "short" | "key" | "pitch" }
+export interface BarCheck {
+  bar: number;
+  number: number | string;
+  why: "long" | "short" | "key" | "pitch" | "octave" | "double" | "trimmed";
+  /** where on paper: page of the file and line on it, both from 1 */
+  page?: number;
+  line?: number;
+}
 
 /** `bar`: start there (0-based index of the drawn bar) */
 export type ScoreOpen =

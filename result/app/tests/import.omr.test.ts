@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 Object.assign(globalThis, { DOMParser: dom.window.DOMParser, XMLSerializer: dom.window.XMLSerializer });
 const O = await import("../src/import/omr.ts");
 const { sheetImport, homrSteps } = await import("../src/import/omrpanel.ts");
+const { whyText } = await import("../src/ui/scoreview/checkbar.ts");
 const { _setSaverForTests } = await import("../src/ui/savefile.ts");
 const i18n = await import("../src/i18n.ts");
 
@@ -138,6 +139,22 @@ test("screen: put pages in order, read, tap a bar to check, open, save", async (
   assert.deepEqual(names(p), []);
 });
 
+test("screen: a score with many doubtful bars is said to need correcting first, one with a few is not", async () => {
+  const text = async (...lens: number[]) => {
+    const p = sheetImport({ onOpen: () => {} });
+    await tick();
+    p.add([{ name: "a.pdf", data: PDF }]);
+    q(p, "[data-act=omr-read]").click();
+    await tick();
+    runs.at(-1)!.end(ok(...lens));
+    await tick();
+    return p.el.textContent!;
+  };
+  const good = Array<number>(20).fill(4);
+  assert.match(await text(...good, 3, 5, 3, 5), /Check 4 of them.*That is a lot/);
+  assert.doesNotMatch(await text(...good, 3, 5), /That is a lot/);
+});
+
 test("screen: cancel keeps the pages; a failure shows the reader's words; leaving stops the reader", async () => {
   const p = sheetImport({ onOpen: () => {} });
   await tick();
@@ -170,7 +187,7 @@ test("screen: every text has Japanese and Korean", async () => {
       await tick();
       if (place !== "run") continue;
       p.add([{ name: "a.pdf", data: PDF }, { name: "b.pdf", data: PDF }]);
-      for (const error of ["cancelled", "busy", "badtype", "toobig", "badinput", "timeout", "nooutput", "failed"]) {
+      for (const error of ["cancelled", "busy", "badtype", "toobig", "badinput", "timeout", "nooutput", "bigpage", "failed"]) {
         q(p, "[data-act=omr-read]").click();
         await tick();
         for (const s of [{ stage: "download" }, { stage: "tidy" }, { stage: "read", page: 1 }, { stage: "read", page: 1, pages: 2 }]) for (const cb of say) cb({ job: runs[runs.length - 1].job, ...s });
@@ -179,10 +196,38 @@ test("screen: every text has Japanese and Korean", async () => {
       }
       q(p, "[data-act=omr-read]").click();
       await tick();
-      runs[runs.length - 1].end(ok(4, 3, 4, 5));
+      const end = new TextDecoder().decode(xml(4, 3, 5)).replace("</measure></part>", `<barline location="right"><bar-style>light-heavy</bar-style></barline></measure></part>`);
+      runs[runs.length - 1].end({ ok: true, outputs: [{ name: "1", data: new TextEncoder().encode(end), page: 1 }, { name: "3", data: xml(4), page: 3 }], missing: [2] });
       await tick();
       assert.ok(q(p, ".omr-bars"));
+      for (const why of ["long", "short", "key", "pitch", "octave", "double", "trimmed"] as const) whyText(why);
     }
     assert.deepEqual(i18n.untranslated(lang), []);
   }
+});
+
+test("a PDF with pages far larger than paper is refused before the reader runs out of memory", async () => {
+  const pdf = (w: number, h: number) => new TextEncoder().encode(`%PDF-1.5\n1 0 obj <</Type /Page /MediaBox [0 0 ${w} ${h}]>> endobj\n`);
+  assert.equal(Math.round(await O.pageDots(pdf(595, 842)) / 1e5), 87, "A4 at 300 dpi: 8.7 million dots");
+  await assert.rejects(O.convertSheet({ name: "wide.pdf", data: pdf(3060, 3960) }), code("bigpage"));
+  assert.equal(runs.length, 0);
+  // the page list packed in an object stream, with the line end that writers put before "endstream"
+  const packed = new Uint8Array(await new Response(new Blob([`5 0 <</Type/Page/MediaBox[ 0 0 3060 3960 ]>>`]).stream().pipeThrough(new CompressionStream("deflate"))).arrayBuffer());
+  const enc = (s: string) => new TextEncoder().encode(s);
+  const b = new Uint8Array(await new Blob([enc(`%PDF-1.5\n4 0 obj <</Type/ObjStm/N 1/First 4/Filter/FlateDecode/Length ${packed.length}>>stream\r\n`), packed, enc("\r\nendstream endobj")]).arrayBuffer());
+  assert.ok(await O.pageDots(b) > 200e6);
+  assert.equal(await O.pageDots(PDF), 0, "no size found: let the reader try");
+});
+
+test("screen: a page nothing was read on, another piece, and where on paper a bar is", async () => {
+  const p = sheetImport({ onOpen: () => {} });
+  await tick();
+  p.add([{ name: "a.pdf", data: PDF }]);
+  q(p, "[data-act=omr-read]").click();
+  await tick();
+  const end = new TextDecoder().decode(xml(4, 4)).replace("</measure></part>", `<barline location="right"><bar-style>light-heavy</bar-style></barline></measure></part>`);
+  runs[0].end({ ok: true, outputs: [{ name: "p1", data: new TextEncoder().encode(end), page: 1 }, { name: "p3", data: xml(4, 3, 4), page: 3 }], missing: [2] });
+  await tick();
+  assert.deepEqual([...p.el.querySelectorAll(".omr-notes li")].map((e) => e.textContent), ["Nothing was read on page 2. Its bars are missing.", "Another piece or movement seems to start at bar 3."]);
+  assert.deepEqual([...p.el.querySelectorAll(".omr-bars button")].map((b) => b.textContent), ["Bar 4 (page 3, line 1)too short"]);
 });

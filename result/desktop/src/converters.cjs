@@ -13,7 +13,10 @@
 //   override  environment variable with the full path of the program
 //   args      (input names, output folder) => arguments; the working directory is the output folder
 //   output    pattern of the result files
-//   progress  (line, state) => progress or null; reads one line the program printed. `state` lives as long as the job and starts as { files: count }
+//   progress  (line, state) => progress or null; reads one line the program printed. `state` lives as long as the job and
+//             starts as { files: count }. It may set state.ready = { name, page }: the result of one page, which is kept
+//             even if the program joins or deletes it later
+//   rest      (state) => inputs still to be read after the program failed on one page, or [] (optional)
 "use strict";
 
 const childProcess = require("node:child_process");
@@ -22,7 +25,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const PREFIX = "opengrand-conv-";
-const LIMITS = { files: 60, fileBytes: 100 << 20, totalBytes: 300 << 20, outputs: 60, outputBytes: 64 << 20, outputTotal: 128 << 20, graceMs: 3000, idleMs: 15 * 60_000, totalMs: 120 * 60_000 };
+const LIMITS = { files: 60, fileBytes: 100 << 20, totalBytes: 300 << 20, outputs: 300, outputBytes: 64 << 20, outputTotal: 128 << 20, restarts: 3, graceMs: 3000, idleMs: 15 * 60_000, totalMs: 120 * 60_000 };
 
 const starts = (...sig) => (b) => sig.every((v, i) => v === null || b[i] === v);
 const TYPES = {
@@ -50,8 +53,15 @@ const CONVERTERS = {
     progress(line, s) {
       let m;
       if (/^Downloading \d+ models/.test(line)) return { stage: "download" };
-      if ((m = /^Merging (\d+) files/.exec(line))) s.pages = +m[1];
-      else if (/^Processing /.test(line)) (s.page = (s.page ?? 0) + 1), (s.done = 0), (s.staves = 0);
+      if ((m = /^Merging (\d+) files(.*)/.exec(line))) {
+        s.pages ??= +m[1]; // a restart after a failed page names the rest only
+        s.names ??= [...m[2].matchAll(/'([\w.-]+)'/g)].map((x) => x[1]); // the pages of a PDF have become pictures
+      } else if ((m = /^Processing (.*)/.exec(line))) (s.page = s.names?.includes(m[1]) ? s.names.indexOf(m[1]) + 1 : (s.page ?? 0) + 1), (s.done = 0), (s.staves = 0);
+      else if (/^Finished parsing \d+ staves/.test(line)) {
+        const n = s.names?.[s.page - 1];
+        if (n) s.ready = { name: n.replace(/\.\w+$/, ".musicxml"), page: s.page };
+        return null;
+      }
       else if ((m = /^Systems after the repair of the layout: \[([\d, ]*)\]/.exec(line))) s.staves = m[1].split(",").reduce((a, v) => a + (+v || 0), 0);
       else if (/^Inference Time Tromr/.test(line)) s.done++;
       else return null;
@@ -60,6 +70,8 @@ const CONVERTERS = {
       const part = s.staves ? 0.2 + 0.8 * Math.min(1, s.done / s.staves) : 0;
       return { stage: "read", page: s.page, pages: s.pages, frac: s.pages ? (s.page - 1 + part) / s.pages : undefined };
     },
+    // homr gives up on the whole file when one page fails; the pictures of the pages are still there
+    rest: (s) => (s.names?.length === s.pages && s.page ? s.names.slice(s.page) : []),
   },
   audiveris: {
     kind: "sheet",
@@ -187,7 +199,7 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
     return out;
   }
 
-  /** { ok: true, outputs: [{ name, data }] } or { ok: false, error, detail }; never rejects. */
+  /** { ok: true, outputs: [{ name, data, page? }], pages?, missing? } (`missing`: pages nothing was read on) or { ok: false, error, detail }; never rejects. */
   async function run(jobId, id, files, onProgress = () => {}) {
     const fail = (error, detail = "") => ({ ok: false, error, detail });
     if (typeof jobId !== "string" || !/^[\w-]{1,64}$/.test(jobId)) return fail("badinput");
@@ -211,8 +223,23 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
         names.push(n);
       }
       if (me.stop) return fail(me.stop);
-      const code = await new Promise((resolve, reject) => {
-        const child = childProcess.spawn(program, conv.args(names, dir), {
+      const state = { files: names.length };
+      const kept = new Map(); // page -> name of its result
+      const keep = ({ name, page }) => {
+        const own = `page${String(page).padStart(4, "0")}.kept`;
+        try {
+          fs.linkSync(path.join(dir, name), path.join(dir, own)); // the program's own file may go or change its content
+        } catch {
+          try {
+            fs.copyFileSync(path.join(dir, name), path.join(dir, own));
+          } catch {
+            return;
+          }
+        }
+        kept.set(page, own);
+      };
+      const once = (inputs) => new Promise((resolve, reject) => {
+        const child = childProcess.spawn(program, conv.args(inputs, dir), {
           cwd: dir,
           env: { ...env, PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" },
           shell: false,
@@ -220,7 +247,6 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
           detached: platform !== "win32", // a process group of its own, so that cancel reaches its children
           stdio: ["ignore", "pipe", "pipe"],
         });
-        const state = { files: names.length };
         // The program is over when it exits. "close" waits for its output to end as well, and something it started may
         // hold that open for ever: after a moment that is stopped and no longer waited for. The same after a kill.
         let last = null;
@@ -246,6 +272,7 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
           tail.push(l.slice(0, 300));
           if (tail.length > 12) tail.shift();
           const p = conv.progress(l, state);
+          if (state.ready) keep(state.ready), delete state.ready;
           if (p && !me.stop) onProgress({ job: jobId, ...p });
         };
         for (const s of [child.stdout, child.stderr]) {
@@ -269,7 +296,21 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
           /* not allowed: normal priority */
         }
       });
-      if (me.stop) return fail(me.stop);
+      let code = await once(names);
+      for (let n = 0, rest; !me.stop && code !== 0 && n < limits.restarts && (rest = conv.rest?.(state) ?? []).length; n++) {
+        log(`converters: ${id}: failed on page ${state.page}, going on with the next`);
+        code = await once(rest);
+      }
+      if (me.stop && !(me.stop === "timeout" && kept.size)) return fail(me.stop); // out of time: the pages read so far count
+      if (kept.size) {
+        // page by page: the caller learns which page a bar is on and which pages gave nothing
+        const pages = Math.max(state.pages ?? 0, ...kept.keys());
+        const outputs = await collect(dir, { output: /^page\d+\.kept$/ });
+        if (!outputs) return fail("failed", "The result is too large.");
+        for (const o of outputs) o.page = +/\d+/.exec(o.name)[0];
+        const got = new Set(outputs.map((o) => o.page));
+        return { ok: true, outputs, exitCode: code, pages, missing: Array.from({ length: pages }, (_, i) => i + 1).filter((p) => !got.has(p)) };
+      }
       const outputs = await collect(dir, conv);
       if (!outputs) return fail("failed", "The result is too large.");
       // a result counts even with an exit code: Audiveris reports trouble on one page that way

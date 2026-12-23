@@ -8,7 +8,7 @@ import { t } from "../i18n.ts";
 import { clear, h } from "../ui/dom.ts";
 import type { BarCheck } from "../ui/fullviews.ts";
 import type { Work } from "../ui/importjobs.ts";
-import { whyText } from "../ui/scoreview/checkbar.ts";
+import { placeText, whyText } from "../ui/scoreview/checkbar.ts";
 import { saveBytes } from "../ui/savefile.ts";
 import { convertSheet, omrPlace, omrTools, OmrError, SUSPECT, sheetTitle, type OmrErrorCode, type OmrProgress, type OmrTool, type OmrWarning, type SheetFile } from "./omr.ts";
 
@@ -33,6 +33,8 @@ const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.bmp,application/pdf,image/*";
 const AUDIVERIS_URL = "https://github.com/Audiveris/audiveris/releases";
 /** How many bars the list names before it says "and more" */
 const BARS_MAX = 40;
+/** Above this share of doubtful bars the reading is too poor to play from (real PDFs: good ones 0-8 %, poor ones from 16 %). */
+const MANY = 0.12;
 
 /** What to type to install homr (uv brings its own Python). */
 export function homrSteps(windows: boolean): string[] {
@@ -48,6 +50,7 @@ function errorText(code: OmrErrorCode): string {
     case "busy": return t("Another file is still being converted.");
     case "badtype": return t("This file is not a PDF or a picture this app can read.");
     case "toobig": return t("The files are too large (100 MB each, 300 MB together).");
+    case "bigpage": return t("The pages of this PDF are far larger than paper, which takes too much memory. Print it to a new PDF in A4 size and choose that.");
     case "badinput": return t("Pick up to 60 files.");
     case "timeout": return t("The reader stopped answering, so it was ended.");
     case "nooutput":
@@ -73,10 +76,12 @@ function noteLines(ws: OmrWarning[]): string[] {
     if (w.kind === "time-added") out.push(t("No time signature was read at bar {n}. {s} fits the bars.", { n: w.number ?? 1, s: w.time ?? "" }));
     if (w.kind === "time-changed") out.push(t("The time signature at bar {n} did not fit the bars. Changed to {s}.", { n: w.number ?? 1, s: w.time ?? "" }));
     if (w.kind === "one-staff") out.push(t("Only one staff was found, so both hands are not told apart."));
+    if (w.kind === "page") out.push(t("Nothing was read on page {n}. Its bars are missing.", { n: w.page ?? 0 }));
+    if (w.kind === "piece") out.push(t("Another piece or movement seems to start at bar {n}.", { n: w.number ?? 1 }));
+    if (w.kind === "aside") out.push(t("A small extra staff with another version of a few bars was left out."));
     if (w.kind === "parts") out.push(t("More than one instrument was found."));
   }
-  if (bars("triplets")) out.push(t("Read as triplets to fit the bar: {bars}", { bars: bars("triplets") }));
-  if (bars("trimmed")) out.push(t("Extra rests taken out: {bars}", { bars: bars("trimmed") }));
+  if (bars("triplets")) out.push(t("Read as triplets or other tuplets to fit the bar: {bars}", { bars: bars("triplets") }));
   return out;
 }
 
@@ -181,6 +186,7 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
       said,
       detail ? h("details", { class: "omr-detail" }, h("summary", {}, t("Details")), h("pre", {}, detail)) : null,
       files.length ? h("button", { type: "button", class: "primary big", "data-act": "omr-read", onclick: () => void read() }, t("Read the score")) : null,
+      h("p", { class: "muted" }, t("Clean prints of easy to middling pieces read best. Dense concert pieces and old scans need correcting afterwards.")),
       files.length ? h("p", { class: "muted" }, t("A page takes about half a minute on a fast PC, longer on others. You can keep using the app.")) : null);
   };
 
@@ -223,18 +229,19 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
     const name = `${sheetTitle(files) || "score"}.musicxml`;
     const seen = new Set<number>();
     const look = ws.filter((w) => w.bar !== undefined && SUSPECT.includes(w.kind) && !seen.has(w.bar) && !!seen.add(w.bar));
-    const check = look.map((w): BarCheck => ({ bar: w.bar!, number: w.number ?? w.bar! + 1, why: w.kind as BarCheck["why"] }));
+    const check = look.map((w): BarCheck => ({ bar: w.bar!, number: w.number ?? w.bar! + 1, why: w.kind as BarCheck["why"], ...(w.page && w.line ? { page: w.page, line: w.line } : {}) }));
     const out: ReadSheet = { name, data: new TextEncoder().encode(xml), ...(check.length ? { check } : {}) };
     const notes = noteLines(ws);
     const state = h("p", { class: "omr-status", role: "status" });
     show(
       h("h3", { tabindex: "-1" }, sheetTitle(files)),
       lead(look.length ? t("{n} bars read. Check {m} of them against the paper.", { n: bars, m: look.length }) : t("{n} bars read. Nothing stood out.", { n: bars })),
+      look.length > 3 && look.length > bars * MANY ? h("p", { class: "omr-lead" }, t("That is a lot. Scores with many notes at once, small notes or tuplets read badly. Correct this one before you play from it.")) : null,
       look.length ? h("ul", { class: "omr-bars" }, ...check.slice(0, BARS_MAX).map((w) => h("li", {},
-        h("button", { type: "button", "data-bar": w.bar, onclick: () => deps.onOpen(out, w.bar) }, h("b", {}, t("Bar {n}", { n: w.number })), h("span", {}, whyText(w.why)))))) : null,
+        h("button", { type: "button", "data-bar": w.bar, onclick: () => deps.onOpen(out, w.bar) }, h("b", {}, placeText(w)), h("span", {}, whyText(w.why)))))) : null,
       look.length > BARS_MAX ? h("p", { class: "muted" }, t("and {n} more", { n: look.length - BARS_MAX })) : null,
       notes.length ? h("ul", { class: "omr-notes" }, ...notes.map((s) => h("li", {}, s))) : null,
-      h("p", { class: "muted" }, t("Only wrong lengths and odd key changes are found this way. A single wrong pitch is not, so play it through once.")),
+      h("p", { class: "muted" }, t("Not every mistake is found this way, above all single wrong notes. Play it through once with the paper beside it.")),
       h("div", { class: "omr-act" },
         h("button", { type: "button", class: "primary", "data-act": "omr-open", onclick: () => deps.onOpen(out) }, t("Open the score")),
         h("button", { type: "button", "data-act": "omr-save", onclick: async () => {

@@ -25,7 +25,7 @@ export interface OmrProgress {
 export interface OmrTool { id: string; name: string; found: boolean }
 
 export type OmrErrorCode =
-  | "unavailable" | "notfound" | "busy" | "badinput" | "badtype" | "toobig"
+  | "unavailable" | "notfound" | "busy" | "badinput" | "badtype" | "toobig" | "bigpage"
   | "cancelled" | "timeout" | "failed" | "nooutput" | "empty";
 
 export class OmrError extends Error {
@@ -50,7 +50,7 @@ export interface OmrOptions {
 interface ConverterBridge {
   list(): Promise<{ id: string; kind: string; accept: string[]; found: boolean }[]>;
   run(job: string, id: string, files: { data: Uint8Array }[]): Promise<
-    { ok: true; outputs: { name: string; data: Uint8Array }[] } | { ok: false; error: string; detail?: string }>;
+    { ok: true; outputs: { name: string; data: Uint8Array; page?: number }[]; missing?: number[] } | { ok: false; error: string; detail?: string }>;
   cancel(job: string): void;
   onProgress(cb: (p: OmrProgress & { job: string }) => void): () => void;
 }
@@ -112,6 +112,33 @@ export function sheetTitle(files: { name: string }[]): string {
   return (files[0]?.name ?? "").replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "").trim();
 }
 
+/** The readers draw a PDF at 300 dots an inch, and need several GB of memory for a page of more dots than this. */
+const PAGE_DOTS = 60e6;
+/** Dots of the largest page of a PDF at 300 dpi, 0 when no page size is found. Some apps write pages a metre wide. */
+export async function pageDots(pdf: Uint8Array): Promise<number> {
+  const text = (b: Uint8Array) => { let s = ""; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode(...b.subarray(i, i + 32768)); return s; };
+  let max = 0;
+  const look = (s: string) => {
+    for (const m of s.matchAll(/\/MediaBox\s*\[\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\]/g)) max = Math.max(max, Math.abs((+m[3] - +m[1]) * (+m[4] - +m[2])) * (300 / 72) ** 2);
+  };
+  const s = text(pdf);
+  look(s);
+  // the page list may be packed, in object streams
+  for (const m of s.matchAll(/\/ObjStm\b[^]{0,300}?stream\r?\n/g)) {
+    const from = m.index! + m[0].length, to = s.indexOf("endstream", from);
+    if (to < 0 || !m[0].includes("/FlateDecode") || typeof DecompressionStream === "undefined") continue;
+    const parts: string[] = [];
+    try {
+      const r = new Blob([pdf.subarray(from, to) as BlobPart]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+      for (let c = await r.read(); !c.done; c = await r.read()) parts.push(text(c.value));
+    } catch {
+      // the line end before "endstream" counts as rubbish behind the data: what came out until there is all of it
+    }
+    look(parts.join(""));
+  }
+  return max;
+}
+
 let jobs = 0;
 
 /**
@@ -130,6 +157,7 @@ export async function convertSheet(file: SheetFile | SheetFile[], o: OmrOptions 
   if (!tool) throw new OmrError("notfound");
   const data: { data: Uint8Array }[] = [];
   for (const f of files) data.push({ data: await asPicture(f) });
+  for (const [i, d] of data.entries()) if (sheetType(d.data) === "pdf" && (await pageDots(d.data)) > PAGE_DOTS) throw new OmrError("bigpage", files[i].name);
   stopped();
   const job = `omr-${Date.now()}-${++jobs}`;
   const off = b.onProgress(({ job: j, ...p }) => { if (j === job) o.onProgress?.(p); });
@@ -145,7 +173,8 @@ export async function convertSheet(file: SheetFile | SheetFile[], o: OmrOptions 
     try {
       const xmls: string[] = [];
       for (const x of r.outputs) xmls.push(await readScoreFile(x.data));
-      res = cleanScore(xmls, sheetTitle(files));
+      res = cleanScore(xmls, sheetTitle(files), r.outputs.every((x) => x.page) ? r.outputs.map((x) => x.page!) : undefined);
+      res.warnings.unshift(...(r.missing ?? []).map((page) => ({ kind: "page" as const, page })));
     } catch (e) {
       throw new OmrError("failed", e instanceof Error ? e.message : String(e));
     }
