@@ -60,8 +60,10 @@ export async function createEngine(): Promise<ScoreEngine> {
     } catch { /* no expansion: the rend suffix is cut off instead (drawnId) */ }
     return { timemap, expansion };
   };
+  let last: { score: string; order: number[]; opts: ReturnType<typeof options> & { xmlIdSeed: number } } | null = null; // what read() read
   const steps = {
-    load(xml: string, o: LayoutOptions): Head | null {
+    read(xml: string, o: LayoutOptions): boolean {
+      last = null;
       const opts = { ...options(o), xmlIdSeed: 1 + Math.floor(Math.random() * 0x7ffffffe) };
       tk.setOptions(opts);
       const graces = shortGraces(xml);
@@ -69,7 +71,14 @@ export async function createEngine(): Promise<ScoreEngine> {
       let score = startRepeats(markTuplets(graces.xml));
       const order = playOrder(score);
       score = backInTempo(withTempo(score, o.bpm), order);
-      if (!tk.loadData(score) || tk.getPageCount() < 1) return null;
+      if (!tk.loadData(score) || tk.getPageCount() < 1) return false;
+      last = { score, order, opts };
+      return true;
+    },
+    sound(): Head | null {
+      if (!last) return null;
+      const { score, order, opts } = last;
+      last = null;
       let head = sound();
       if (!head) return null;
       let midi: string | null = null;
@@ -101,7 +110,7 @@ export async function createEngine(): Promise<ScoreEngine> {
   return {
     steps,
     load(xml: string, o: LayoutOptions): Rendered | null {
-      const head = steps.load(xml, o);
+      const head = steps.read(xml, o) ? steps.sound() : null;
       return head && { ...head, pages: pages() };
     },
     layout(o: LayoutOptions): string[] {

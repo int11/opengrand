@@ -8,7 +8,7 @@
 import { t } from "../../i18n.ts";
 import { FAVORITES_KEY, loadIds, saveIds, toggleId } from "../../score/library.ts";
 import type { ScoreDesk } from "../../score/desk.ts";
-import { loadEngine, type LayoutOptions, type Rendered, type ScorePage } from "../../score/load.ts";
+import { loadEngine, openDesk, type LayoutOptions, type Rendered, type ScorePage } from "../../score/load.ts";
 import { PageTurner } from "../../score/pageturn.ts";
 import { RATE_MAX, RATE_MIN, ScorePlayer, type CountIn, type PlayerState } from "../../score/player.ts";
 import { type Ending, barEndings, lastOf, repeatOf, repeatSpans } from "../../score/repeat.ts";
@@ -546,6 +546,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       laid = p.layout;
       spread = p.spread;
       const isNew = s !== score;
+      const seen = isNew && !score && pic.pages.length ? paper.scrollTop : 0; // of the first page, already there (glimpse)
       if (isNew) fresh(s, m);
       pic.show(null, 1);
       pic.draw([], m);
@@ -557,8 +558,10 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       const b = at ? pic.boxes.get(at) : undefined;
       page = b ? Math.floor(b.page / spread) * spread : 0;
       showPages();
-      if (isNew && !moved && cur <= 0) paper.scrollTop = 0; // opened at its start: with the title
-      else keepInView(true);
+      if (isNew && !moved && cur <= 0) { // opened at its start: with the title
+        stopScroll();
+        paper.scrollTop = seen;
+      } else keepInView(true);
       pic.look();
     };
   }
@@ -636,7 +639,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     if (sizeTimer) clearTimeout(sizeTimer);
     sizeTimer = setTimeout(() => {
       const w = paper.clientWidth, hh = paper.clientHeight;
-      if (!w || (Math.abs(w - laidW) < 16 && (view.layout === "scroll" || Math.abs(hh - laidH) < 16))) return void (w && keepInView(false));
+      if (!w || (Math.abs(w - laidW) < 16 && (view.layout === "scroll" || Math.abs(hh - laidH) < 16))) return void (w && (moved || cur > 0) && keepInView(false)); // at its start the title stays
       void redraw();
     }, 200);
   };
@@ -800,6 +803,19 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     paperIn.hidden = !!text;
     bottom.hidden = !!text;
   };
+  /** The first page of `d`, to read while the rest is worked out: the same page stays when opened() comes. */
+  function glimpse(d: ScoreDoc, p: ReturnType<typeof plan>, pg: ScorePage) {
+    calm();
+    say("");
+    setText(head, d.title);
+    setText(by, d.composer ?? "");
+    laid = p.layout;
+    spread = p.spread;
+    page = 0;
+    pic.add(pg);
+    showPages();
+    pic.look();
+  }
   /** The first pages of `d` are there. */
   function opened(d: ScoreDoc, r: Rendered, m: Marks, start: number) {
     say("");
@@ -847,21 +863,16 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     async show(d) {
       setText(topTitle, d.title);
       root.setAttribute("aria-label", d.title);
-      if (!engine) {
-        try {
-          engine = await loadEngine();
-        } catch {
-          return say(t("The score engine could not be loaded."), true);
-        }
-        if (dead) return;
-      }
       hash = prefsKey(d.xml, d.last);
       prefs = loadPrefs(hash);
       const j = begin(), p = plan(d);
       const start = (m: Marks) => (d.bar === undefined ? 0 : Math.max(0, m.measures.findIndex((x) => x.bar === d.bar)));
       let r: Rendered | null = null;
       try {
-        r = await engine.load(d.xml, p.o, { signal: j.signal, more: pagesTo(p, start, (s, m) => {
+        engine ??= openDesk();
+        // two pages side by side come together, and a score opened further on shows that place first
+        const first = d.bar === undefined && p.spread === 1 ? (pg: ScorePage) => glimpse(d, p, pg) : undefined;
+        r = await engine.load(d.xml, p.o, { signal: j.signal, keep: !!d.piece, first, more: pagesTo(p, start, (s, m) => {
           opened(d, s, m, start(m));
           // the window or the zoom changed while it was read
           if (JSON.stringify(plan()) !== JSON.stringify(p)) queueMicrotask(() => void redraw());
@@ -870,6 +881,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
         if (j.signal.aborted) return;
         console.error(e);
         if (score) return redraw(true); // some of it is there already
+        if (!(await loadEngine().catch(() => null))) return say(t("The score engine could not be loaded."), true);
       } finally {
         ended(j);
       }

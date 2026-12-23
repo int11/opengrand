@@ -9,6 +9,7 @@ import { getLang, t } from "../i18n.ts";
 import {
   collections, FAVORITES_KEY, fetchCatalog, searchText, searchWords, knownIds, type LibraryPiece as Piece, loadIds, RECENT_KEY, saveIds, sortPieces, STARTERS, toggleId,
 } from "../score/library.ts";
+import { warmEngine } from "../score/load.ts";
 import type { AppContext } from "./context.ts";
 import { h } from "./dom.ts";
 import { openImport } from "./musicimport.ts";
@@ -237,6 +238,11 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
     last.refresh();
     d.changed();
   };
+  // a piece may be opened next: its engine is made ready once the tab has been there for a moment
+  const idle: (f: () => void) => void = typeof requestIdleCallback === "function" ? (f) => void requestIdleCallback(f, { timeout: 3000 }) : (f) => f();
+  const warm = setTimeout(() => idle(() => { if (!gone) warmEngine(); }), 1000);
+  let gone = false;
+  onDispose(() => { gone = true; clearTimeout(warm); });
   read();
   last.refresh();
   if (known) draw();

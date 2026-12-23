@@ -47,6 +47,7 @@ export function fakeIdb(opt: { fail?: string } = {}) {
   };
   return {
     opens: 0,
+    stores,
     open() {
       this.opens++;
       const r: Record<string, any> = { result: db };
