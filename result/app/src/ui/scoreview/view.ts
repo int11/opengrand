@@ -918,6 +918,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       })] : []),
       item("export-xml", names.xml, file("xml")),
       item("export-mid", names.mid, file("mid")),
+      ...(ctx.views && doc!.last?.kind === "recording" ? [item("rec-taps", t("Tap the beats"), () => { closeMenu(); player.pause(); ctx.views!.openTaps(doc!.last!.id, true); })] : []),
       ...(canSendToPiano(ctx) ? [item("to-piano", t("Put into the piano"), () => { closeMenu(); player.pause(); void outgoing().then((w) => { if (!dead) sendToPiano(ctx, w); }).catch(unread); })] : []));
     menuBox.hidden = false;
     share.setAttribute("aria-expanded", "true");

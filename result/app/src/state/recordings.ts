@@ -28,6 +28,10 @@ export interface RawRecording {
   free?: boolean;
   /** no time signature was chosen: it is looked for in the playing */
   auto?: boolean;
+  /** the beats the user tapped (score/taps.ts Tapped), as they were tapped: ms of the recording; `unit`: ticks from tap to
+   *  tap, 12 = a quarter; `down`: the index of a tap that is beat 1, also outside the taps; `exact`: none is put in or
+   *  taken out. Only in `made` */
+  taps?: { times: number[]; unit: number; down: number; exact?: boolean };
   /** it is still being played, or the app ended while it was: who is recording (ui/scoreview/keep.ts recover) */
   live?: string;
 }

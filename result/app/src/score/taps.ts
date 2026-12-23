@@ -381,3 +381,24 @@ export function tapUnits(beats: number, beatType: number): number[] {
   if (beatType === 2) return [24, 12];
   return bar % 24 === 0 ? [12, 24, 6] : [12, bar, 6];
 }
+
+/** Taps as they were made: ms of the recording, the ticks from tap to tap, the index of one that is beat 1 of a bar. */
+export interface Tapped { times: number[]; unit: number; down: number; /** every tap is one step from the last */ exact?: boolean }
+
+/** Taps made in the time signature `from`, read in `to`: the same beats with other bar lines. A tap stays a beat; where
+ *  `to` has no beat of that length (3/4 as 6/8, half notes in 3/4), the time between two taps is divided. */
+export function fitTaps(o: Tapped, from: readonly [number, number], to: readonly [number, number]): Tapped {
+  const units = tapUnits(...to), beat = tapUnits(...from)[0];
+  const same = (o.unit * from[1]) / to[1];
+  if (from[0] === to[0] && units.includes(same)) return { ...o, unit: same }; // 3/8 as 3/4: only the note values
+  if (units.includes(o.unit)) return o;
+  const bars = from[0] * to[1] === to[0] * from[1];
+  let unit = units[0], n = o.unit / beat;
+  if (bars || (beat === 18) === (unit === 18) || n % 1) { // not a beat for a beat
+    unit = [...units].sort((a, b) => b - a).find((u) => o.unit % u === 0) ?? QUARTER / 2;
+    n = o.unit / unit;
+  }
+  if (n === 1 || n % 1) return { ...o, unit };
+  const times = o.times.flatMap((x, i) => (i + 1 < o.times.length ? Array.from({ length: n }, (_, k) => x + ((o.times[i + 1] - x) * k) / n) : [x]));
+  return { ...o, times, unit, down: o.down * n };
+}

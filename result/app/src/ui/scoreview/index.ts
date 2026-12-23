@@ -120,7 +120,9 @@ export function createFullViews(ctx: AppContext): FullViews {
   let score: ScoreView | null = null;
   let record: RecordView | null = null;
   let taps: TapsView | null = null;
+  let after: (() => void) | null = null; // where closing the view on the screen leads
   const closeAll = () => {
+    after = null;
     score?.close();
     record?.close();
     taps?.close();
@@ -156,7 +158,7 @@ export function createFullViews(ctx: AppContext): FullViews {
       }, () => { if (record === v) record = null; });
       record = v;
     },
-    openTaps(id) {
+    openTaps(id, back) {
       if (record?.recording) return void toast(t("Stop the recording first."));
       closeAll();
       void storedSource(id).then((s) => {
@@ -167,8 +169,13 @@ export function createFullViews(ctx: AppContext): FullViews {
           const ok = await rewriteStored(id, take);
           if (ok) forgetLate("recording", id);
           return ok;
-        } }, () => { if (taps === v) taps = null; });
+        } }, () => {
+          if (taps === v) taps = null;
+          if (after) setTimeout(after); // not while the layers are being closed
+          after = null;
+        });
         taps = v;
+        if (back) after = () => { if (!score && !record && !taps) ctx.views?.openScore({ kind: "recording", id }); };
       }).catch((e) => {
         console.error("[taps]", e);
         toast(t("The recording is no longer there."));

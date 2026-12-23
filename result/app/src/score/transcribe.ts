@@ -461,6 +461,33 @@ function playedTempos({ times, step, down }: TapBeats, beat: number): { tick: nu
   return out;
 }
 
+/** The most (ms) that the parts of one chord come apart under an uneven hand. */
+const LOOSE = 110;
+/** An uneven hand's chords joined, whose parts came one after another: apart from what is around them, no step between
+    their notes (a run or a grace note), and only when this happens again and again in the piece. */
+function joinLoose(gs: Group[]): Group[] {
+  const gap = (i: number) => (i > 0 && i < gs.length ? gs[i].t - gs[i - 1].t : Infinity);
+  const joins = gs.map((_, i) => {
+    if (gap(i) > LOOSE || !i) return false;
+    let a = i - 1, b = i;
+    while (a > 0 && gap(a) <= LOOSE) a--;
+    while (b + 1 < gs.length && gap(b + 1) <= LOOSE) b++;
+    const len = gs[b].t - gs[a].t;
+    if (len > 1.6 * LOOSE || gap(a) < 1.5 * len || gap(b + 1) < 1.5 * len) return false;
+    const ps = gs.slice(a, b + 1).flatMap((x) => x.notes.map((n) => n.pitch)).sort((p, q) => p - q);
+    return ps.every((p, k) => !k || p - ps[k - 1] > 2);
+  });
+  const loose = joins.filter(Boolean).length, tight = gs.filter((x) => x.notes.length > 1).length;
+  if (loose < 3 || loose < 0.25 * (tight + loose)) return gs;
+  const out: Group[] = [];
+  gs.forEach((x, i) => {
+    if (!joins[i]) { out.push(x); return; }
+    const l = out[out.length - 1];
+    out[out.length - 1] = { t: l.t + (x.t - l.t) * x.notes.length / (l.notes.length + x.notes.length), notes: [...l.notes, ...x.notes] };
+  });
+  return out;
+}
+
 /** A foot that is down again this soon only changed the pedal (ms). */
 const PEDAL_CHANGE_MS = 350;
 
@@ -492,7 +519,8 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   // onsets: ornaments folded, chords and rolled chords together
   const notes = foldOrnaments(rec.notes.filter((n) => n.off >= n.on), free ? undefined : 15000 / meter!.bpm);
   const widest = !free ? (60000 / meter!.bpm) * (steps ? 0.5 / steps : 0.125) : Infinity;
-  const groups = joinRolled(groupOnsets(notes, Math.min(o.chordMs ?? 40, widest)));
+  const struck = joinRolled(groupOnsets(notes, Math.min(o.chordMs ?? 40, widest)));
+  const groups = free ? joinLoose(struck) : struck;
 
   let time: Timing;
   const F = onsetFeatures(groups);

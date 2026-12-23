@@ -72,6 +72,17 @@ test("a waltz in strong rubato, no metronome: 3/4, whatever the setup stood at; 
   assert.equal(toMusicXml(rec, { free: true, meter: { bpm: 100, beats: 4, beatType: 4 } }).transcription.report.meter, "4/4");
 });
 
+test("an uneven hand at a steady 76, no metronome: chords stay chords, and the tempo is not halved", () => {
+  const notes = Array.from({ length: 12 }, (_, b) => b).flatMap((b): N[] => {
+    const [x, y, z] = [[76, 79, 77], [74, 77, 76], [72, 76, 74], [71, 74, 72]][b % 4], [bass, ...chord] = [[48, 64, 67], [43, 59, 65], [45, 60, 64], [43, 62, 65]][b % 4];
+    return [{ q: 3 * b, d: 1, p: x + 12, v: 88 }, { q: 3 * b + 1, d: 1, p: y + 12 }, { q: 3 * b + 2, d: 1, p: z + 12 }, { q: 3 * b, d: 1, p: bass, v: 84 }, { q: 3 * b + 1, d: 2, p: chord, v: 62 }];
+  });
+  const { transcription: tr, xml } = toMusicXml({ ...play(notes, (q) => 1000 + (q * 60000) / 76, { jitter: 60 }), meter: { ...M44, bpm: 100 } }, { free: true });
+  assert.ok(Math.abs(tr.report.bpm - 76) < 6, String(tr.report.bpm));
+  assert.doesNotMatch(xml, /<type>(16th|32nd)/);
+  assert.equal(new Set(soundingNotes(xml).map((n) => n.t)).size, 36);
+});
+
 test("6/8 in strong rubato, no metronome: dotted beats, not eighths written as quarters at twice the tempo", () => {
   const notes = Array.from({ length: 12 }, (_, b) => b).flatMap((b): N[] => {
     const r = [48, 41, 43, 48][b % 4];

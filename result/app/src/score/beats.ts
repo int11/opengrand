@@ -145,10 +145,24 @@ export interface TrackOptions {
 
 interface H { c: number; pos: number; T: number; P: number; a: number; b: number; d: number; mode: number; last: number; up: number }
 
+/** How far (ms) the hands may be off the beat in free playing, tried from an even hand to an uneven one. */
+const UNEVEN = [17, 28, 42];
+
 /** Readings, one per tempo class and kind of FREE, the cheapest of a kind first; with `known` only the best. */
 export function trackBeats(gs: Group[], F: Float64Array[], o: TrackOptions = {}): TrackResult[] {
   if (o.rigid) return trackWith(gs, F, o, { sigma: TUNE.sigma, qT: 0, qP: 0, d0: 0, prior: 0 });
-  if (!o.known) return FREE.flatMap((M, i) => trackWith(gs, F, o, M).map((r) => ({ ...r, kind: i })));
+  if (!o.known) {
+    // An uneven hand is far off a narrow clock everywhere, and half the tempo would pay for the finer grid that explains
+    // it: the clock is widened as long as that makes the whole piece cheaper.
+    let free: TrackResult[] = [], low = Infinity;
+    for (const sigma of UNEVEN) {
+      const r = FREE.flatMap((M, i) => trackWith(gs, F, o, { ...M, sigma }).map((x) => ({ ...x, kind: i })));
+      const c = Math.min(...r.map((x) => x.cost));
+      if (c >= low) break;
+      low = c; free = r;
+    }
+    return free;
+  }
   let best: TrackResult[] = [], bc = Infinity;
   for (const kind of CLOCKS) {
     const tried = kind.map((): number | undefined => undefined);
