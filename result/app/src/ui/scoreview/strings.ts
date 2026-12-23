@@ -20,6 +20,8 @@ export const REC_ROWS: readonly (readonly [string, string, string])[] = [
   ["Dotted quarter note", "付点4分音符", "점4분음표"], ["Half note", "2分音符", "2분음표"], ["Dotted half note", "付点2分音符", "점2분음표"],
   // also in ../musicimport.strings.ts, which a score opened from the recovery message comes before
   ["Writing the score…", "楽譜にしています…", "악보로 바꾸는 중…"],
+  // the time signature of free playing: looked for in the playing
+  ["Auto meter", "拍子 自動", "박자 자동"],
   ["Not a score yet", "まだ楽譜になっていません", "아직 악보로 바꾸지 않음"],
 ];
 

@@ -8,7 +8,8 @@ import assert from "node:assert/strict";
 import { staffSmf } from "./fixtures/smf2.ts";
 
 const { _resetRecordForTests } = await import("../src/ui/scoreview/record.ts");
-const { _setWriteWorkerForTests } = await import("../src/ui/scoreview/written.ts");
+const { _setWriteWorkerForTests, rawTake, storedTake } = await import("../src/ui/scoreview/written.ts");
+const { recordingOf } = await import("../src/score/capture.ts");
 const { _setSaverForTests } = await import("../src/ui/savefile.ts");
 const { _setEngineLoaderForTests } = await import("../src/score/load.ts");
 const { recordings, setRecordingStore } = await import("../src/state/recordings.ts");
@@ -388,4 +389,18 @@ test("a kept playing is the user's own when it is written down later: however lo
   } finally {
     WRITE_LIMIT.ms = ms;
   }
+});
+
+test("played freely with no time signature chosen a waltz gets its 3/4, also when it is written down later; a meter that was chosen stays", async () => {
+  const events = Array.from({ length: 48 }, (_, q) => (q % 3 ? [64, 67 + (q % 2)] : [[48, 43, 45, 41][(q / 3) % 4], [76, 74, 72, 79][(q / 3) % 4]])
+    .flatMap((p) => [{ t: 500 + q * 500, msg: Uint8Array.of(0x90, p, q % 3 ? 60 : 90) }, { t: 960 + q * 500, msg: Uint8Array.of(0x80, p, 0) }])).flat().sort((a, b) => a.t - b.t);
+  const later = async (beats: number, beatType: number, free: boolean, auto = false) => {
+    const meter = { bpm: 120, beats, beatType };
+    const info = await recordings()!.add(rawTake({ rec: recordingOf(events, { meter }), title: "x", opts: { follow: true, meter: auto ? undefined : meter, origin: 500, free } }));
+    return /<beats>(\d+)<\/beats><beat-type>(\d+)</.exec((await storedTake(info!.id))!.xml)!.slice(1).join("/");
+  };
+  assert.equal(await later(4, 4, true, true), "3/4");
+  assert.equal(await later(4, 4, true), "4/4", "chosen");
+  assert.equal(await later(2, 4, true), "2/4");
+  assert.equal(await later(4, 4, false), "4/4", "the metronome ran in 4/4");
 });

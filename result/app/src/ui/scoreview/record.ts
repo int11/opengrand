@@ -31,13 +31,14 @@ import type { ScoreDoc } from "./view.ts";
 import { originOf, rawTake, retitle, slow, stamp, storedSource, takeSummary, writeDown, writeDownAsync, type Take } from "./written.ts";
 
 const REC_KEY = "ca79ng.scoreRec";
-interface RecPrefs { metronome: boolean; countIn: boolean; bpm: number; beats: number; beatType: number }
+/** `auto`: played freely, the time signature is looked for in the playing */
+interface RecPrefs { metronome: boolean; countIn: boolean; bpm: number; beats: number; beatType: number; auto: boolean }
 function loadRecPrefs(): RecPrefs {
   const v = readJson<Partial<RecPrefs>>(REC_KEY, {});
   const m = METERS.find(([b, bt]) => b === v.beats && bt === v.beatType) ?? [4, 4];
   const bpm = Math.round(Number(v.bpm)) || 100;
   // off unless chosen: a player's own time is not the metronome's (owner 2026-12-23)
-  return { metronome: v.metronome === true, countIn: v.countIn === true, bpm: Math.max(BPM_MIN, Math.min(BPM_MAX, bpm)), beats: m[0], beatType: m[1] };
+  return { metronome: v.metronome === true, countIn: v.countIn === true, bpm: Math.max(BPM_MIN, Math.min(BPM_MAX, bpm)), beats: m[0], beatType: m[1], auto: v.auto !== false };
 }
 
 interface Result {
@@ -117,13 +118,15 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   const tempo = stepper({ down: t("Slower"), up: t("Faster") }, "rec-tempo", (d) => setBpm(prefs.bpm + d));
   const slide = h("input", { type: "range", min: String(BPM_MIN), max: String(BPM_MAX), step: "1", "aria-label": t("Tempo"), "data-act": "rec-tempo-slide",
     oninput: () => setBpm(Number(slide.value)) }) as HTMLInputElement;
+  /** Neither the metronome nor the count-in: no tempo is given, and a time signature only when one is chosen. */
+  const isFree = () => !prefs.metronome && !prefs.countIn;
+  const AUTO = "auto";
+  const autoOpt = h("option", { value: AUTO }, t("Auto meter"));
   const meterSel = h("select", { "aria-label": t("Time signature"), "data-act": "rec-meter", onchange: () => {
-    const [b, bt] = meterSel.value.split("/").map(Number);
-    prefs.beats = b;
-    prefs.beatType = bt;
+    if (isFree()) prefs.auto = meterSel.value === AUTO;
+    if (meterSel.value !== AUTO) [prefs.beats, prefs.beatType] = meterSel.value.split("/").map(Number);
     savePrefs();
-  } }, ...METERS.map(([b, bt]) => h("option", { value: `${b}/${bt}` }, `${b}/${bt}`))) as HTMLSelectElement;
-  meterSel.value = `${prefs.beats}/${prefs.beatType}`;
+  } }, autoOpt, ...METERS.map(([b, bt]) => h("option", { value: `${b}/${bt}` }, `${b}/${bt}`))) as HTMLSelectElement;
   const pill = (key: "metronome" | "countIn", act: string, text: string) => {
     const b = h("button", { type: "button", class: "fv-pill", "data-act": act, "aria-pressed": String(prefs[key]), onclick: () => {
       prefs[key] = !prefs[key];
@@ -153,8 +156,11 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     const [, text, connect] = hint.children as unknown as HTMLElement[];
     const off = lost(ctx);
     if (connect.hidden !== (!off || !ctx.connect)) connect.hidden = !connect.hidden;
-    const free = !prefs.metronome && !prefs.countIn; // no tempo is given then: it is looked for in the playing
+    const free = isFree();
     if (tempoRow.hidden !== free) tempoRow.hidden = free;
+    if (autoOpt.disabled === free) autoOpt.disabled = autoOpt.hidden = !free;
+    const v = free && prefs.auto ? AUTO : `${prefs.beats}/${prefs.beatType}`;
+    if (meterSel.value !== v) meterSel.value = v;
     setText(text, off ? t("Connect to the piano to record.") : prefs.countIn ? t("It starts after one bar of count-in.") : t("Bar 1 starts with your first note."));
   };
   const watchPiano = setInterval(drawHint, 500);
@@ -298,8 +304,10 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     });
   }
   // neither clicks nor a count-in: the player followed no tempo, so the setup's bpm is only a guess (score/transcribe.ts free)
-  const sourceOf = (rec: Recording): ScoreSource =>
-    ({ rec, title: name, opts: { follow: true, meter, origin: originOf(rec, meter, prefs.metronome), free: !prefs.metronome && rec.countIn <= 0 } });
+  const sourceOf = (rec: Recording): ScoreSource => {
+    const free = !prefs.metronome && rec.countIn <= 0;
+    return { rec, title: name, opts: { follow: true, meter: free && prefs.auto ? undefined : meter, origin: originOf(rec, meter, prefs.metronome), free } };
+  };
   /** End the recording; null = nothing was played. */
   function end(): ScoreSource | null {
     if (!cap) return null;

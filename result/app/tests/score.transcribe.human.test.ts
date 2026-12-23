@@ -49,6 +49,39 @@ test("the tempo swells and slows by a tenth and ends broad: the same score as in
   assert.deepEqual(soundingNotes(free.xml).map((n) => [n.t * k, n.midi, n.dur * k]), strict);
 });
 
+/** played freely, every beat up to a fifth shorter or longer than the last ones, the setup left at 4/4 */
+const RUBATO = [0, 1, -1, 1, 0, -1, 1, 1, -1, 0, 1, -1, -1];
+function freely(notes: N[], beat: number, ms: number) {
+  const at = [1000];
+  for (let i = 0; i < 80; i++) at.push(at[i] + ms * (1 + 0.1 * RUBATO[i % RUBATO.length] + 0.08 * Math.sin(i / 3)));
+  const t = (q: number) => { const x = q / beat, i = Math.floor(x + 1e-9); return at[i] + (x - i) * (at[i + 1] - at[i]); };
+  return toMusicXml({ ...play(notes, t, { jitter: 10 }), meter: { ...M44, bpm: 100 } }, { free: true });
+}
+
+test("a waltz in strong rubato, no metronome: 3/4, whatever the setup stood at; a meter that was chosen is kept", () => {
+  const RH = [[76, 79, 77], [74, 77, 76], [72, 76, 74], [71, 74, 72]], LH = [[48, 64, 67], [43, 59, 65], [45, 60, 64], [43, 62, 65]];
+  const notes = Array.from({ length: 16 }, (_, b) => b).flatMap((b): N[] => {
+    const [x, y, z] = RH[b % 4].map((p) => p + 5 * (b >> 3)), [bass, ...chord] = LH[b % 4];
+    return [{ q: 3 * b, d: b % 4 === 3 ? 3 : 1.5, p: x, v: 88 }, ...(b % 4 === 3 ? [] : [{ q: 3 * b + 1.5, d: 0.5, p: y }, { q: 3 * b + 2, d: 1, p: z }]),
+      { q: 3 * b, d: 1, p: bass, v: 84 }, { q: 3 * b + 1, d: 1, p: chord, v: 62 }, { q: 3 * b + 2, d: 1, p: chord, v: 62 }];
+  });
+  const { transcription: tr } = freely(notes, 1, 520);
+  assert.equal(tr.report.meter, "3/4"); // (in quarters or in eighths, as above)
+  assert.equal(tr.pickup, 0);
+  const rec = { ...play(notes, (q) => 1000 + q * 520, { jitter: 10 }), meter: { ...M44, bpm: 100 } };
+  assert.equal(toMusicXml(rec, { free: true, meter: { bpm: 100, beats: 4, beatType: 4 } }).transcription.report.meter, "4/4");
+});
+
+test("6/8 in strong rubato, no metronome: dotted beats, not eighths written as quarters at twice the tempo", () => {
+  const notes = Array.from({ length: 12 }, (_, b) => b).flatMap((b): N[] => {
+    const r = [48, 41, 43, 48][b % 4];
+    return [...line(3 * b, 0.5, [r, r + 7, r + 12, r + 16, r + 12, r + 7], { v: 60 }), { q: 3 * b, d: 1, p: [72, 77, 74, 72][b % 4], v: 90 }, { q: 3 * b + 1, d: 0.5, p: 74, v: 74 }, { q: 3 * b + 1.5, d: 1.5, p: [76, 72, 71, 76][b % 4], v: 84 }];
+  });
+  const { report } = freely(notes, 1.5, 800).transcription;
+  assert.equal(report.meter, "6/8");
+  assert.ok(Math.abs(report.bpm / 1.5 - 75) < 10, String(report.bpm)); // dotted quarters
+});
+
 test("triplets, dotted eighths with 16ths and straight eighths side by side", () => {
   const rh = [...line(0, 1 / 3, [72, 74, 76]), ...line(1, 0.5, [77, 76]), { q: 2, d: 0.75, p: 74 }, { q: 2.75, d: 0.25, p: 72 }, { q: 3, d: 1, p: 71 }, { q: 4, d: 1.5, p: 72 }, { q: 5.5, d: 0.5, p: 74 }, { q: 6, d: 2, p: 76 }];
   const lh = line(0, 1, [48, 52, 55, 52, 48, 52, 55, 52]);

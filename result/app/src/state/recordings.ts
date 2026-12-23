@@ -26,6 +26,8 @@ export interface RawRecording {
   meter?: { bpm: number; beats: number; beatType: number };
   origin?: number;
   free?: boolean;
+  /** no time signature was chosen: it is looked for in the playing */
+  auto?: boolean;
   /** it is still being played, or the app ended while it was: who is recording (ui/scoreview/keep.ts recover) */
   live?: string;
 }

@@ -254,16 +254,16 @@ test("the row of a recording and the result of a new one lead here", async () =>
   const count = (await recordings()!.list()).length;
   r.act("rec-taps");
   await until(() => !!top().querySelector('[data-act="tap-only"]'));
-  choose("tap-meter", "3/4");
+  choose("tap-meter", "5/4"); // not what is found in five even notes
   r.act("tap-only");
   await until(() => state() === "done");
   r.act("tap-keep");
   await until(() => !top().querySelector('[data-act="tap-only"]'));
-  assert.match(top().textContent!, /3\/4/, "the result shows the new score");
+  assert.match(top().textContent!, /5\/4/, "the result shows the new score");
   await tick(50);
   const list = await recordings()!.list();
   assert.equal(list.length, count);
-  assert.ok((await Promise.all(list.map((i) => get(i.id)))).some((x) => /<beats>3</.test(x.xml)) , "its entry has the new score");
+  assert.ok((await Promise.all(list.map((i) => get(i.id)))).some((x) => /<beats>5</.test(x.xml)) , "its entry has the new score");
 });
 
 test("a recording kept before its facts were: written again from its MIDI file alone; one deleted meanwhile is not brought back", async () => {
@@ -273,7 +273,7 @@ test("a recording kept before its facts were: written again from its MIDI file a
   await recordings()!.update!(id, { info, xml: r.xml, smf: r.smf });
   const got = (await storedSource(id))!;
   assert.equal(got.src.rec.notes.length, 9);
-  assert.ok(Math.abs(got.src.opts.meter!.bpm - 100) < 0.01);
+  assert.ok(Math.abs(got.src.rec.meter!.bpm - 100) < 0.01);
   assert.ok(Math.abs(got.src.rec.notes[1].on - got.src.rec.notes[0].on - BEAT) < 2);
   assert.equal(writeDown(got.src).xml.match(/<note/g)!.length, r.xml.match(/<note/g)!.length);
   const take = writeDown(got.src);

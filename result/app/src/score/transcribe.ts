@@ -47,7 +47,8 @@ export interface TranscribeOptions {
   /** follow the player's tempo from the given one (default true; false = a fixed grid from the origin) */
   follow?: boolean;
   /** nobody played to the given tempo (no metronome was running): `meter` counts for its time signature only, tempo and
-   * bar 1 are looked for */
+   * bar 1 are looked for. Without `meter` the time signature is looked for too: the recording's own is only what the setup
+   * stood at */
   free?: boolean;
   /** beats tapped by the player after the take (ms, as they came in: late, uneven, some missing; taps.ts); they take the
    * place of tempo and bar 1, `meter` counts for its time signature only */
@@ -499,7 +500,7 @@ export function transcribe(rec: Recording, o: TranscribeOptions = {}): Transcrip
   const apart = groups.map((g, i) => i > 0 && g.notes.some((x) => groups[i - 1].notes.some((y) => y.pitch === x.pitch)));
   let found: Timing | null = null;
   if (free) {
-    const f = groups.length >= 4 ? findMeter(groups, F, { apart, beats: given?.beats, beatType: given?.beatType }) : null;
+    const f = groups.length >= 4 ? findMeter(groups, F, { apart, beats: o.meter?.beats, beatType: o.meter?.beatType }) : null;
     if (f) {
       const quarter = f.ternary ? f.period / 1.5 : f.period;
       const same = given && given.beats * f.beatType === f.beats * given.beatType;

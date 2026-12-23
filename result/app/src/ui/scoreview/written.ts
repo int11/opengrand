@@ -116,7 +116,7 @@ export function rawTake({ rec, title, opts, smf }: ScoreSource, live?: string): 
   };
 }
 
-const madeFrom = (rec: Recording, o: ScoreSource["opts"]) => ({ countIn: rec.countIn, length: rec.length, meter: rec.meter, origin: o.origin, free: o.free });
+const madeFrom = (rec: Recording, o: ScoreSource["opts"]) => ({ countIn: rec.countIn, length: rec.length, meter: rec.meter, origin: o.origin, free: o.free, auto: !!o.free && !o.meter });
 
 /** What rawTake() was made from; the same for a score written from it. A recording kept before `made`: from its SMF
  *  (capture.ts toSmf), which has all but whether a metronome ran. */
@@ -133,7 +133,7 @@ function sourceOf({ info, smf }: RecordingData): ScoreSource {
   const countIn = r?.countIn ?? (bar1 ? bar1.tick * ms : 0);
   const rec = recordingOf(events, { countIn, meter, length: r?.length });
   const free = r ? r.free : countIn <= 0;
-  return { rec, title: info.title, smf, own: true, opts: { follow: true, meter, origin: r ? r.origin : free ? rec.notes[0]?.on ?? 0 : undefined, free } };
+  return { rec, title: info.title, smf, own: true, opts: { follow: true, meter: r?.auto ?? free ? undefined : meter, origin: r ? r.origin : free ? rec.notes[0]?.on ?? 0 : undefined, free } };
 }
 
 /** A recording of the app with what it can be written from again, and its score as it is now (null: none yet). */
