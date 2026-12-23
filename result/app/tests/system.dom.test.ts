@@ -190,7 +190,7 @@ const DYNAMIC = [
   ...REC_STORE_STRINGS,
   "Loading the library…", "The library could not be loaded.", "No favorites yet. Tap ☆ next to a piece.", "No piece matches.", "All {n} pieces of sheet music",
   "Played last", "Level {n}", "Try again", "Recordings cannot be kept here.", "Nothing recorded yet. Press Record and play.", "The recording is no longer there.",
-  "Delete the recording {name}?", "Save MusicXML", "Save MIDI", "Stop recording", "Record into the piano", "Nothing matches. Try another word.",
+  "Delete the recording {name}?", "Save MusicXML", "Save MIDI as played", "Stop recording", "Record into the piano", "Nothing matches. Try another word.",
   "Connect to the piano to see its songs and the USB memory.", "{tonic} major", "{tonic} minor",
   "Writes a signed cave payload into the free NOR slot; the piano starts it at the next power-on and falls back to the previous one if it fails. Hold A0, A#0 and B0 while switching on to start the built-in cave.", "Key {id} imported.", "No key imported.", "empty", "confirmed", "unconfirmed", "rejected", "failed check", "That is not a 32-byte key.", "{n} bytes, features {f0}/{f1}, key {id}.", "Not a OpenGrand payload file (.c79).", "Import the key first.", "Pick a payload file first.", "Uploading… {a}/{b} bytes", "Writing to the slot… ({s})", "Written to {slot}. Turn the piano off and on to start it.", "The built-in cave is running: nothing to roll back.", "Slot rejected. Turn the piano off and on to go back.",
   "Not connected", "Connecting to {name}…", "Disconnected", "Connection failed: {e}", "{model}{version} · {link}",

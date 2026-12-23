@@ -39,14 +39,15 @@ export interface RecordingStore {
   /** newest first */
   list(): Promise<RecordingInfo[]>;
   get(id: string): Promise<RecordingData | null>;
-  add(r: { info: Omit<RecordingInfo, "id">; xml: string; smf: Uint8Array }): Promise<RecordingInfo>;
+  add(r: { info: Omit<RecordingInfo, "id">; xml: string; smf: Uint8Array; corrected?: Corrected }): Promise<RecordingInfo>;
   rename(id: string, title: string): Promise<void>;
   remove(id: string): Promise<void>;
   /** Other contents under the same id; rejects when it is gone. A store without it is given only finished recordings. */
-  update?(id: string, r: { info: Omit<RecordingInfo, "id">; xml: string; smf: Uint8Array }): Promise<void>;
-  /** Keep the corrected score beside the written one (null: none any more); rejects when it is gone. update() ends it: it
-   *  was made from the score that was there before. */
-  correct?(id: string, c: Corrected | null): Promise<void>;
+  update?(id: string, r: { info: Omit<RecordingInfo, "id">; xml: string; smf: Uint8Array; corrected?: Corrected }): Promise<void>;
+  /** Keep the corrected score beside the written one (null: none any more); rejects when it is gone. An update() without
+   *  one ends it: it was made from the score that was there before. `on`: what the entry held when it was read (`xml`: the
+   *  score shown); with something else in it now, nothing is written and it rejects with ChangedError (idbkept.ts). */
+  correct?(id: string, c: Corrected | null, on?: Corrected): Promise<void>;
   /** the list changed; returns the unsubscribe */
   onChange(fn: () => void): () => void;
 }

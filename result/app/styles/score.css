@@ -205,6 +205,7 @@
 .fv-tapfoot { display: grid; justify-items: center; gap: calc(8 * var(--u)); padding: calc(10 * var(--u)) clamp(14px, 3vw, 32px) calc(20 * var(--u) + env(safe-area-inset-bottom, 0px)); }
 .fv-tapfoot .fv-slide { width: 100%; }
 .fv-tapfoot .fv-hint { padding: 0; text-align: center; }
+.fv-taps > .confirm-ask { position: absolute; grid-row: 2; top: 0; left: 0; right: 0; z-index: 3; margin: calc(8 * var(--u)) auto; width: -webkit-fit-content; width: fit-content; max-width: calc(100% - 24px); }
 .fv-tapfoot .fv-acts { justify-content: center; }
 .fv-taps .fv-reshead .fv-seg { width: -webkit-fit-content; width: fit-content; }
 @media (min-width: 1000px) and (min-height: 600px) and (orientation: landscape) {

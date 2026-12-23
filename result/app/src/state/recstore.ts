@@ -1,6 +1,7 @@
 // The app's own recordings (state/recordings.ts) kept on this device: the score and the recording itself, in IndexedDB
 // (idbkept.ts). ui/musicrecs.ts shows the reason of a failure in place of the list.
 import { t } from "../i18n.ts";
+import { stillOn } from "../score/samescore.ts";
 import { browserIdb, keptStore } from "./idbkept.ts";
 import { type Corrected, type RecordingInfo, type RecordingStore, setRecordingStore } from "./recordings.ts";
 
@@ -26,9 +27,9 @@ export function idbRecordingStore(idb: IDBFactory | null | undefined): Recording
       const r = await s.get(id);
       return r && { info: r.info, xml: r.data.xml, smf: r.data.smf, ...(r.data.corrected && { corrected: r.data.corrected }) };
     },
-    add: (r) => s.add(r.info, { xml: r.xml, smf: r.smf }),
-    update: (id, r) => s.replace(id, r.info, { xml: r.xml, smf: r.smf }),
-    correct: (id, c) => s.patch(id, { corrected: c ?? undefined }),
+    add: (r) => s.add(r.info, { xml: r.xml, smf: r.smf, ...(r.corrected && { corrected: r.corrected }) }),
+    update: (id, r) => s.replace(id, r.info, { xml: r.xml, smf: r.smf, ...(r.corrected && { corrected: r.corrected }) }),
+    correct: (id, c, on) => s.patch(id, { corrected: c ?? undefined }, on && ((now) => stillOn(now, c, on))),
   };
 }
 

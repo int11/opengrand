@@ -2,9 +2,18 @@
 // it is played, and as soon as it ends - and the score follows into the same entry when it is written down. The entry
 // says so in `raw` (state/recordings.ts); `raw.live` is on it while somebody records, and is still there when the app
 // ended meanwhile: recover() finds those at the next start.
-import { type RawRecording, type RecordingInfo, recordings } from "../../state/recordings.ts";
+import { sameScore } from "../../score/samescore.ts";
+import { type Corrected, type RawRecording, type RecordingInfo, recordings } from "../../state/recordings.ts";
 
-export interface Kept { info: Omit<RecordingInfo, "id">; xml: string; smf: Uint8Array }
+/** `corrected`: the user's corrections of `xml`, kept with it. */
+export interface Kept { info: Omit<RecordingInfo, "id">; xml: string; smf: Uint8Array; corrected?: Corrected }
+
+type Scores = Pick<Kept, "xml" | "corrected">;
+/** The same score, whatever its title. */
+const holds = (a: Scores, b: Scores): boolean => !!a.xml === !!b.xml && sameScore(a.xml, b.xml)
+  && !a.corrected === !b.corrected && (!a.corrected || sameScore(a.corrected.xml, b.corrected!.xml));
+/** Only the title differs. */
+const renamed = (a: Kept, b: Kept): boolean => a.smf === b.smf && a.info.raw === b.info.raw && holds(a, b);
 
 /** Can this store take the recording before its score is there? */
 export const keepsRaw = (): boolean => !!recordings()?.update;
@@ -27,6 +36,8 @@ export class Slot {
   get gone(): boolean { return this.dropped || this.deleted; }
   /** has it exactly these contents */
   has(k: Kept): boolean { return !!this.id && this.have === k; }
+  /** these were read from it */
+  read(k: Kept): void { this.have = this.want = k; }
 
   /** false = it could not be kept (`why`; the last contents that could be are still there), it is `gone`, or there is
    *  no such store. `asked`: the user saves it now, so it is kept again even if it was deleted from the list. */
@@ -81,11 +92,16 @@ export class Slot {
   private async write(k: Kept): Promise<void> {
     const store = recordings()!;
     this.created ??= k.info.created;
-    const r = { info: { ...k.info, created: this.created }, xml: k.xml, smf: k.smf };
+    const r = { info: { ...k.info, created: this.created }, xml: k.xml, smf: k.smf, corrected: k.corrected };
     if (this.id) {
       const id = this.id;
       if (!store.update) return store.rename(id, k.info.title); // such a store was given the finished recording
       try {
+        // a name alone goes over nothing another window put there
+        if (this.have && renamed(this.have, k)) {
+          const now = await store.get(id);
+          if (now && !holds(now, this.have)) return await store.rename(id, k.info.title);
+        }
         return await store.update(id, r);
       } catch (e) {
         if (await store.get(id)) throw e;

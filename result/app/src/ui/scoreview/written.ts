@@ -7,7 +7,7 @@ import { smfToEvents } from "../../score/timeline.ts";
 import { ScoreTooLongError } from "../../score/transcribe.ts";
 import { writeScore, type Score } from "../../score/writescore.ts";
 import type { WriteReply } from "../../score/writeworker.ts";
-import { recordings, type RecordingData, type RecordingInfo } from "../../state/recordings.ts";
+import { type Corrected, recordings, type RecordingData, type RecordingInfo } from "../../state/recordings.ts";
 import type { ScoreSource } from "../scorerec.ts";
 import { barCount, type Written } from "./exports.ts";
 import { keyLabel } from "./parts.ts";
@@ -17,6 +17,8 @@ export interface Take extends Written {
   meter: { beats: number; beatType: number };
   /** its beats were tapped: how many were put in and taken out (score/taps.ts) */
   taps?: { added: number; removed: number };
+  /** the user's corrections: shown and exported instead of `xml` */
+  corrected?: Corrected;
 }
 
 const two = (n: number) => String(n).padStart(2, "0");
@@ -92,7 +94,8 @@ export function titled(xml: string, title: string): string {
 
 /** The same score under another name. */
 export function retitle(w: Take, title: string): Take {
-  return { ...w, title, xml: titled(w.xml, title), info: { ...w.info, title } };
+  const c = w.corrected;
+  return { ...w, title, xml: titled(w.xml, title), info: { ...w.info, title }, ...(c && { corrected: { xml: titled(c.xml, title), of: titled(c.of, title) } }) };
 }
 
 /** The recording itself with no score yet (xml ""): enough to write it down later (storedTake). `live`: keep.ts. */
@@ -119,7 +122,7 @@ export function rawTake({ rec, title, opts, smf }: ScoreSource, live?: string): 
 const madeFrom = (rec: Recording, o: ScoreSource["opts"]) => ({ countIn: rec.countIn, length: rec.length, meter: rec.meter, origin: o.origin, free: o.free, auto: !!o.free && !o.meter });
 
 /** What rawTake() was made from; the same for a score written from it. A recording kept before `made`: from its SMF
- *  (capture.ts toSmf), which has all but whether a metronome ran. */
+ *  (capture.ts toSmf), which has all but whether a metronome ran: that is heard (onClicks). */
 function sourceOf({ info, smf }: RecordingData): ScoreSource {
   const r = info.raw ?? info.made;
   const f = readSmf(smf);
@@ -132,8 +135,18 @@ function sourceOf({ info, smf }: RecordingData): ScoreSource {
   const bar1 = f.events.find((e) => e.status === 0xff && e.meta === 0x06 && e.data && String.fromCharCode(...e.data) === "bar 1");
   const countIn = r?.countIn ?? (bar1 ? bar1.tick * ms : 0);
   const rec = recordingOf(events, { countIn, meter, length: r?.length });
-  const free = r ? r.free : countIn <= 0;
-  return { rec, title: info.title, smf, own: true, opts: { follow: true, meter: r?.auto ?? free ? undefined : meter, origin: r ? r.origin : free ? rec.notes[0]?.on ?? 0 : undefined, free } };
+  const clicks = !r && countIn <= 0 && !!meter && onClicks(rec, meter);
+  const free = r ? r.free : countIn <= 0 && !clicks;
+  // before `auto`: 4/4 was there unasked, any other had been chosen
+  const auto = r?.auto ?? (free && meter?.beats === 4 && meter.beatType === 4);
+  return { rec, title: info.title, smf, own: true, opts: { follow: true, meter: auto ? undefined : meter, origin: r ? r.origin : clicks ? originOf(rec, meter!, true) : free ? rec.notes[0]?.on ?? 0 : undefined, free } };
+}
+
+/** Do the notes fall on the clicks (or halves, quarters between them) of a metronome that began with the recording?
+ *  Somebody playing freely meets them only by chance. */
+function onClicks({ notes }: Recording, m: Meter): boolean {
+  if (notes.length < 16) return false;
+  return [1, 2, 4].some((k) => notes.reduce((s, n) => s + Math.cos((2 * Math.PI * k * n.on) / quarterMs(m)), 0) / notes.length > 0.6);
 }
 
 /** A recording of the app with what it can be written from again, and its score as it is now (null: none yet). */
@@ -207,8 +220,8 @@ export function takeSummary(w: Take): string {
 }
 
 /** Keep it in the app's recordings; null = there is no such store on this surface. Throws when it cannot be kept. */
-export async function keepTake(w: Take): Promise<RecordingInfo | null> {
+export async function keepTake(w: Take, corrected?: Corrected): Promise<RecordingInfo | null> {
   const store = recordings();
   if (!store) return null;
-  return store.add({ info: { ...w.info, title: w.title }, xml: w.xml, smf: w.smf });
+  return store.add({ info: { ...w.info, title: w.title }, xml: w.xml, smf: w.smf, corrected });
 }
