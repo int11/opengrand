@@ -190,7 +190,8 @@ test("the app ended while recording: the next start brings it back, says so and 
   const s = await setup();
   await cutOff(s, "an-earlier-run");
   full.resumeFullViews(s.ctx);
-  await tick(40);
+  // Node before 24 has no Web Locks: the app then asks the other windows first and waits half a second for an answer
+  await tick(navigator.locks ? 40 : 600);
   const r = await only();
   assert.equal(r.info.raw?.live, undefined);
   assert.match(toastText(), /The app closed while you were recording\..*Recording \d{4}/);
