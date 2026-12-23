@@ -217,6 +217,13 @@ test("a PDF with pages far larger than paper is refused before the reader runs o
   const b = new Uint8Array(await new Blob([enc(`%PDF-1.5\n4 0 obj <</Type/ObjStm/N 1/First 4/Filter/FlateDecode/Length ${packed.length}>>stream\r\n`), packed, enc("\r\nendstream endobj")]).arrayBuffer());
   assert.ok(await O.pageDots(b) > 200e6);
   assert.equal(await O.pageDots(PDF), 0, "no size found: let the reader try");
+  // a shell that draws such pages smaller itself gets the file
+  const conv = (g.ca79Desktop as { converters: { list: () => Promise<object[]> } }).converters, list = conv.list;
+  conv.list = async () => (await list()).map((c) => ({ ...c, draws: true }));
+  const p = O.convertSheet({ name: "wide.pdf", data: pdf(3060, 3960) });
+  await tick();
+  runs[0].end({ ok: false, error: "bigpage" });
+  await assert.rejects(p, code("bigpage"), "too big even for that");
 });
 
 test("screen: a page nothing was read on, another piece, and where on paper a bar is", async () => {

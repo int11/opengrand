@@ -41,6 +41,40 @@ const pythonToolDirs = (env) => [env.UV_TOOL_BIN_DIR, env.XDG_BIN_HOME, path.joi
 
 const AUDIVERIS_STEPS = ["LOAD", "BINARY", "SCALE", "GRID", "HEADERS", "STEM_SEEDS", "BEAMS", "LEDGERS", "HEADS", "STEMS", "REDUCTION", "CUE_BEAMS", "TEXTS", "MEASURES", "CHORDS", "CURVES", "SYMBOLS", "LINKS", "RHYTHMS", "PAGE"];
 
+// Some apps write PDF pages a metre wide. The readers draw every page at 300 dpi, whatever its size: 200 million dots,
+// which homr has no memory for and Audiveris refuses. Such a PDF is drawn here first, each page with at most the dots of
+// A4 at 300 dpi, by the Python and PDF library homr brings along. Prints "drawn" and the pictures of one file per line;
+// nothing for a file with ordinary pages (or one it cannot open: the reader says why). Exit code 3: could not draw it.
+const DRAW = `
+import sys
+import pypdfium2 as pdfium
+A4, BIG = 3508 * 2480, 20e6
+for name in sys.argv[1:]:
+    try:
+        pdf = pdfium.PdfDocument(name)
+        sizes = [page.get_size() for page in pdf]
+    except Exception:
+        continue
+    dots = lambda w, h: w * h * (300 / 72) ** 2
+    if not any(dots(*s) > BIG for s in sizes):
+        continue
+    out = []
+    try:
+        import cv2
+        import numpy as np
+        from homr.autocrop import autocrop
+        for i, (w, h) in enumerate(sizes):
+            scale = 300 / 72 if dots(w, h) <= BIG else (A4 / (w * h)) ** 0.5
+            img = cv2.cvtColor(np.array(pdf[i].render(scale=scale).to_pil().convert("RGB")), cv2.COLOR_RGB2BGR)
+            out.append(f"{name[:-4]}_p{i + 1:04}.png")
+            if not cv2.imwrite(out[-1], autocrop(img)):
+                raise OSError("not written")
+    except BaseException as e:
+        print(repr(e), file=sys.stderr)
+        sys.exit(3)
+    print("drawn", *out, flush=True)
+`;
+
 const CONVERTERS = {
   homr: {
     kind: "sheet",
@@ -48,6 +82,12 @@ const CONVERTERS = {
     exe: "homr",
     override: "OPENGRAND_HOMR",
     dirs: (env) => pythonToolDirs(env),
+    // its own Python: beside the program (a link to it on Linux and macOS), on Windows in uv's or pipx' folder
+    pythonDirs: (env, platform) => (platform !== "win32" ? [] : [
+      env.UV_TOOL_DIR && path.join(env.UV_TOOL_DIR, "homr", "Scripts"),
+      env.APPDATA && path.join(env.APPDATA, "uv", "tools", "homr", "Scripts"),
+      path.join(home(env), "pipx", "venvs", "homr", "Scripts"),
+    ]),
     args: (files) => ["--no-title", ...files], // joins the pages in the order given
     output: /\.musicxml$/i,
     progress(line, s) {
@@ -119,6 +159,23 @@ function findProgram(conv, env = process.env, platform = process.platform) {
   return null;
 }
 
+/** The Python that homr runs in (it draws PDF pages, see DRAW), or null. */
+function findDrawer(homr, env = process.env, platform = process.platform) {
+  const program = homr?.pythonDirs && findProgram(homr, env, platform);
+  if (!program) return null;
+  let beside = path.dirname(program);
+  try {
+    beside = path.dirname(fs.realpathSync(program));
+  } catch {
+    /* gone just now */
+  }
+  for (const d of [beside, ...homr.pythonDirs(env, platform)]) {
+    const p = d && path.join(d, platform === "win32" ? "python.exe" : "python");
+    if (p && path.isAbsolute(p) && isFile(p)) return p;
+  }
+  return null;
+}
+
 /** The bytes and type of each input, or an error code. The type comes from the content, not from the name. */
 function checkInputs(conv, files, limits = LIMITS) {
   if (!Array.isArray(files) || !files.length || files.length > limits.files) return { error: "badinput" };
@@ -174,9 +231,11 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
     }
   }
 
+  /** `draws`: pages of any size can be read; without it the page has to turn down PDFs with giant pages */
   function list() {
     sweep();
-    return Object.entries(converters).map(([id, c]) => ({ id, kind: c.kind, accept: [...c.accept], found: !!findProgram(c, env, platform) }));
+    const draws = !!findDrawer(converters.homr, env, platform);
+    return Object.entries(converters).map(([id, c]) => ({ id, kind: c.kind, accept: [...c.accept], found: !!findProgram(c, env, platform), draws }));
   }
 
   /** The results in page order, or null when they are more than a score can be: a part of them would be a score with
@@ -216,14 +275,14 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
     const tail = []; // last lines, for the error text
     try {
       dir = me.dir = await fs.promises.mkdtemp(path.join(tmpRoot, PREFIX));
-      const names = [];
+      let names = [];
       for (const [i, f] of input.files.entries()) {
         const n = `in${String(i + 1).padStart(3, "0")}.${f.type}`;
         await fs.promises.writeFile(path.join(dir, n), f.data, { flag: "wx" });
         names.push(n);
       }
       if (me.stop) return fail(me.stop);
-      const state = { files: names.length };
+      const state = {};
       const kept = new Map(); // page -> name of its result
       const keep = ({ name, page }) => {
         const own = `page${String(page).padStart(4, "0")}.kept`;
@@ -238,8 +297,13 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
         }
         kept.set(page, own);
       };
-      const once = (inputs) => new Promise((resolve, reject) => {
-        const child = childProcess.spawn(program, conv.args(inputs, dir), {
+      const readLine = (l) => {
+        const p = conv.progress(l, state);
+        if (state.ready) keep(state.ready), delete state.ready;
+        if (p && !me.stop) onProgress({ job: jobId, ...p });
+      };
+      const once = (exe, args, onLine) => new Promise((resolve, reject) => {
+        const child = childProcess.spawn(exe, args, {
           cwd: dir,
           env: { ...env, PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" },
           shell: false,
@@ -271,9 +335,7 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
           if (!l.trim()) return;
           tail.push(l.slice(0, 300));
           if (tail.length > 12) tail.shift();
-          const p = conv.progress(l, state);
-          if (state.ready) keep(state.ready), delete state.ready;
-          if (p && !me.stop) onProgress({ job: jobId, ...p });
+          onLine(l);
         };
         for (const s of [child.stdout, child.stderr]) {
           let rest = "";
@@ -296,10 +358,24 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
           /* not allowed: normal priority */
         }
       });
-      let code = await once(names);
+      const pdfs = names.filter((n) => n.endsWith(".pdf")), drawer = pdfs.length ? findDrawer(converters.homr, env, platform) : null;
+      if (drawer) {
+        const drawn = new Map(); // PDF -> pictures of its pages
+        await fs.promises.writeFile(path.join(dir, "draw.py"), DRAW, { flag: "wx" });
+        const left = await once(drawer, ["-I", "draw.py", ...pdfs], (l) => {
+          const m = /^drawn((?: in\d{3}_p\d+\.png)+)$/.exec(l);
+          if (m) drawn.set(`${m[1].slice(1, 6)}.pdf`, m[1].trim().split(" "));
+        });
+        if (me.stop) return fail(me.stop);
+        if (left === 3 || left === null) return fail("bigpage", scrub(tail, dir, env)); // null: killed, no memory
+        names = names.flatMap((n) => drawn.get(n) ?? [n]);
+        tail.length = 0;
+      }
+      state.files = names.length;
+      let code = await once(program, conv.args(names, dir), readLine);
       for (let n = 0, rest; !me.stop && code !== 0 && n < limits.restarts && (rest = conv.rest?.(state) ?? []).length; n++) {
         log(`converters: ${id}: failed on page ${state.page}, going on with the next`);
-        code = await once(rest);
+        code = await once(program, conv.args(rest, dir), readLine);
       }
       if (me.stop && !(me.stop === "timeout" && kept.size)) return fail(me.stop); // out of time: the pages read so far count
       if (kept.size) {
@@ -358,4 +434,4 @@ function scrub(lines, dir, env) {
   return s.slice(-1500);
 }
 
-module.exports = { CONVERTERS, LIMITS, TYPES, findProgram, checkInputs, createConverters };
+module.exports = { CONVERTERS, LIMITS, TYPES, DRAW, findProgram, findDrawer, checkInputs, createConverters };

@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { CONVERTERS, checkInputs, createConverters, findProgram } = require("../src/converters.cjs");
+const { CONVERTERS, DRAW, checkInputs, createConverters, findDrawer, findProgram } = require("../src/converters.cjs");
 
 const PDF = new TextEncoder().encode("%PDF-1.4 made up");
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
@@ -31,7 +31,7 @@ test("runs the program on files with names of our own, reports progress, returns
     console.error("page 1"); process.stdout.write("page"); process.stdout.write(" 2\\n");
     fs.writeFileSync("out10.musicxml", "ten"); fs.writeFileSync("out2.musicxml", JSON.stringify([args, process.cwd()]));
     fs.symlinkSync("/etc/hostname", "link.musicxml");`);
-  assert.deepEqual(s.c.list(), [{ id: "tool", kind: "sheet", accept: ["pdf", "png"], found: true }]);
+  assert.deepEqual(s.c.list(), [{ id: "tool", kind: "sheet", accept: ["pdf", "png"], found: true, draws: false }]);
   const seen = [];
   const r = await s.c.run("j1", "tool", [{ name: "../../evil; rm -rf ~", data: PDF }, { data: PNG }], (p) => seen.push(p));
   assert.equal(r.ok, true);
@@ -232,4 +232,86 @@ test("homr: every page's own result, in page order; a page that fails or is empt
   const late = await slow.run("j", "homr", [{ data: PDF }]);
   assert.deepEqual([late.ok, late.outputs.length, late.missing], [true, 2, [3]], "out of time: the pages read so far");
   assert.deepEqual(left(s.tmpRoot), []);
+});
+
+/** A PDF with one page for each [w, h] in points, a line on each. */
+const pdfOf = (...pages) => {
+  const objs = ["<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => `${4 + i} 0 R`).join(" ")}]>>`, "<</Length 28>>stream\n20 w 0 50 m 9999 50 l S      \nendstream",
+    ...pages.map(([w, h]) => `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Contents 3 0 R>>`)];
+  let s = "%PDF-1.4\n";
+  const at = objs.map((o, i) => { const n = s.length; s += `${i + 1} 0 obj ${o} endobj\n`; return n; });
+  const x = s.length;
+  s += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer <</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF\n`;
+  return new TextEncoder().encode(s);
+};
+
+/** homr made up of a program that writes down its arguments, and a "python" beside it that runs `python` as a node script */
+function drawing(t, python) {
+  const s = setup(t, ""), root = path.dirname(s.bin), venv = path.join(root, "venv");
+  fs.mkdirSync(venv);
+  const script = (name, body) => fs.writeFileSync(path.join(venv, name), `#!${process.execPath}\nconst fs = require("fs"), args = process.argv.slice(2);\n${body}`, { mode: 0o755 });
+  script("homr", `console.log("Merging 1 files: ['x.png']"); console.log("Processing x.png"); fs.writeFileSync("x.musicxml", JSON.stringify(args)); console.log("Finished parsing 2 staves");`);
+  if (python) script("python", python);
+  fs.symlinkSync(path.join(venv, "homr"), path.join(s.bin, "homr")); // as uv puts it on the PATH
+  const homr = { ...CONVERTERS.homr, dirs: () => [s.bin] };
+  const c = createConverters({ converters: { homr }, env: { PATH: "", HOME: root }, tmpRoot: s.tmpRoot });
+  const given = async (files) => {
+    const r = await c.run("j", "homr", files);
+    assert.deepEqual(left(s.tmpRoot), []);
+    return r.ok ? JSON.parse(new TextDecoder().decode(r.outputs[0].data)).slice(1) : r.error;
+  };
+  return { c, given, root, homr };
+}
+
+test("a PDF with giant pages reaches the reader as pictures, in its place; others stay PDFs", { skip: !posix }, async (t) => {
+  const s = drawing(t, `if (args[0] !== "-I" || !fs.existsSync(args[1])) process.exit(1);
+    fs.writeFileSync(process.env.HOME + "/drawn", args.slice(2).join(" "));
+    console.log("drawn in002_p0001.png in002_p0002.png"); console.log("drawn ../x.png");`);
+  assert.equal(s.c.list()[0].draws, true);
+  assert.deepEqual(await s.given([{ data: PNG }, { data: PDF }, { data: PDF }]), ["in001.png", "in002_p0001.png", "in002_p0002.png", "in003.pdf"]);
+  assert.equal(fs.readFileSync(path.join(s.root, "drawn"), "utf8"), "in002.pdf in003.pdf");
+  fs.rmSync(path.join(s.root, "drawn"));
+  assert.deepEqual(await s.given([{ data: PNG }]), ["in001.png"]);
+  assert.equal(fs.existsSync(path.join(s.root, "drawn")), false, "no PDF: nothing to draw");
+});
+
+test("drawing: too big is said, a drawer that does not work leaves the PDF to the reader, cancel stops it", { skip: !posix }, async (t) => {
+  assert.equal(await drawing(t, "process.exit(3)").given([{ data: PDF }]), "bigpage");
+  assert.equal(await drawing(t, `process.kill(process.pid, "SIGKILL"); setInterval(() => {}, 1000)`).given([{ data: PDF }]), "bigpage");
+  assert.deepEqual(await drawing(t, "process.exit(1)").given([{ data: PDF }]), ["in001.pdf"]);
+  const none = drawing(t, "");
+  assert.equal(none.c.list()[0].draws, false);
+  assert.deepEqual(await none.given([{ data: PDF }]), ["in001.pdf"]);
+  const slow = drawing(t, `fs.writeFileSync(process.env.HOME + "/on", ""); setInterval(() => {}, 1000)`);
+  const run = slow.given([{ data: PDF }]);
+  while (!fs.existsSync(path.join(slow.root, "on"))) await new Promise((f) => setTimeout(f, 20));
+  assert.equal(slow.c.cancel("j"), true);
+  assert.equal(await run, "cancelled");
+});
+
+test("homr's own Python on Windows is in uv's folder, homr.exe is a copy elsewhere", { skip: !posix }, (t) => {
+  const { root, homr } = drawing(t, "");
+  const py = path.join(root, "roaming", "uv", "tools", "homr", "Scripts");
+  fs.mkdirSync(py, { recursive: true });
+  fs.writeFileSync(path.join(py, "python.exe"), "");
+  fs.writeFileSync(path.join(root, "homr.exe"), "");
+  const env = { PATH: "", USERPROFILE: root, APPDATA: path.join(root, "roaming"), OPENGRAND_HOMR: path.join(root, "homr.exe") };
+  assert.equal(findDrawer(homr, env, "win32"), path.join(py, "python.exe"));
+});
+
+// The real drawing, only where homr is installed (or OPENGRAND_HOMR names it): not on GitHub.
+test("the real drawing: metre-wide pages get the dots of A4, ordinary files are left alone", { skip: !posix || !findDrawer(CONVERTERS.homr) }, (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "convtest-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "draw.py"), DRAW);
+  fs.writeFileSync(path.join(dir, "in001.pdf"), pdfOf([595, 842], [595, 842]));
+  fs.writeFileSync(path.join(dir, "in002.pdf"), pdfOf([595, 842], [3060, 3960], [14000, 14000]));
+  fs.writeFileSync(path.join(dir, "in003.pdf"), PDF);
+  const r = require("node:child_process").spawnSync(findDrawer(CONVERTERS.homr), ["-I", "draw.py", "in001.pdf", "in002.pdf", "in003.pdf"], { cwd: dir, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "drawn in002_p0001.png in002_p0002.png in002_p0003.png");
+  for (const n of [1, 2, 3]) {
+    const b = fs.readFileSync(path.join(dir, `in002_p000${n}.png`)), dots = b.readUInt32BE(16) * b.readUInt32BE(20);
+    assert.ok(dots > 8.5e6 && dots < 8.9e6, `${dots}`);
+  }
 });
