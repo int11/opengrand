@@ -10,8 +10,8 @@ android {
         applicationId = "dev.ca79ng.shell"
         minSdk = 23 // same floor as the original app
         targetSdk = 35
-        versionCode = 18
-        versionName = "1.3.1"
+        versionCode = 19
+        versionName = "1.3.2"
         // a test version: -PopengrandBeta=true (scripts/release_build.mjs --beta); the app says so on its Info screen
         val beta = providers.gradleProperty("opengrandBeta").orNull == "true"
         buildConfigField("boolean", "BETA", "$beta")
