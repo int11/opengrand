@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { CONVERTERS, DRAW, checkInputs, createConverters, findDrawer, findProgram } = require("../src/converters.cjs");
+const { CONVERTERS, DRAW, LIMITS, checkInputs, createConverters, findDrawer, findProgram } = require("../src/converters.cjs");
 
 const PDF = new TextEncoder().encode("%PDF-1.4 made up");
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
@@ -207,6 +207,34 @@ const HOMR = `
   if (!done.length) process.exit(2);
   const text = done.map((f) => fs.readFileSync(f, "utf8")).join("+");
   if (done.length > 1) done.forEach((f) => fs.unlinkSync(f)), fs.writeFileSync(files[0].replace(".png", ".musicxml"), text);`;
+
+test("homr joined the pages before they were kept: the joined file stands for them, none is called missing", { skip: !posix }, async (t) => {
+  // the result of the page in $LATE is gone before its line is read, as when this process is held up
+  const s = setup(t, HOMR.replace("page \" + n), done.push(out);", `page " + n), done.push(out);
+    if (fs.readFileSync(process.env.HOME + "/late", "utf8").includes(n)) fs.renameSync(out, out + "x"), late.push(out);`)
+    .replace("done = [];", "done = [], late = [];").replace("if (!done.length)", `late.forEach((f) => fs.renameSync(f + "x", f));\n  if (!done.length)`));
+  const homr = { ...CONVERTERS.homr, exe: "tool", dirs: () => [s.bin] };
+  const c = createConverters({ converters: { homr }, env: { PATH: "", HOME: path.dirname(s.bin) }, tmpRoot: s.tmpRoot });
+  const read = async (late, bad) => {
+    fs.writeFileSync(path.join(s.bin, "../bad"), bad), fs.writeFileSync(path.join(s.bin, "../late"), late);
+    const r = await c.run("j", "homr", [{ data: PDF }]);
+    return [r.outputs.map((o) => [new TextDecoder().decode(o.data), o.page]), r.missing];
+  };
+  assert.deepEqual(await read("3", ""), [[["page 1+page 2+page 3", undefined]], []]);
+  assert.deepEqual(await read("123", ""), [[["page 1+page 2+page 3", undefined]], []]);
+  assert.deepEqual(await read("3", "2-"), [[["page 1+page 3", undefined]], [2]]);
+  assert.deepEqual(await read("3", "1"), [[["page 2+page 3", undefined]], [1]], "the run after a failed page");
+  assert.deepEqual(await read("", ""), [[["page 1", 1], ["page 2", 2], ["page 3", 3]], []]);
+});
+
+test("one time limit for the whole job, not one for each start", { skip: !posix }, async (t) => {
+  const s = setup(t, `fs.appendFileSync(process.env.HOME + "/starts", "x"); setTimeout(() => process.exit(1), 400);`);
+  const tool = { kind: "sheet", accept: ["pdf"], exe: "tool", override: "X_TOOL", dirs: () => [s.bin], args: (f) => f, output: /\.musicxml$/, progress: () => null, rest: () => ["in001.pdf"] };
+  const c = createConverters({ converters: { tool }, env: { PATH: "", HOME: path.dirname(s.bin) }, tmpRoot: s.tmpRoot, limits: { ...LIMITS, restarts: 20, totalMs: 1000 } });
+  assert.equal((await c.run("j", "tool", [{ data: PDF }])).error, "timeout");
+  assert.ok(fs.readFileSync(path.join(s.bin, "../starts"), "utf8").length <= 3);
+  assert.deepEqual(left(s.tmpRoot), []);
+});
 
 test("homr: every page's own result, in page order; a page that fails or is empty costs only itself", { skip: !posix }, async (t) => {
   const s = setup(t, HOMR);

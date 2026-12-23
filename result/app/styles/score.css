@@ -9,6 +9,9 @@
   background: #000; color: var(--fink); font-size: calc(16 * var(--u)); line-height: 1.4; outline: none;
   -webkit-user-select: none; user-select: none;
 }
+/* the tab under the view keeps its place but not its scroll bar, which would stand beside the paper's own (before Chrome
+   105 it stays) */
+html:has(> .fv) { overflow: hidden; }
 @media (min-width: 900px) and (min-height: 700px) and (pointer: coarse) { .fv, .fv-toast { --u: calc(1.2px * var(--ui-scale, 1)); } }
 .fv *, .fv-toast { box-sizing: border-box; }
 .fv button, .fv select, .fv input { font: inherit; color: inherit; min-width: 0; }
@@ -205,6 +208,7 @@
 .fv-tapfoot { display: grid; justify-items: center; gap: calc(8 * var(--u)); padding: calc(10 * var(--u)) clamp(14px, 3vw, 32px) calc(20 * var(--u) + env(safe-area-inset-bottom, 0px)); }
 .fv-tapfoot .fv-slide { width: 100%; }
 .fv-tapfoot .fv-hint { padding: 0; text-align: center; }
+.fv-taps > .confirm-ask { position: absolute; grid-row: 2; top: 0; left: 0; right: 0; z-index: 3; margin: calc(8 * var(--u)) auto; width: -webkit-fit-content; width: fit-content; max-width: calc(100% - 24px); }
 .fv-tapfoot .fv-acts { justify-content: center; }
 .fv-taps .fv-reshead .fv-seg { width: -webkit-fit-content; width: fit-content; }
 @media (min-width: 1000px) and (min-height: 600px) and (orientation: landscape) {
