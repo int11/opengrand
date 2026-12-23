@@ -37,6 +37,12 @@ export const EDIT_ROWS: readonly (readonly [string, string, string])[] = [
   ["The pieces of the library stay as they are. You can correct a copy, kept in Imported scores.", "曲集の楽譜はそのまま残ります。コピーを作って直せます。コピーは「読み込んだ楽譜」に入ります。", "곡 모음의 악보는 그대로 둡니다. 사본을 만들어 고칠 수 있고, 사본은 「가져온 악보」에 들어갑니다."],
   ["Make a copy", "コピーを作る", "사본 만들기"],
   ["Your corrections could not be read. This is the score as it was at first.", "直した内容を読み込めませんでした。最初の楽譜を表示しています。", "고친 내용을 읽지 못해 처음 악보를 보여 줍니다."],
+  ["Your last corrections are not saved yet. They are kept until the app closes, and saving is tried again.", "最後の修正はまだ保存されていません。アプリを閉じるまで残り、保存をやり直します。", "마지막으로 고친 내용이 아직 저장되지 않았습니다. 앱을 닫을 때까지 남아 있고, 저장을 다시 시도합니다."],
+  ["Your corrections are saved now.", "修正を保存しました。", "고친 내용을 저장했습니다."],
+  ["This score was changed in another window, so your last corrections were not saved over it.", "この楽譜は別のウィンドウで変更されたため、最後の修正は保存しませんでした。", "다른 창에서 이 악보가 바뀌어, 마지막으로 고친 내용은 저장하지 않았습니다."],
+  ["Your earlier corrections could not be read, so nothing can be corrected here now.", "前に直した内容を読み込めないため、今はここで修正できません。", "전에 고친 내용을 읽지 못해 지금은 여기서 고칠 수 없습니다."],
+  ["Open it again", "開き直す", "다시 열기"],
+  ["MIDI of the corrected score", "直した楽譜のMIDI", "고친 악보의 MIDI"],
   ["The corrections could not be saved: {why}", "修正を保存できませんでした: {why}", "고친 내용을 저장하지 못했습니다: {why}"],
 ];
 

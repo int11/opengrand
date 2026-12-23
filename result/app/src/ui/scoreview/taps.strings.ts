@@ -37,6 +37,7 @@ export const TAP_ROWS: readonly (readonly [string, string, string])[] = [
   ["Beat 1", "1拍目", "1박 위치"],
   ["Missed taps put in: {n}.", "抜けた拍を{n}つ補いました。", "빠뜨린 박 {n}개를 넣었습니다."],
   ["Extra taps taken out: {n}.", "余分な拍を{n}つ除きました。", "더 짚은 박 {n}개를 뺐습니다."],
+  ["Leave without the new score? Your {n} taps are lost. Do it once more to leave.", "新しい楽譜を残さずに閉じますか。たたいた{n}拍は消えます。もう一度で閉じます。", "새 악보를 남기지 않고 나갈까요? 짚은 {n}박이 사라집니다. 한 번 더 하면 나갑니다."],
   ["Count my taps as they are", "たたいた通りに数える", "짚은 그대로 세기"],
   ["The score is changed. The playing itself is as it was.", "楽譜を変えました。演奏そのものは変わりません。", "악보를 바꿨습니다. 연주 자체는 그대로입니다."],
   ["Changes you made in the old score by hand are not in the new one.", "前の楽譜に手で加えた変更は、新しい楽譜には入りません。", "전 악보에서 손으로 고친 것은 새 악보에 들어가지 않습니다."],

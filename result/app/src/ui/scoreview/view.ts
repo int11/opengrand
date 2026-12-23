@@ -18,11 +18,12 @@ import {
 } from "../../score/timeline.ts";
 import { importStore } from "../../state/importstore.ts";
 import { type LastScore, saveLast } from "../../state/lastscore.ts";
+import type { Corrected } from "../../state/recordings.ts";
 import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
 import type { BarCheck } from "../fullviews.ts";
 import { checkBar } from "./checkbar.ts";
-import { adopt } from "./edited.ts";
+import { adopt, correctedOf, readAgain } from "./edited.ts";
 import { editMode } from "./editmode.ts";
 import { exportFile, exportNames, type Written } from "./exports.ts";
 import { mountView, openLayer, type Layer, type Mounted } from "./layers.ts";
@@ -55,7 +56,11 @@ export interface ScoreDoc {
   piece?: string;
   /** made on this device: it can be exported; `keep` = it is not among the recordings yet: put it there, and its id */
   written?: Written;
-  keep?: () => Promise<string | null>;
+  keep?: (corrected?: Corrected) => Promise<string | null>;
+  /** whoever opened it takes over at the end what could not be stored of its corrections (record.ts) */
+  ownKept?: boolean;
+  /** its corrections could not be read: it is shown as it was at first, and not corrected over them. Opens it again */
+  unread?: () => void;
   /** start at this drawn bar (0-based) */
   bar?: number;
   /** the bars to look at (a converted PDF or photo) */
@@ -196,6 +201,10 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     pause: () => player.pause(),
     play: () => playPause(),
     changed: () => entry(),
+    reload: () => {
+      const d = doc!;
+      void readAgain(d).then(() => { if (!dead) return me.show(d); }).catch((e) => { if (!dead) say((e as Error).message, true); });
+    },
     toggled: (on) => {
       root.classList.toggle("fixing", on);
       if (on) return;
@@ -528,7 +537,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   turner.mode = view.pageTurn;
   const onMidi = (e: Event) => {
     const m = (e as CustomEvent<Uint8Array>).detail;
-    if (m) turner.feed(m, !!marks && player.state !== "playing" && me.top);
+    if (m) turner.feed(m, !!marks && player.state !== "playing" && layer.top);
   };
   ctx.midi.addEventListener("midi", onMidi);
 
@@ -748,6 +757,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   function correct(): void {
     const d = doc;
     if (!d || !marks) return;
+    if (d.unread) return void toast(t("Your earlier corrections could not be read, so nothing can be corrected here now."), 8000, { label: t("Open it again"), run: d.unread });
     if (d.piece) {
       return untilNext(toast(t("The pieces of the library stay as they are. You can correct a copy, kept in Imported scores."), 10000, {
         label: t("Make a copy"),
@@ -906,14 +916,14 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   function menu() {
     if (menuLayer) return closeMenu();
     if (!doc?.written && doc?.of === undefined) return;
-    const names = exportNames();
+    const names = exportNames(doc!.of !== undefined);
     const item = (act: string, text: string, run: (e: Event) => void) => h("button", { type: "button", "data-act": act, onclick: run }, text);
     const file = (k: "xml" | "mid") => () => { closeMenu(); void outgoing().then((w) => exportFile(w, k)).then((s) => toast(s)).catch(unread); };
     const unread = (e: unknown) => { console.error(e); toast(t("This score could not be read.")); };
     menuBox.replaceChildren(
       ...(doc!.keep ? [item("keep", t("Save to recordings"), () => {
         closeMenu();
-        void doc!.keep!().then((ok) => {
+        void doc!.keep!(correctedOf(doc!)).then((ok) => {
           if (ok && doc) { doc.keep = undefined; doc.last ??= { kind: "recording", id: ok }; }
           toast(ok ? t("Saved to recordings.") : t("The recording could not be saved."));
         });
@@ -950,7 +960,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     toast(t("The connection to the piano was lost: the score is paused."), 6000);
   });
 
-  const me: Mounted = mountView(root, () => {
+  const layer: Mounted = mountView(root, () => {
     remember();
     dead = true;
     job?.abort();
@@ -1031,9 +1041,9 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   drawControls();
   say(t("Loading the score…"));
 
-  return {
+  const me: ScoreView = {
     root,
-    get open() { return me.open; },
+    get open() { return layer.open; },
     say,
     async show(d) {
       setText(topTitle, d.title);
@@ -1062,6 +1072,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       }
       if (!r) return say(t("This score could not be read."), true);
     },
-    close: () => me.close(),
+    close: () => layer.close(),
   };
+  return me;
 }

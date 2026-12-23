@@ -15,7 +15,9 @@
 //   output    pattern of the result files
 //   progress  (line, state) => progress or null; reads one line the program printed. `state` lives as long as the job and
 //             starts as { files: count }. It may set state.ready = { name, page }: the result of one page, which is kept
-//             even if the program joins or deletes it later
+//             even if the program joins or deletes it later; and add pages without notes to the set state.empty
+//   joined    (state, inputs) => { name, from }: the file in which a run over `inputs` that went well leaves all its pages
+//             together, from page `from` on. Taken when the result of a page was deleted before it could be kept (optional)
 //   rest      (state) => inputs still to be read after the program failed on one page, or [] (optional)
 "use strict";
 
@@ -97,6 +99,7 @@ const CONVERTERS = {
         s.pages ??= +m[1]; // a restart after a failed page names the rest only
         s.names ??= [...m[2].matchAll(/'([\w.-]+)'/g)].map((x) => x[1]); // the pages of a PDF have become pictures
       } else if ((m = /^Processing (.*)/.exec(line))) (s.page = s.names?.includes(m[1]) ? s.names.indexOf(m[1]) + 1 : (s.page ?? 0) + 1), (s.done = 0), (s.staves = 0);
+      else if (/^Skipping empty page/.test(line)) return (s.empty ??= new Set()).add(s.page), null;
       else if (/^Finished parsing \d+ staves/.test(line)) {
         const n = s.names?.[s.page - 1];
         if (n) s.ready = { name: n.replace(/\.\w+$/, ".musicxml"), page: s.page };
@@ -109,6 +112,11 @@ const CONVERTERS = {
       // finding the staves is about a fifth of a page's work, reading them the rest
       const part = s.staves ? 0.2 + 0.8 * Math.min(1, s.done / s.staves) : 0;
       return { stage: "read", page: s.page, pages: s.pages, frac: s.pages ? (s.page - 1 + part) / s.pages : undefined };
+    },
+    // one page or several, they end up under the name of the first
+    joined: (s, inputs) => {
+      const from = Math.max(0, s.names?.indexOf(inputs[0]) ?? 0); // the first run may have got a PDF: from page 1
+      return s.names?.[from] ? { name: s.names[from].replace(/\.\w+$/, ".musicxml"), from: from + 1 } : null;
     },
     // homr gives up on the whole file when one page fails; the pictures of the pages are still there
     rest: (s) => (s.names?.length === s.pages && s.page ? s.names.slice(s.page) : []),
@@ -271,6 +279,8 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
     if (!program) return fail("notfound");
 
     const me = (job = { id: jobId, stop: null, kill: null, dir: null });
+    // one limit for the whole job, however often the program is started
+    const whole = setTimeout(() => (me.kill ? me.kill("timeout") : (me.stop ??= "timeout")), limits.totalMs);
     let dir = null;
     const tail = []; // last lines, for the error text
     try {
@@ -292,10 +302,24 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
           try {
             fs.copyFileSync(path.join(dir, name), path.join(dir, own));
           } catch {
+            lost = true;
             return;
           }
         }
         kept.set(page, own);
+      };
+      // The program deletes the results of the pages once it has joined them. When this process was held up at that moment
+      // a page is gone, or its name already is the joined file: then the joined file stands for all pages of that run.
+      let lost = false, joined = 0;
+      const read = async (inputs) => {
+        lost = false;
+        const code = await once(program, conv.args(inputs, dir), readLine);
+        const all = lost && code === 0 ? conv.joined?.(state, inputs) : null;
+        if (all && fs.lstatSync(path.join(dir, all.name), { throwIfNoEntry: false })?.size) {
+          for (const [page, own] of kept) if (page >= all.from) fs.rmSync(path.join(dir, own)), kept.delete(page);
+          keep({ name: all.name, page: (joined = all.from) });
+        }
+        return code;
       };
       const readLine = (l) => {
         const p = conv.progress(l, state);
@@ -303,6 +327,7 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
         if (p && !me.stop) onProgress({ job: jobId, ...p });
       };
       const once = (exe, args, onLine) => new Promise((resolve, reject) => {
+        if (me.stop) return resolve(null);
         const child = childProcess.spawn(exe, args, {
           cwd: dir,
           env: { ...env, PYTHONUTF8: "1", PYTHONUNBUFFERED: "1" },
@@ -315,7 +340,7 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
         // hold that open for ever: after a moment that is stopped and no longer waited for. The same after a kill.
         let last = null;
         const finish = (settle, v) => {
-          for (const x of [idle, whole, last]) clearTimeout(x);
+          for (const x of [idle, last]) clearTimeout(x);
           me.kill = null;
           if (platform !== "win32") killTree(child, platform); // what it left running would go on in a folder that is gone
           child.stdout?.destroy();
@@ -330,7 +355,6 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
         };
         me.kill = kill;
         let idle = setTimeout(kill, limits.idleMs, "timeout");
-        const whole = setTimeout(kill, limits.totalMs, "timeout");
         const line = (l) => {
           if (!l.trim()) return;
           tail.push(l.slice(0, 300));
@@ -372,10 +396,10 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
         tail.length = 0;
       }
       state.files = names.length;
-      let code = await once(program, conv.args(names, dir), readLine);
+      let code = await read(names);
       for (let n = 0, rest; !me.stop && code !== 0 && n < limits.restarts && (rest = conv.rest?.(state) ?? []).length; n++) {
         log(`converters: ${id}: failed on page ${state.page}, going on with the next`);
-        code = await once(program, conv.args(rest, dir), readLine);
+        code = await read(rest);
       }
       if (me.stop && !(me.stop === "timeout" && kept.size)) return fail(me.stop); // out of time: the pages read so far count
       if (kept.size) {
@@ -385,6 +409,10 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
         if (!outputs) return fail("failed", "The result is too large.");
         for (const o of outputs) o.page = +/\d+/.exec(o.name)[0];
         const got = new Set(outputs.map((o) => o.page));
+        if (joined) {
+          for (const o of outputs) if (o.page === joined) delete o.page; // it is on several
+          for (let p = joined; p <= pages; p++) if (!state.empty?.has(p)) got.add(p);
+        }
         return { ok: true, outputs, exitCode: code, pages, missing: Array.from({ length: pages }, (_, i) => i + 1).filter((p) => !got.has(p)) };
       }
       const outputs = await collect(dir, conv);
@@ -396,6 +424,7 @@ function createConverters({ converters = CONVERTERS, env = process.env, platform
       log(`converters: ${id}: ${e.message || e}`);
       return fail(me.stop || "failed", scrub([String(e.code || e.message || e)], dir, env));
     } finally {
+      clearTimeout(whole);
       if (dir) {
         // Windows keeps a killed program's files open for a moment
         await fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }).catch((e) => log(`converters: temp folder not removed: ${e.code || e}`));

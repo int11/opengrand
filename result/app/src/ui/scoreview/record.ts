@@ -10,6 +10,7 @@ import { t } from "../../i18n.ts";
 import { PerformanceCapture, barMs, quarterMs, type Meter, type Recording } from "../../score/capture.ts";
 import { loadEngine } from "../../score/load.ts";
 import { RecClicker, beatsPerBar, isClick } from "../../score/recclick.ts";
+import { sameScore } from "../../score/samescore.ts";
 import { beatQ, timemapMarks } from "../../score/timeline.ts";
 import { recordings } from "../../state/recordings.ts";
 import { readJson, writeJson } from "../../state/settings.ts";
@@ -17,7 +18,8 @@ import { confirmTap } from "../confirm2.ts";
 import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
 import { BPM_MAX, BPM_MIN, METERS, type ScoreSource } from "../scorerec.ts";
-import { exportFile, exportNames } from "./exports.ts";
+import { correctedOf } from "./edited.ts";
+import { exportFile, exportNames, type Written } from "./exports.ts";
 import { Slot, begin as beginLive, keepsRaw } from "./keep.ts";
 import { mountView } from "./layers.ts";
 import { lost, onLost } from "./link.ts";
@@ -38,8 +40,10 @@ function loadRecPrefs(): RecPrefs {
   const v = readJson<Partial<RecPrefs>>(REC_KEY, {});
   const m = METERS.find(([b, bt]) => b === v.beats && bt === v.beatType) ?? [4, 4];
   const bpm = Math.round(Number(v.bpm)) || 100;
-  // off unless chosen: a player's own time is not the metronome's (owner 2026-12-23)
-  return { metronome: v.metronome === true, countIn: v.countIn === true, bpm: Math.max(BPM_MIN, Math.min(BPM_MAX, bpm)), beats: m[0], beatType: m[1], auto: v.auto !== false };
+  // off unless chosen: a player's own time is not the metronome's (owner 2026-12-23). Before `auto` was there they were
+  // on by default, and stored as soon as the view opened: no choice
+  const chosen = typeof v.auto === "boolean";
+  return { metronome: chosen && v.metronome === true, countIn: chosen && v.countIn === true, bpm: Math.max(BPM_MIN, Math.min(BPM_MAX, bpm)), beats: m[0], beatType: m[1], auto: v.auto !== false };
 }
 
 interface Result {
@@ -146,12 +150,15 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
 
   function setBpm(v: number) {
     prefs.bpm = Math.max(BPM_MIN, Math.min(BPM_MAX, Math.round(v)));
+    drawBpm();
+    savePrefs();
+  }
+  function drawBpm() {
     setText(tempo.out, `♩ ${prefs.bpm}`);
     slide.value = String(prefs.bpm);
     slide.setAttribute("aria-valuetext", `♩ ${prefs.bpm}`);
     tempo.down.disabled = prefs.bpm <= BPM_MIN;
     tempo.up.disabled = prefs.bpm >= BPM_MAX;
-    savePrefs();
   }
   const drawHint = () => {
     const [, text, connect] = hint.children as unknown as HTMLElement[];
@@ -176,34 +183,76 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   const unsaved = h("p", { class: "fv-unsaved", role: "alert", "data-out": "rec-unsaved" });
   const saveBtn = h("button", { type: "button", class: "fv-main", "data-act": "rec-save", onclick: () => void save() }, t("Save"));
   const btn = (act: string, text: string, onclick: (e: Event) => void) => h("button", { type: "button", class: "fv-btn", "data-act": act, onclick }, text);
-  const file = (k: "xml" | "mid") => () => { if (res) void exportFile(res.take, k).then((s) => toast(s)); };
-  const pianoBtn = btn("rec-to-piano", t("Put into the piano"), () => { if (res) sendToPiano(ctx, res.take, () => { if (!dead && undrawn) void engrave(); }); });
+  /** The score as it is shown. */
+  const shown = (w: Take) => w.corrected?.xml ?? w.xml;
+  /** What leaves the app. A corrected score sounds as it is written, not as it was played (as view.ts outgoing). */
+  async function out(run: (w: Written) => void) {
+    const r = res;
+    if (!r) return;
+    const { title, corrected, smf } = r.take, xml = shown(r.take);
+    if (corrected && sound?.xml !== xml) await engrave();
+    if (dead || res !== r) return;
+    if (corrected && sound?.xml !== xml) return void toast(t("This score could not be read."));
+    run({ title, xml, smf: corrected ? sound!.midi : smf });
+  }
+  const file = (k: "xml" | "mid") => () => void out((w) => void exportFile(w, k).then((s) => toast(s)));
+  const pianoBtn = btn("rec-to-piano", t("Put into the piano"), () => void out((w) => sendToPiano(ctx, w, () => { if (!dead && undrawn) void engrave(); })));
   const againBtn = btn("rec-again", t("Record again"), (e) => sure(e, t("Record again without saving this one?"), () => { drop(); setup(); }));
   const dropBtn = btn("rec-discard", t("Discard"), (e) => sure(e, t("Discard this recording?"), () => { drop(); me.close(); }));
   const openBtn = btn("rec-open", t("Open as score"), () => {
-    if (!res) return;
-    openScore({ xml: res.take.xml, title: res.take.title, written: res.take, last: res.slot.id ? { kind: "recording", id: res.slot.id } : undefined }, () => { if (!dead) void engrave(); });
+    const r = res;
+    if (!r) return;
+    const { take, slot } = r;
+    const doc: ScoreDoc = { xml: shown(take), of: take.corrected?.of, title: take.title, written: take, ownKept: true, last: slot.id ? { kind: "recording", id: slot.id } : undefined,
+      keep: slot.id || !recordings() ? undefined : async (corrected) => {
+        r.take = { ...r.take, corrected };
+        const ok = await keepNow(r, true);
+        r.stays ||= ok;
+        return ok ? r.slot.id : null;
+      } };
+    openScore(doc, () => {
+      follow(r, doc);
+      if (!dead && res === r) showResult();
+    });
   });
+  /** `d`, opened from here, has closed: what was corrected there is in the result from now on. */
+  function follow(r: Result, d: ScoreDoc) {
+    const c = correctedOf(d), { take, slot } = r;
+    if (!sameScore(d.of ?? d.xml, take.xml)) { // another window had put another score into its entry, and it was read again
+      const { corrected: _, ...rest } = take;
+      r.take = { ...rest, title: d.title, xml: d.of ?? d.xml, ...(c && { corrected: c }) };
+      return void recordings()?.get(slot.id!).then((e) => {
+        if (!e || r.take.xml !== (d.of ?? d.xml)) return;
+        r.take = { ...r.take, info: e.info };
+        slot.read(r.take);
+        if (!dead && res === r) { setText(summary, takeSummary(r.take)); drawSaved(); }
+      }).catch((e) => console.error("[recordings]", e));
+    }
+    if (c?.xml === take.corrected?.xml) return;
+    r.take = { ...take, corrected: c };
+    if (slot.id || slot.busy) void keepNow(r).then(() => { if (!dead && res === r) drawSaved(); });
+  }
   const tapsBtn = btn("rec-taps", t("Tap the beats"), async () => {
     const r = res;
     if (!r) return;
     tapsBtn.disabled = true;
-    const kept = r.slot.id ? await storedSource(r.slot.id).catch(() => null) : null; // corrected there meanwhile
+    const kept = r.slot.id && r.slot.has(r.take) ? await storedSource(r.slot.id).catch(() => null) : null; // changed in another window meanwhile
     tapsBtn.disabled = false;
     if (dead || res !== r) return;
-    openTapsView(ctx, { src: r.src, old: r.take.xml ? kept?.old ?? r.take : null, meter: r.take.meter, edited: kept?.edited, keep: async (take) => {
+    openTapsView(ctx, { src: r.src, old: r.take.xml ? kept?.old ?? { ...r.take, xml: shown(r.take) } : null, meter: r.take.meter, edited: kept?.edited ?? !!r.take.corrected, keep: async (take) => {
       r.take = retitle(take, r.take.title);
       if (r.slot.id || r.slot.busy) return (await keepNow(r)) || r.slot.gone; // in its entry already: the same entry
       return true;
     } }, () => { if (!dead && res === r) showResult(); });
   });
   const xmlBtn = btn("rec-xml", exportNames().xml, file("xml"));
+  const midBtn = btn("rec-mid", exportNames().mid, file("mid"));
   const result = h("div", { class: "fv-result" },
     h("div", { class: "fv-reshead" }, nameIn, summary, unsaved),
     preview,
     h("div", { class: "fv-resacts" },
       h("div", { class: "fv-acts" }, saveBtn, openBtn, tapsBtn),
-      h("div", { class: "fv-acts" }, xmlBtn, btn("rec-mid", exportNames().mid, file("mid")), pianoBtn),
+      h("div", { class: "fv-acts" }, xmlBtn, midBtn, pianoBtn),
       h("div", { class: "fv-acts" }, againBtn, dropBtn)));
 
   const top = h("div", { class: "fv-top" }, iconBtn("close", t("Close"), "rec-close", () => me.close()), h("div", { class: "fv-names" }, title));
@@ -229,7 +278,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     shutter.hidden = opts.hidden = s === "writing";
     opts.classList.toggle("off", on);
     for (const c of opts.querySelectorAll<HTMLInputElement>("button, input, select")) c.disabled = on;
-    if (!on) setBpm(prefs.bpm);
+    if (!on) drawBpm();
     shutter.classList.toggle("stop", on);
     shutter.setAttribute("aria-label", on ? t("Stop") : t("Start recording"));
     awake.set(on);
@@ -371,6 +420,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     drawSaved();
     pianoBtn.hidden = !canSendToPiano(ctx);
     openBtn.hidden = xmlBtn.hidden = !res.take.xml;
+    setText(midBtn, exportNames(!!res.take.corrected).mid);
     state("result");
     (saveBtn.hidden ? nameIn : saveBtn).focus({ preventScroll: true });
     void engrave();
@@ -385,6 +435,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
   }
   let laidW = 0;
   let undrawn = false;
+  let sound: { xml: string; midi: Uint8Array } | null = null; // of the corrected score drawn last, as the engraver plays it
   let drawing: AbortController | null = null;
   async function engrave() {
     drawing?.abort();
@@ -404,11 +455,13 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
       laidW = preview.clientWidth;
       const { spread: _s, ...o } = layoutFor({ width: preview.clientWidth, height: preview.clientHeight, layout: "scroll", zoom: 0.9, transpose: 0 });
       const j = (drawing = new AbortController());
-      await engine.load(r0.take.xml, o, { signal: j.signal, more: (p, i, _n, r) => {
+      const xml = shown(r0.take);
+      const r = await engine.load(xml, o, { signal: j.signal, more: (p, i, _n, r) => {
         if (!i) pic.draw([], timemapMarks(r.timemap, r.expansion));
         pic.add(p);
         if (!i) pic.look();
       } }).catch((e) => { if (!j.signal.aborted) throw e; });
+      if (r) sound = { xml, midi: r.midi };
     } catch {
       preview.textContent = t("The score engine could not be loaded.");
     }
