@@ -340,7 +340,8 @@ test("the tab left and opened again while the piano records: ● stops it", asyn
     w.tx.length = 0;
     (el.querySelector('.mu-head [data-act="rec"]') as HTMLElement).click();
     await tick(300);
-    assert.deepEqual(w.tx, state === 5 ? [MUSIC(3), MUSIC(2)] : [MUSIC(2)], `state ${state}`);
+    // an empty USB list is asked for once more by the clock (ui/usblist.ts): on a busy computer that falls in here
+    assert.deepEqual(w.tx.filter((f) => !f.startsWith("24 08 02 11")), state === 5 ? [MUSIC(3), MUSIC(2)] : [MUSIC(2)], `state ${state}`);
     assert.equal(w.st.music, 2);
     el.remove();
   }
