@@ -33,6 +33,7 @@ export const EDIT_ROWS: readonly (readonly [string, string, string])[] = [
   ["This score cannot be corrected here.", "この楽譜はここでは直せません。", "이 악보는 여기서 고칠 수 없습니다."],
   ["The pieces of the library stay as they are. You can correct a copy, kept in Imported scores.", "曲集の楽譜はそのまま残ります。コピーを作って直せます。コピーは「読み込んだ楽譜」に入ります。", "곡 모음의 악보는 그대로 둡니다. 사본을 만들어 고칠 수 있고, 사본은 「가져온 악보」에 들어갑니다."],
   ["Make a copy", "コピーを作る", "사본 만들기"],
+  ["Your corrections could not be read. This is the score as it was at first.", "直した内容を読み込めませんでした。最初の楽譜を表示しています。", "고친 내용을 읽지 못해 처음 악보를 보여 줍니다."],
   ["The corrections could not be saved: {why}", "修正を保存できませんでした: {why}", "고친 내용을 저장하지 못했습니다: {why}"],
 ];
 

@@ -41,7 +41,11 @@ function whyNot(e: unknown): string {
 /** `busy`: it takes a while, the score is being written down */
 async function read(o: ScoreOpen, busy: () => void): Promise<ScoreDoc> {
   const last = (kind: LastScore["kind"], id: string | undefined) => (id === undefined ? undefined : { kind, id });
-  const fixed = o.kind === "source" || o.kind === "file" ? await importCorrected(o.kept) : undefined;
+  const fixed = o.kind === "source" || o.kind === "file" ? await importCorrected(o.kept).catch((e) => {
+    console.warn("[score]", e);
+    toast(t("Your corrections could not be read. This is the score as it was at first."), 8000);
+    return undefined;
+  }) : undefined;
   if (fixed && (o.kind === "source" || o.kind === "file")) {
     const file = o.kind === "file" ? o : null;
     return { xml: checkScore(fixed.xml), of: fixed.of, title: nameOf(o), check: stillToCheck(file?.check, fixed), ...file?.from, bar: o.bar, last: last("import", o.kept) };

@@ -312,3 +312,15 @@ test("a bar to look at is off the list once it was corrected", () => {
   assert.deepEqual(stillToCheck([...check], { of: XML, xml: bars.join("<measure") })!.map((x) => x.bar), [0]);
   assert.equal(stillToCheck(undefined, { of: XML, xml: XML }), undefined);
 });
+
+test("an imported score opens as it was at first, and says so, when the corrections cannot be read", async () => {
+  const s = await opened();
+  await closeAll();
+  _setImportStoreForTests({ ...importStore(), get: async () => { throw new Error("gone"); } });
+  const log: string[] = [];
+  const again = await setup({ engine: engine(log) });
+  again.views.openScore({ kind: "file", name: "x.musicxml", data: new TextEncoder().encode(XML), kept: s.info.id });
+  await tick(60);
+  assert.equal(top().querySelectorAll(".note").length, 9);
+  assert.match(document.querySelector(".fv-toast")!.textContent!, /could not be read/);
+});
