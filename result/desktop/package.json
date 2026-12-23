@@ -1,7 +1,7 @@
 {
   "name": "ca79ng-desktop",
   "productName": "OpenGrand",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "OpenGrand desktop app: Electron shell around the built web app (result/app/dist)",
   "author": "OpenGrand",
@@ -18,12 +18,32 @@
   "build": {
     "appId": "net.ca79ng.desktop",
     "productName": "OpenGrand",
-    "directories": { "output": "dist-electron" },
-    "files": ["src/**", "package.json"],
-    "extraResources": [{ "from": "../app/dist", "to": "app", "filter": ["**/*", "!*.map"] }],
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "src/**",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../app/dist",
+        "to": "app",
+        "filter": [
+          "**/*",
+          "!*.map"
+        ]
+      }
+    ],
     "copyright": "OpenGrand",
-    "win": { "icon": "../app/dist/icon-512.png", "signExecutable": false, "artifactName": "${productName}-${version}-win-${arch}.${ext}" },
-    "portable": { "artifactName": "${productName}-${version}-portable.exe" }
+    "win": {
+      "icon": "../app/dist/icon-512.png",
+      "signExecutable": false,
+      "artifactName": "${productName}-${version}-win-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-portable.exe"
+    }
   },
   "devDependencies": {
     "electron": "44.8.0",
