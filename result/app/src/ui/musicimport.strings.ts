@@ -8,6 +8,11 @@ import { STRINGS } from "../i18n.strings.ts";
 
 /** English, Japanese, Korean */
 export const IMPORT_ROWS: readonly (readonly [string, string, string])[] = [
+  // where each group of the Music tab is kept
+  ["Come with this app, or imported by you and kept on this device", "アプリに入っている楽譜と、読み込んでこの端末に保存した楽譜", "앱에 들어 있는 악보와, 내가 가져와 이 기기에 저장한 악보"],
+  ["Kept inside the piano, up to 10 songs", "ピアノの中に保存(10曲まで)", "피아노 안에 저장한 녹음 (10곡까지)"],
+  ["Files on the USB memory in the piano", "ピアノに差したUSBメモリーのファイル", "피아노에 꽂은 USB 메모리의 파일"],
+  ["Came with the piano; they cannot be changed", "ピアノに最初から入っている曲(変更できません)", "피아노에 처음부터 들어 있는 곡 (바꿀 수 없음)"],
   ["Imported scores", "読み込んだ楽譜", "가져온 악보"],
   ["All {n} imported scores", "読み込んだ楽譜 {n} 件をすべて表示", "가져온 악보 {n}개 모두 보기"],
   ["Score file", "楽譜ファイル", "악보 파일"],

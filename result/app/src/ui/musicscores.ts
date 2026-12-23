@@ -249,7 +249,7 @@ export function scoresPane(ctx: AppContext, d: { more(): void; changed(): void }
   else void load();
 
   const el = h("section", { class: "mu-group", "data-group": "scores" },
-    h("div", { class: "mu-ghead" }, h("h2", {}, t("Sheet music")), importBtn),
+    h("div", { class: "mu-ghead" }, h("h2", {}, t("Sheet music")), importBtn, h("p", { class: "mu-where" }, t("Come with this app, or imported by you and kept on this device"))),
     imported.el, filters, status, rows, end, moreBtn);
   return {
     card: last.el, el,

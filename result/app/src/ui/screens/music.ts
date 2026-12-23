@@ -83,15 +83,17 @@ export function musicScreen(store: ParamStore, given?: AppContext): HTMLElement 
   const pianoRec = ctx.views
     ? h("button", { type: "button", class: "mu-quiet", "data-act": "rec-piano", onclick: () => rec.rec() }, `● ${t("Record into the piano")}`)
     : null;
+  // where the songs are kept: said where the app is another device than the piano (words: musicimport.strings.ts)
+  const where = (text: string) => (ctx.views ? h("p", { class: "mu-where" }, t(text)) : null);
   const group = (id: Group, title: string, body: HTMLElement, ...extra: (HTMLElement | null)[]) =>
     h("section", { class: "mu-group", "data-group": id }, h("div", { class: "mu-ghead" }, h("h2", {}, t(title)), ...extra), body);
   const none = h("p", { class: "mu-none", id: "music-none", role: "status", hidden: true });
   const groups: Partial<Record<Group, HTMLElement>> = {
     ...(scores ? { scores: scores.el } : {}),
     ...(recs ? { recs: recs.el } : {}),
-    piano: group("piano", "Piano songs", rec.songs.pane, pianoRec),
-    usb: group("usb", "USB memory", rec.usb.el),
-    builtin: group("builtin", "Built-in songs", builtin.el),
+    piano: group("piano", "Piano songs", rec.songs.pane, pianoRec, where("Kept inside the piano, up to 10 songs")),
+    usb: group("usb", "USB memory", rec.usb.el, where("Files on the USB memory in the piano")),
+    builtin: group("builtin", "Built-in songs", builtin.el, where("Came with the piano; they cannot be changed")),
   };
   /** Everything shows the built-in songs where they play. */
   const builtinInAll = ctx.panel || !ctx.views;

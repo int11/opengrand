@@ -188,7 +188,7 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
   void read();
 
   const el = h("section", { class: "mu-group", "data-group": "recs" },
-    h("div", { class: "mu-ghead" }, h("h2", {}, t("My recordings"))), status, rows);
+    h("div", { class: "mu-ghead" }, h("h2", {}, t("My recordings")), h("p", { class: "mu-where" }, t("Kept in the app on this device, not in the piano"))), status, rows);
   return {
     el,
     filter(q) {

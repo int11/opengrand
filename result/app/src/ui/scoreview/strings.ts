@@ -4,6 +4,7 @@ import { STRINGS } from "../../i18n.strings.ts";
 
 /** English, Japanese, Korean */
 export const REC_ROWS: readonly (readonly [string, string, string])[] = [
+  ["Kept in the app on this device, not in the piano", "この端末のアプリに保存(ピアノの中ではありません)", "이 기기의 앱에 저장한 녹음 (피아노 안이 아님)"],
   ["The connection to the piano was lost, so the recording ended there.", "ピアノとの接続が切れたため、録音はそこで終わりました。", "피아노 연결이 끊겨 녹음을 거기서 끝냈습니다."],
   ["The connection to the piano was lost: the score is paused.", "ピアノとの接続が切れたため、再生を一時停止しました。", "피아노 연결이 끊겨 재생을 멈췄습니다."],
   ["This recording could not be written down as a score. The playing itself is safe: it stays in My recordings, and opening it there tries again.",

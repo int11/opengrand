@@ -38,6 +38,8 @@
 .mu-group { margin: 0 0 28px; }
 .mu-ghead { display: flex; flex-wrap: wrap; align-items: center; min-height: 48px; margin-top: 10px; }
 .mu-ghead h2 { flex: 1 1 auto; margin: 0 12px 0 0; font-size: var(--fs-h2); line-height: 1.3; font-weight: 700; letter-spacing: -.01em; }
+/* under the heading and its button */
+.mu-where { order: 1; flex: 1 0 100%; margin: 4px 0 8px; color: var(--dim); font-size: var(--fs-sub); line-height: 1.35; }
 .mu-quiet { flex: none; padding: 0 12px; background: transparent; color: var(--dim); font-size: var(--fs-sub); white-space: nowrap; }
 .mu-quiet[data-act="rec-piano"] { color: var(--danger); }
 
