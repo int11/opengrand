@@ -100,6 +100,17 @@ export function toast(text: string, ms = 3500, act?: { label: string; run(): voi
   return el;
 }
 
+/** Take this message away at the user's next tap elsewhere: it is about what he did before, and may cover what that opens. */
+export function untilNext(el: HTMLElement | null): void {
+  if (!el) return;
+  const tap = (e: Event) => {
+    if (el.isConnected && el.contains(e.target as Node)) return;
+    el.remove();
+    window.removeEventListener("click", tap, true);
+  };
+  window.addEventListener("click", tap, true);
+}
+
 /** While the piano's own recorder records (or waits to), nothing starts here: what this app plays would go into that
  *  recording. Says so until it ends, with a button that ends it. true = refused. */
 export function pianoRecords(ctx: AppContext): boolean {

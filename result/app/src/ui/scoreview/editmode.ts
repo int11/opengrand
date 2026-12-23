@@ -14,8 +14,8 @@ import type { ScoreDoc } from "./view.ts";
 
 export interface EditHost {
   pic: Sheet;
-  /** the name of drawn bar `i` */
-  bar(i: number): string;
+  /** the names of these drawn bars, in order */
+  bars(l: readonly number[]): string;
   /** draw this text (each note with its id); `ids` are marked with it */
   draw(xml: string): void;
   /** the bars stay clear of drawn bar `i` */
@@ -36,6 +36,8 @@ export interface EditMode {
   readonly bar: number;
   start(doc: ScoreDoc): void;
   stop(): void;
+  /** nothing is selected any more */
+  clear(): void;
   tap(x: number, y: number, target: EventTarget | null): void;
   /** true: the key was for this */
   key(e: KeyboardEvent): boolean;
@@ -62,11 +64,11 @@ export function editMode(o: EditHost): EditMode {
   let past: Step[] = [], later: Step[] = [];
 
   const text = h("span", { class: "fv-edittext", role: "status" });
-  const clear = iconBtn("close", t("Clear the selection"), "edit-clear", () => pick([]));
-  const undoBtn = iconBtn("undo", t("Undo"), "undo", () => back(past, later));
+    const undoBtn = iconBtn("undo", t("Undo"), "undo", () => back(past, later));
   const redoBtn = iconBtn("redo", t("Redo"), "redo", () => back(later, past));
   const playBtn = iconBtn("play", t("Play"), "edit-play", () => o.play());
   const pill = (act: string, label: string, run: () => void) => h("button", { type: "button", class: "fv-pill", "data-act": act, onclick: run }, label);
+  const clear = pill("edit-clear", t("Deselect"), () => pick([]));
   const hands = [pill("hand-right", t("Right hand"), () => apply((s) => toHand(s, picked, 0))), pill("hand-left", t("Left hand"), () => apply((s) => toHand(s, picked, 1)))];
   const whole = pill("whole-bars", t("Whole bars"), () => wholeBars());
   const revert = pill("revert", t("Back to the original"), () => {
@@ -100,7 +102,7 @@ export function editMode(o: EditHost): EditMode {
   function draw(): void {
     if (!score) return;
     const info = noteInfo(score, picked), n = picked.size;
-    setText(text, adding ? t("Tap the place for the new note.") : n ? t("{n} selected · {bar}", { n, bar: o.bar(info[0]?.bar ?? bar) }) : t("Tap a note to correct it."));
+    setText(text, adding ? t("Tap the place for the new note.") : n ? t("{n} selected · {bar}", { n, bar: o.bars(info.length ? info.map((x) => x.bar) : [bar]) }) : t("Tap a note to correct it."));
     clear.hidden = !n;
     undoBtn.disabled = !past.length;
     redoBtn.disabled = !later.length;
@@ -237,6 +239,7 @@ export function editMode(o: EditHost): EditMode {
       el.focus({ preventScroll: true });
     },
     stop: () => layer?.close(),
+    clear: () => { if (layer) pick([]); },
     tap(x, y, target) {
       if (!score) return;
       o.pause();

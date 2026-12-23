@@ -25,6 +25,7 @@ import { iconBtn, keepAwake, pianoRecords, setText, stepper, toast } from "./par
 import { mmss } from "./prefs.ts";
 import { roll } from "./roll.ts";
 import { layoutFor, sheet } from "./sheet.ts";
+import { numbered } from "./names.ts";
 import { openTapsView } from "./taps.ts";
 import { canSendToPiano, sendToPiano } from "./topiano.ts";
 import type { ScoreDoc } from "./view.ts";
@@ -284,6 +285,8 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
     live1?.end();
     live1 = keepsRaw() ? beginLive() : null;
     name = t("Recording {date}", { date: stamp(new Date()) });
+    const mine = name;
+    void recordings()?.list().then((l) => { if (name === mine) name = numbered(mine, l); }).catch(() => {}); // a second one this minute
     keptEvents = 0;
     if (live1) saver = setInterval(autosave, AUTOSAVE_MS);
     timer = setInterval(tick, 50);

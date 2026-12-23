@@ -118,6 +118,8 @@
 /* ---- practice settings ---- */
 .fv-pracbox { position: absolute; z-index: 3; top: 0; right: 0; bottom: 0; left: 0; pointer-events: none; }
 .fv-prac { position: absolute; right: calc(12 * var(--u)); bottom: calc(168 * var(--u)); width: calc(420 * var(--u)); max-width: calc(100% - 24px); max-height: calc(100% - 250 * var(--u)); overflow: auto; padding: calc(12 * var(--u)) calc(20 * var(--u)) calc(16 * var(--u)); border-radius: calc(16 * var(--u)); background: var(--fs1); box-shadow: 0 10px 40px rgba(0, 0, 0, .5); pointer-events: auto; outline: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #555 transparent; }
+/* a line of its own: its words are longer than what is left beside the name */
+.fv-prac select { max-width: none; width: 100%; }
 .fv-pracbox .fv-scrim { display: none; }
 .fv-ph { display: flex; align-items: center; justify-content: space-between; margin-right: calc(-10 * var(--u)); }
 .fv-ph h2 { font-size: calc(18 * var(--u)); }
@@ -257,7 +259,6 @@
   .fv-scrim { pointer-events: auto; }
   .fv-pracbox .fv-scrim { display: block; position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0, 0, 0, .4); }
   .fv-prac { right: 0; bottom: 0; width: 100%; max-width: none; max-height: 82%; border-radius: calc(18 * var(--u)) calc(18 * var(--u)) 0 0; padding-bottom: calc(20 * var(--u) + env(safe-area-inset-bottom, 0px)); }
-  .fv-prac select { max-width: none; width: 100%; }
   .fv-l .fv-pill, .fv-r .fv-pill { padding: 0 calc(10 * var(--u)); }
   /* a name longer than its half (English) takes two lines in the same height */
   .fv-l { min-width: 0; }
@@ -280,6 +281,7 @@
   .fv-tool small { display: none; }
   .fv-eacts .fv-pill { flex: 1 1 auto; justify-content: center; min-width: 0; padding: 0 calc(8 * var(--u)); font-size: calc(14 * var(--u)); }
   .fv-ehead { gap: 0; }
+  .fv-ehead .fv-pill { padding: 0 calc(10 * var(--u)); font-size: calc(14 * var(--u)); }
   .fv-edittext { font-size: calc(14 * var(--u)); }
 }
 @media (max-width: 430px) {

@@ -4,6 +4,7 @@
 // The picture is the recording's real notes - time to the right, pitch upwards - read from its SMF when the row comes
 // near the screen. Nothing is drawn while the notes are not read, and nothing is made up when they cannot be.
 import { getLang, t } from "../i18n.ts";
+import { loadEngine } from "../score/load.ts";
 import { smfToEvents } from "../score/timeline.ts";
 import { type RecordingInfo, recordings } from "../state/recordings.ts";
 import type { AppContext } from "./context.ts";
@@ -13,6 +14,8 @@ import { fileName, saveBytes, saveMessage } from "./savefile.ts";
 import { clock } from "./screens/songctl.ts";
 import { onDispose } from "./scope.ts";
 import { shownTake } from "./scoreview/edited.ts";
+import type { Written } from "./scoreview/exports.ts";
+import { sendToPiano } from "./scoreview/topiano.ts";
 
 const W = 400, H = 64;
 
@@ -71,6 +74,16 @@ export async function drawRecording(box: HTMLElement, id: string): Promise<void>
   drawNotes(box, path);
 }
 
+/** The recording as the piano is to play it: as it was played, or, with a corrected score, as that is written. */
+export async function soundingTake(id: string, busy: () => void): Promise<Written | null> {
+  const w = await shownTake(id, busy);
+  if (w?.of === undefined) return w;
+  busy();
+  const r = await (await loadEngine()).load(w.xml, { width: 800, scale: 40 });
+  if (!r) throw new Error(t("This score could not be read."));
+  return { ...w, smf: r.midi };
+}
+
 export interface RecsPane {
   el: HTMLElement;
   /** only the recordings whose title or key holds these words; how many (null: not read yet) */
@@ -109,6 +122,16 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
       failed(e);
     }
   };
+  const toPiano = async (id: string) => {
+    try {
+      const w = await soundingTake(id, () => say(t("Writing the score…")));
+      if (!w) return say(t("The recording is no longer there."));
+      say("");
+      if (el.isConnected) sendToPiano(ctx, w);
+    } catch (e) {
+      failed(e);
+    }
+  };
   const keyWord = (k: string) => {
     const m = /^(\S+) (major|minor)$/.exec(k);
     return m ? t(m[2] === "major" ? "{tonic} major" : "{tonic} minor", { tonic: m[1]! }) : k;
@@ -130,6 +153,7 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
         h("button", { type: "button", "data-act": "rec-taps", onclick: () => ctx.views!.openTaps(r.id) }, t("Tap the beats")),
         h("button", { type: "button", "data-act": "save-xml", onclick: () => void exportAs(r.id, "xml") }, t("Save MusicXML")),
         h("button", { type: "button", "data-act": "save-mid", onclick: () => void exportAs(r.id, "mid") }, t("Save MIDI")),
+        h("button", { type: "button", "data-act": "rec-to-piano", onclick: () => void toPiano(r.id) }, t("Put into the piano")),
       ],
     });
   };

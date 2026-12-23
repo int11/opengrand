@@ -16,6 +16,7 @@ import { type Ending, barEndings, lastOf, repeatOf, repeatSpans } from "../../sc
 import {
   type Marks, type Meter, COUNTIN_KEY, barMeters, beatQ, clickEvents, clickTimes, lastAt, meterOf, mergeEvents, qToMs, smfStaves, smfToEvents, timemapMarks,
 } from "../../score/timeline.ts";
+import { importStore } from "../../state/importstore.ts";
 import { type LastScore, saveLast } from "../../state/lastscore.ts";
 import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
@@ -26,13 +27,14 @@ import { editMode } from "./editmode.ts";
 import { exportFile, exportNames, type Written } from "./exports.ts";
 import { mountView, openLayer, type Layer, type Mounted } from "./layers.ts";
 import { lost, onLost, releaseLater } from "./link.ts";
-import { fvIcon, iconBtn, keepAwake, pianoRecords, reducedMotion, setIcon, setText, toast } from "./parts.ts";
+import { fvIcon, iconBtn, keepAwake, pianoRecords, reducedMotion, setIcon, setText, toast, untilNext } from "./parts.ts";
 import { pickBar } from "./pickbar.ts";
 import { drawSpeed, handName, handOf, muteFor, practice, speedName, type Hand } from "./practice.ts";
 import { DEFAULT_PREFS, ZOOM_MAX, ZOOM_MIN, loadPrefs, loadViewPrefs, mmss, prefsKey, savePrefs, saveViewPrefs, type ScorePrefs, type ViewPrefs } from "./prefs.ts";
 import { fitsSpread, layoutFor, sheet } from "./sheet.ts";
-import { barLabel, barNames, barStrip } from "./strip.ts";
+import { barLabel, barNames, barStrip, barsLabel } from "./strip.ts";
 import { hasTempo, tempoUnit } from "../../score/tempo.ts";
+import { copyTitle } from "./names.ts";
 import { canSendToPiano, sendToPiano } from "./topiano.ts";
 
 /** What is shown. */
@@ -166,6 +168,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   const checks = checkBar((bar) => {
     const m = marks?.measures.find((x) => x.bar === bar);
     if (m) player.seek(m.t);
+    edit.clear(); // what is selected would be out of sight
     if (m && edit.on) reveal(bar);
   }, () => { pic.setCheck(null); root.classList.remove("checking"); });
   top.append(checks.el);
@@ -186,7 +189,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   ];
   const edit = editMode({
     pic,
-    bar: (i) => barLabel(marks?.measures.find((m) => m.bar === i), names),
+    bars: (l) => barsLabel(l, names),
     draw: (xml) => relay(xml),
     reveal: (i) => reveal(i),
     hear: (keys) => hear(keys),
@@ -746,14 +749,17 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     const d = doc;
     if (!d || !marks) return;
     if (d.piece) {
-      return void toast(t("The pieces of the library stay as they are. You can correct a copy, kept in Imported scores."), 10000, {
+      return untilNext(toast(t("The pieces of the library stay as they are. You can correct a copy, kept in Imported scores."), 10000, {
         label: t("Make a copy"),
-        run: () => void adopt(d).then(() => {
+        run: () => void adoptCopy(d).then(() => {
           if (dead) return;
+          setText(topTitle, d.title);
+          setText(head, d.title);
+          root.setAttribute("aria-label", d.title);
           entry();
           correct();
         }).catch((e) => toast(t("The corrections could not be saved: {why}", { why: (e as Error).message }), 8000)),
-      });
+      }));
     }
     waiting = null;
     player.pause();
@@ -761,6 +767,12 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     prac.toggle(false);
     closeMenu();
     edit.start(d);
+  }
+  /** An entry of the user's own for a piece of the library, under a name that tells the two apart. */
+  async function adoptCopy(d: ScoreDoc): Promise<void> {
+    const { title } = d;
+    d.title = copyTitle(title, await importStore().list());
+    await adopt(d).catch((e) => { d.title = title; throw e; });
   }
   /** The score may have been given an entry of its own, or been corrected. */
   function entry(): void {

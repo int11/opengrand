@@ -270,6 +270,22 @@ test("a new name is in the score too: renamed in the view, renamed in the list, 
   assert.match(s.log.xml.at(-1)!, /<movement-title>Morning &amp; noon</);
 });
 
+test("recordings of the same minute are told apart by a number", async () => {
+  const s = await setup();
+  for (let i = 0; i < 3; i++) {
+    await recording(s);
+    s.act("rec-close");
+    await tick(30);
+  }
+  const titles = (await list()).map((x) => x.title).reverse();
+  const base = titles[0]!;
+  // the minute may end between two of them
+  const expected = titles.map((x, k) => (x.startsWith(base) ? (k ? `${base} (${k + 1})` : base) : x));
+  assert.deepEqual(titles, expected);
+  assert.equal(new Set(titles).size, 3);
+  assert.match((await recordings()!.get((await list())[0]!.id))!.xml, new RegExp(`<movement-title>${titles[2]!.replace(/[()]/g, "\\$&")}<`));
+});
+
 test("the score is drawn once the window over it closes", async () => {
   const s = await setup();
   await recording(s);

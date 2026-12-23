@@ -7,6 +7,8 @@ import { tick } from "./_dom.ts";
 import { fakeIdb } from "./_idb.ts";
 import { type Engine, W, closeAll, setup, top } from "./_scoreview.ts";
 import { staffSmf } from "./fixtures/smf2.ts";
+import { recsPane, soundingTake } from "../src/ui/musicrecs.ts";
+import { barsLabel } from "../src/ui/scoreview/strip.ts";
 import { stillToCheck } from "../src/ui/scoreview/edited.ts";
 import { _setSaverForTests } from "../src/ui/savefile.ts";
 import { idbRecordingStore } from "../src/state/recstore.ts";
@@ -265,10 +267,78 @@ test("a piece of the library stays as it is: a copy is made, corrected and kept 
   await tick(60);
   const [info, ...more] = await importStore().list();
   assert.equal(more.length, 0);
-  assert.equal(info.title, "Two hands");
+  assert.equal(info.title, "Two hands (copy)", "told apart from the original");
+  assert.equal(top().querySelector(".fv-tt")!.textContent, "Two hands (copy)");
   const d = (await importStore().get(info.id))!.data;
   assert.equal(d.corrected!.of, XML);
   assert.match(d.corrected!.xml, /<alter>1<\/alter>/);
+});
+
+test("the message about a library piece goes at the next tap elsewhere, and a second copy has its own name", async () => {
+  const s = await setup({ engine: engine([]) });
+  const piece = { id: "two", composer: "A. Person", title: "Two hands", collection: "", number: "", difficulty: 0, file: "score-library/two.musicxml", license: "CC0-1.0", source: "test", attribution: "" };
+  globalThis.fetch = (async (u: string) => new Response(String(u).endsWith("index.json") ? JSON.stringify({ version: 1, pieces: [piece] }) : XML)) as typeof fetch;
+  await importStore().add({ title: "Two hands (copy)", created: 1, from: "MusicXML" }, { open: { kind: "file", name: "x.musicxml", data: new Uint8Array(1) } });
+  s.views.openScore({ kind: "library", id: "two" });
+  await tick(60);
+  s.act("edit");
+  assert.ok(document.querySelector(".fv-toast"));
+  s.act("loop");
+  assert.equal(document.querySelector(".fv-toast"), null);
+  assert.ok(top().classList.contains("picking"));
+  s.act("edit");
+  document.querySelector<HTMLButtonElement>(".fv-toast button")!.click();
+  await tick(60);
+  assert.ok(top().classList.contains("fixing"));
+  assert.deepEqual((await importStore().list()).map((x) => x.title).sort(), ["Two hands (copy 2)", "Two hands (copy)"]);
+});
+
+test("the text names every bar of the selection; going to another bar to check lets the selection go", async () => {
+  const s = await setup({ engine: engine([]) });
+  s.views.openScore({ kind: "file", name: "x.musicxml", data: new TextEncoder().encode(XML), check: [{ bar: 1, number: 2, why: "long" }] });
+  await tick(60);
+  s.act("edit");
+  await tick(30);
+  const first = (i: number) => top().querySelector(`g.measure:nth-of-type(${i}) .note`)!.id;
+  const tapNote = (id: string) => top().querySelector(`#${id} .notehead`)!.dispatchEvent(new W.MouseEvent("click", { bubbles: true }));
+  const text = () => top().querySelector(".fv-edittext")!.textContent;
+  tapNote(first(3));
+  assert.equal(text(), "1 selected · Bar 3");
+  tapNote(first(1));
+  assert.equal(text(), "2 selected · Bars 1, 3");
+  assert.equal(s.q('[data-act="edit-clear"]').textContent, "Deselect", "says what it does");
+  s.act("check-next");
+  assert.equal(top().querySelectorAll(".picked").length, 0);
+  assert.ok(s.q<HTMLButtonElement>('[data-act="remove"]').disabled);
+  tapNote(first(1));
+  assert.equal(text(), "1 selected · Bar 1");
+});
+
+test("several bars in words: runs, an upbeat, a bar in two halves", () => {
+  assert.equal(barsLabel([9, 3, 9]), "Bars 4, 10");
+  assert.equal(barsLabel([0, 1, 2, 5]), "Bars 1–3, 6");
+  assert.equal(barsLabel([0, 1], ["0", "1"]), "Bars 0–1");
+  assert.equal(barsLabel([1, 2], ["1", "2", "2"]), "Bar 2");
+  assert.equal(barsLabel([0], ["0"]), "Upbeat");
+});
+
+test("My recordings: into the piano as it was played, a corrected one as it is written", async () => {
+  setRecordingStore(idbRecordingStore(fakeIdb() as never));
+  const smf = staffSmf([[60], [36]]);
+  const info = await recordings()!.add({ info: { title: "Evening", created: 1, bars: 3, key: "C major", bpm: 120, notes: 9, durationMs: 3000 }, xml: XML, smf } as never);
+  const s = await setup({ engine: engine([]) });
+  assert.deepEqual((await soundingTake(info.id, () => {}))!.smf, smf);
+  const pane = recsPane(s.ctx, { changed() {} });
+  document.querySelector("main")!.append(pane.el);
+  await tick(20);
+  const b = pane.el.querySelector<HTMLButtonElement>('[data-act="rec-to-piano"]')!;
+  assert.equal(b.textContent, "Put into the piano");
+  await recordings()!.correct!(info.id, { of: XML, xml: XML.replace("<step>E</step>", "<step>F</step>") });
+  assert.deepEqual((await soundingTake(info.id, () => {}))!.smf, staffSmf([[72, 76], [48]]));
+  b.click();
+  await tick(30);
+  assert.equal(top().querySelector("h2")!.textContent, "Put into the piano");
+  assert.equal(await soundingTake("none", () => {}), null);
 });
 
 test("a corrected recording: the take stays, the score view and both exports have the correction", async () => {

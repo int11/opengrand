@@ -43,6 +43,19 @@ export function barLabel(m: { bar: number; pass: number } | undefined, names: re
   return m.pass > 1 ? t("Bar {n} · pass {p}", { n, p: m.pass }) : t("Bar {n}", { n });
 }
 
+/** Several drawn bars: "Bars 4, 10–12". */
+export function barsLabel(l: readonly number[], names: readonly string[] = []): string {
+  const bars = [...new Set(l)].sort((a, b) => a - b), name = (bar: number) => names[bar] ?? String(bar + 1);
+  if (new Set(bars.map(name)).size < 2) return bars.length ? barLabel({ bar: bars[0], pass: 1 }, names) : "";
+  const runs: [number, number][] = [];
+  for (const b of bars) {
+    const r = runs[runs.length - 1];
+    if (r && b === r[1] + 1) r[1] = b;
+    else runs.push([b, b]);
+  }
+  return t("Bars {list}", { list: runs.map(([a, b]) => (name(a) === name(b) ? name(a) : `${name(a)}–${name(b)}`)).join(", ") });
+}
+
 export function barStrip(o: StripOptions): Strip {
   let bars: Marks["measures"] = [];
   let names: readonly string[] = [];
