@@ -22,7 +22,7 @@ export interface OmrProgress {
 }
 
 /** A reader the shell knows; `found` = installed on this computer. */
-export interface OmrTool { id: string; name: string; found: boolean }
+export interface OmrTool { id: string; name: string; found: boolean; /** PDF pages of any size can be read */ draws?: boolean }
 
 export type OmrErrorCode =
   | "unavailable" | "notfound" | "busy" | "badinput" | "badtype" | "toobig" | "bigpage"
@@ -48,7 +48,7 @@ export interface OmrOptions {
 
 /** What the desktop preload offers (result/desktop/src/preload.cjs, `converters`). */
 interface ConverterBridge {
-  list(): Promise<{ id: string; kind: string; accept: string[]; found: boolean }[]>;
+  list(): Promise<{ id: string; kind: string; accept: string[]; found: boolean; draws?: boolean }[]>;
   run(job: string, id: string, files: { data: Uint8Array }[]): Promise<
     { ok: true; outputs: { name: string; data: Uint8Array; page?: number }[]; missing?: number[] } | { ok: false; error: string; detail?: string }>;
   cancel(job: string): void;
@@ -75,7 +75,7 @@ export async function omrTools(): Promise<OmrTool[]> {
   return (await b.list())
     .filter((c) => c.kind === "sheet")
     .sort((x, y) => at(x.id) - at(y.id))
-    .map((c) => ({ id: c.id, name: NAMES[c.id] ?? c.id, found: c.found }));
+    .map((c) => ({ id: c.id, name: NAMES[c.id] ?? c.id, found: c.found, ...(c.draws ? { draws: true } : {}) }));
 }
 
 const starts = (b: Uint8Array, ...sig: number[]) => sig.every((v, i) => b[i] === v);
@@ -112,7 +112,8 @@ export function sheetTitle(files: { name: string }[]): string {
   return (files[0]?.name ?? "").replace(/^.*[\\/]/, "").replace(/\.[^.]+$/, "").trim();
 }
 
-/** The readers draw a PDF at 300 dots an inch, and need several GB of memory for a page of more dots than this. */
+/** The readers draw a PDF at 300 dots an inch, and need several GB of memory for a page of more dots than this. Only a
+ *  shell that cannot draw giant pages smaller itself (`draws`) has to be spared them. */
 const PAGE_DOTS = 60e6;
 /** Dots of the largest page of a PDF at 300 dpi, 0 when no page size is found. Some apps write pages a metre wide. */
 export async function pageDots(pdf: Uint8Array): Promise<number> {
@@ -157,7 +158,7 @@ export async function convertSheet(file: SheetFile | SheetFile[], o: OmrOptions 
   if (!tool) throw new OmrError("notfound");
   const data: { data: Uint8Array }[] = [];
   for (const f of files) data.push({ data: await asPicture(f) });
-  for (const [i, d] of data.entries()) if (sheetType(d.data) === "pdf" && (await pageDots(d.data)) > PAGE_DOTS) throw new OmrError("bigpage", files[i].name);
+  if (!tool.draws) for (const [i, d] of data.entries()) if (sheetType(d.data) === "pdf" && (await pageDots(d.data)) > PAGE_DOTS) throw new OmrError("bigpage", files[i].name);
   stopped();
   const job = `omr-${Date.now()}-${++jobs}`;
   const off = b.onProgress(({ job: j, ...p }) => { if (j === job) o.onProgress?.(p); });
