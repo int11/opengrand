@@ -321,6 +321,6 @@ test("an imported score opens as it was at first, and says so, when the correcti
   const again = await setup({ engine: engine(log) });
   again.views.openScore({ kind: "file", name: "x.musicxml", data: new TextEncoder().encode(XML), kept: s.info.id });
   await tick(60);
-  assert.equal(top().querySelectorAll(".note").length, 9);
+  assert.equal(top().querySelectorAll("g.measure").length, 3);
   assert.match(document.querySelector(".fv-toast")!.textContent!, /could not be read/);
 });
