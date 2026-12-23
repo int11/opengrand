@@ -310,9 +310,9 @@ interface Candidate { r: TrackResult; m: number; off: number; ternary: boolean; 
 // The pedal is left out: score_eval's player changes it exactly at the bar lines, a real one does not.
 const W_METER = [-0.248, 2.24, 0.79, -1.18, 1.6, 5.76, 3.71, 3.21, -3.27, 8.45, 2.58, 1.2, 1.33, 4.88, 1.56, -4.33, -10.3, -1.73, -1.62, -0.505];
 
-/** Every bar reading of every beat reading, with what speaks for it. `known`: the beats of a bar that was asked for, tried
- *  as well (5: too rare to be looked for unasked). */
-function meterCandidates(gs: Group[], F: Float64Array[], runs: TrackResult[], known = 0): Candidate[] {
+/** Every bar reading of every beat reading, with what speaks for it. `told`: the only bar to try,
+ *  in beats, and whether these are divided in thirds. */
+function meterCandidates(gs: Group[], F: Float64Array[], runs: TrackResult[], told?: { m: number; ternary: boolean }): Candidate[] {
   const n = gs.length;
   const odds = (w: number[], add: number) => F.map((x) => { const p = logit(w, x); return Math.log(p / (1 - p)) + add; });
   const down = odds(W_DOWN, 0.45), beatL = odds(W_BEAT, 0.68);
@@ -351,8 +351,8 @@ function meterCandidates(gs: Group[], F: Float64Array[], runs: TrackResult[], kn
       return c ? v[m * k] - s / c : 0;
     };
     const cost = far(r, runs), own = far(r, runs.filter((q) => q.kind === r.kind));
-    const ternary = r.ternary > r.binary && r.ternary >= 2;
-    for (const m of ternary ? [1, 2, 3, 4] : known > 4 ? [2, 3, 4, known] : [2, 3, 4]) {
+    const ternary = told?.ternary ?? (r.ternary > r.binary && r.ternary >= 2);
+    for (const m of told ? [told.m] : ternary ? [1, 2, 3, 4] : [2, 3, 4]) {
       // sums by place in the bar: beats with an onset, how much it sounds like a bar's first, beats, change of harmony
       const c = new Float64Array(m), d = new Float64Array(m), beats = new Float64Array(m), turn = new Float64Array(m);
       for (let b = 0; b < N; b++) {
@@ -388,20 +388,20 @@ function meterCandidates(gs: Group[], F: Float64Array[], runs: TrackResult[], kn
 }
 
 /** The likeliest beat and bar among free readings: positions shifted so that a bar starts at 0. `beats` / `beatType` =
- * the time signature, when only the tempo is unknown. */
+ * the time signature, when only the tempo is unknown: it is the one returned, however little the playing sounds like it. */
 export function findMeter(gs: Group[], F: Float64Array[], o: { apart?: boolean[]; beats?: number; beatType?: number } = {}): MeterReading | null {
-  const runs = trackBeats(gs, F, o);
+  const thirds = o.beatType === 8 && o.beats! % 3 === 0;
+  const m0 = o.beats ? (thirds ? o.beats / 3 : (o.beats * 4) / o.beatType!) : 0;
+  const runs = trackBeats(gs, F, { apart: o.apart, ternary: thirds });
   if (!runs.length) return null;
   let best: Candidate | null = null, bs = -Infinity;
-  const all = meterCandidates(gs, F, runs, o.beatType === 4 ? o.beats : 0);
-  // a time signature that is known: readings with that bar, when there are any
-  const fits = o.beats ? all.filter((c) => (c.ternary ? c.m * 1.5 : c.m) * o.beatType! === o.beats! * 4) : [];
-  for (const c of fits.length ? fits : all) {
+  // (a bar of 7/8 is no whole number of beats: its beat is looked for as if nothing were known)
+  for (const c of meterCandidates(gs, F, runs, m0 && Number.isInteger(m0) ? { m: m0, ternary: thirds } : undefined)) {
     const s = c.x.reduce((sum, x, i) => sum + W_METER[i] * x, 0);
     if (s > bs + 1e-9) { bs = s; best = c; }
   }
   const { r, m, off, ternary, period } = best!;
   const pos = r.pos.map((p) => p - off * BEAT);
   const modes = new Map([...r.modes].map(([b, v]) => [b - off, v]));
-  return { pos, beats: ternary ? 3 * m : m, beatType: ternary ? 8 : 4, period, ternary, modes };
+  return { pos, beats: o.beats ?? (ternary ? 3 * m : m), beatType: o.beatType ?? (ternary ? 8 : 4), period, ternary, modes };
 }

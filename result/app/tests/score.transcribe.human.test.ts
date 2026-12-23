@@ -9,6 +9,7 @@ import type { TimedMessage } from "../src/score/capture.ts";
 const { recordingOf } = await import("../src/score/capture.ts");
 const { toMusicXml } = await import("../src/score/musicxml.ts");
 const { transcribe } = await import("../src/score/transcribe.ts");
+const { METERS } = await import("../src/ui/scorerec.ts");
 
 interface N { q: number; d: number; p: number | number[]; /** held part of the length */ h?: number; v?: number }
 /** Notes at quarter positions played at `ms(q)`, each chord note up to `jitter` ms off. */
@@ -70,6 +71,21 @@ test("a waltz in strong rubato, no metronome: 3/4, whatever the setup stood at; 
   assert.equal(tr.pickup, 0);
   const rec = { ...play(notes, (q) => 1000 + q * 520, { jitter: 10 }), meter: { ...M44, bpm: 100 } };
   assert.equal(toMusicXml(rec, { free: true, meter: { bpm: 100, beats: 4, beatType: 4 } }).transcription.report.meter, "4/4");
+});
+
+test("a time signature that was chosen is the one written, whatever is played: 30 pieces of the library, no metronome", async () => {
+  const { library, play: perform, SCENARIOS } = await import("../scripts/score_eval.ts");
+  const pieces = (await library()).filter((_, i) => i % 26 === 0).slice(0, 30), wrong: string[] = [];
+  assert.equal(pieces.length, 30);
+  for (const p of pieces) {
+    const { rec } = perform(p.truth, p.id, SCENARIOS.find((s) => s.name === "f1")!);
+    const cut = { ...rec, notes: rec.notes.filter((n) => n.on < 12000), pedals: rec.pedals.filter((x) => x.t < 12000) };
+    for (const [beats, beatType] of [...METERS, [7, 8], [3, 2]]) {
+      const tr = transcribe(cut, { free: true, meter: { bpm: 100, beats, beatType } });
+      if (tr.meter.beats !== beats || tr.meter.beatType !== beatType) wrong.push(`${p.id}: ${beats}/${beatType} -> ${tr.meter.beats}/${tr.meter.beatType}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
 });
 
 test("6/8 in strong rubato, no metronome: dotted beats, not eighths written as quarters at twice the tempo", () => {
