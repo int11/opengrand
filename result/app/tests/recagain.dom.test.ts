@@ -63,6 +63,26 @@ test("another song chosen between the last look and the standby: it is ended at 
   }
 });
 
+test("● to standby: the piano says it, it is not asked again and again; a lost push costs one read", async () => {
+  for (const used of [2, 10]) for (const [lose, more] of [[null, 0], [3, 0], [0, 1]] as const) {
+    const w = await world({ ctl: true, parts: Array.from({ length: 10 }, (_, n) => (n < used ? 1 : 0)), lag: 60 });
+    await tick(400);
+    w.p.msgs.length = 0;
+    w.p.came = () => (w.p.lose = lose);
+    w.q('.mu-head [data-act="rec"]').click();
+    await tick(200);
+    if (used === 10) w.q('[data-act="rec-confirm"]').click();
+    await tick(1500);
+    assert.equal(w.p.state, 3);
+    const at = w.p.msgs.indexOf("op 8");
+    if (process.env.COUNT) console.log(`COUNT ${used} used, lost ${lose}: ${w.p.msgs.length} messages: ${w.p.msgs.join(" ").slice(0, 200)}`);
+    assert.ok(w.p.msgs.slice(0, at).filter((x) => x === "status").length <= 1, w.p.msgs.join());
+    assert.deepEqual(w.p.msgs.slice(at + 1), Array(more).fill("status"), `${used} used, lost ${lose}`);
+    w.el.remove();
+    await tick(10);
+  }
+});
+
 test("without the record control: another song chosen right as Music 3 arrives", async () => {
   const w = await world({ ctl: false, parts: full });
   await w.rec();
@@ -130,6 +150,8 @@ test("at random: presses, tabs, songs chosen at the piano, refusals in any order
       };
       let stray = 0;
       w.p.came = () => {
+        w.p.lose = [null, null, 0, 3][rnd(4)]!;
+        if (w.p.lose !== null) log.push(`5E 0${w.p.lose} lost`);
         if (!rnd(4)) log.push(`song ${(w.p.sel = rnd(10)) + 1} as it arrives`);
       };
       for (let i = 0; i < 14; i++) {

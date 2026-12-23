@@ -64,7 +64,7 @@
 import { t } from "../i18n.ts";
 import { findParam, progress } from "../protocol/codecs.ts";
 import {
-  NgClient, ngHas, NgRecorder, parseRecorderNotice, REC_PART_NOW, RecorderCmd, RecorderEvent, RecorderRc,
+  NgClient, ngHas, NgOp, NgRecorder, parseNgReply, parseRecorderNotice, REC_PART_NOW, RecorderCmd, RecorderEvent, RecorderRc,
   type RecorderSong, type RecorderStatus,
 } from "../protocol/ngext.ts";
 import { SONGS } from "../protocol/songs.ts";
@@ -352,12 +352,13 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       if (m.recCtl) {
         const tries = recTry;
         const n = m.sel;
+        const ready = (c: Chosen) => c.song === n && isRecState(c.state) && c.state !== 4;
         const wanted = async () => {
-          const c = calmSince(tries) ? await chosenNow() : null;
+          const c = calmSince(tries) ? await chosenNow(ready) : null;
           if (!calmSince(tries)) return false;
           if (!c) say(t("No answer from the piano."));
           else if (c.song !== n) say(t("The piano has another song chosen now. Nothing was started."));
-          return !!c && c.song === n && isRecState(c.state) && c.state !== 4;
+          return !!c && ready(c);
         };
         if (await wanted()) await op(RecorderCmd.RecStart, 0, wanted);
       } else note.textContent = t("Play a key to start recording.");
@@ -416,40 +417,69 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   };
   /** Neither ● nor ■ since recTry was n, and the tab - this one or the one drawn in its place - is on the page. */
   const calmSince = (n: number) => n === recTry && (heir ? heir.calm() : panel.isConnected);
-  /** What the piano has chosen and does now: asked where it has the recorder op, else as it last said (null = no answer,
-   *  or it is another session). */
-  const chosenNow = async (): Promise<{ state: number | null; song: number; part: number | null; arming: boolean } | null> => {
+  // The piano pushes 5E 00 on every change; it is not asked again and again: status reads in a row hold up the BLE link and
+  // with it the keys (up to 1 s, field 2026-11-16) - just when the player begins
+  type Chosen = { state: number | null; song: number; part: number | null; arming: boolean };
+  const chosenIn = (st: RecorderStatus): Chosen => ({ state: st.state, song: st.song, part: st.recPart, arming: !m.recCtl || st.pending === RecorderCmd.RecStandby });
+  let told: { st: RecorderStatus; at: number } | null = null; // the last 5E 00
+  /** What the piano has chosen and does now (null = no answer, or it is another session). With the recorder op one status
+   *  read, and none when it said within the last 0.3 s what `ok` asks for (that is never a reason to refuse: the push of
+   *  this app's own song choice may still be on its way). Without the op: as the piano last said. */
+  const chosenNow = async (ok: (c: Chosen) => boolean = () => false): Promise<Chosen | null> => {
     if (ctx.session() !== s) return null;
     if (!m.rec) {
       const n = stockSel();
       return { state: store.get(findParam("Music", 0x32), 0x7f)?.[0] ?? m.state, song: n < 0 ? m.sel : n, part: m.recPartNow(), arming: true };
     }
+    if (told && Date.now() - told.at < 300 && ok(chosenIn(told.st))) return chosenIn(told.st);
     const st = await m.rec.status();
     if (!st || ctx.session() !== s) return null;
     onStatusRef?.(st);
-    return { state: st.state, song: st.song, part: st.recPart, arming: !m.recCtl || st.pending === RecorderCmd.RecStandby };
+    return chosenIn(st);
   };
-  /** After a standby was sent: ops 0x1E cmd 8 and Music 3 do not name the song, they take the one chosen when the piano
-   *  gets to them. One that waits over a song (or part) nobody agreed to is ended before a key is pressed.
-   *  true = it was so. over: that is what was agreed to; go: false = no longer ours to follow. */
-  const endStray = async (over: (c: { song: number; part: number | null }) => boolean, go: () => boolean): Promise<boolean> => {
-    for (const end = Date.now() + 3200; go() && ctx.session() === s && Date.now() < end; await new Promise((r) => setTimeout(r, 30))) {
-      const c = await chosenNow();
-      if (!c || !go()) continue;
-      if (c.state === 4) return false; // a key was faster: ending the take now would only write it
-      if (isRecState(c.state)) {
-        if (over(c)) return false;
-        const stray = async () => {
-          const now = await chosenNow();
-          return !!now && isRecState(now.state) && now.state !== 4 && !over(now);
-        };
-        if (opNow()) await op(RecorderCmd.Stop, 0, stray);
-        else kawai(MUSIC_CMD.Stop);
-        return true;
+  /** Set up before a standby goes out: ops 0x1E cmd 8 and Music 3 do not name the song, they take the one chosen when the
+   *  piano gets to them. One that waits over a song (or part) nobody agreed to is ended before a key is pressed.
+   *  ended: true = it was so. over: that is what was agreed to; go: false = no longer ours to follow. */
+  const strayWatch = (over: (c: Chosen) => boolean) => {
+    // own listener: the tab may be left meanwhile
+    let c: Chosen | null = null, sure = false, done = 0;
+    const off = s && m.rec ? s.onMidi((msg) => {
+      if (ctx.session() !== s) return;
+      const r = parseNgReply(msg);
+      // the answer to cmd 8: what was said before it does not count
+      if (r?.op === NgOp.Recorder && r.data[0] === 2 && r.data[2] === RecorderCmd.RecStandby) c = null, sure = true, done = 0;
+      const x = parseRecorderNotice(msg);
+      if (x?.event?.cmd === RecorderCmd.RecStandby) done = Date.now();
+      if (x?.status) c = chosenIn(x.status);
+    }) : () => {};
+    const ended = async (go: () => boolean): Promise<boolean> => {
+      const from = Date.now();
+      // reads left: one when 5E 03 came without its 5E 00, one after half a second without any word
+      let atDone = true, atHalf = true;
+      for (; go() && ctx.session() === s && Date.now() - from < 3200; await new Promise((r) => setTimeout(r, 20))) {
+        if (!m.rec) c = await chosenNow();
+        else if (!isRecState(c?.state ?? null)) {
+          if (atDone && done && Date.now() - done >= 80) atDone = false, await m.rec.status();
+          else if (atHalf && Date.now() - from >= 500) atHalf = atDone = false, await m.rec.status();
+        }
+        const now = c as Chosen | null;
+        if (!now || !go()) continue;
+        if (now.state === 4) return false; // a key was faster: ending the take now would only write it
+        if (isRecState(now.state)) {
+          if (over(now)) return false;
+          const stray = async () => {
+            const x = await chosenNow();
+            return !!x && isRecState(x.state) && x.state !== 4 && !over(x);
+          };
+          if (opNow()) await op(RecorderCmd.Stop, 0, stray);
+          else kawai(MUSIC_CMD.Stop);
+          return true;
+        }
+        if (sure && !now.arming) return false; // ended again already, or refused after all
       }
-      if (!c.arming) return false; // ended again already, or refused after all
-    }
-    return false;
+      return false;
+    };
+    return { off, ended };
   };
   /** The end of a press: cut off by the tab being drawn again (a re-sync), the new tab goes on with it. */
   const carryOn = () => {
@@ -541,10 +571,12 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
     if (part === 0 && !m.recCtl) await send.partOne();
     if (!live()) return true;
     if (busyNow()) return true; // agreed to or not: the song chosen now may be a scan's
-    const over = (c: { song: number; part: number | null }) => c.song === n && (!overwrite || agreed === null || c.part === null || c.part === agreed);
+    const over = (c: Chosen) => c.song === n && (!overwrite || agreed === null || c.part === null || c.part === agreed);
     let moved = false;
     const wanted = async (): Promise<boolean> => {
-      const c = live() ? await chosenNow() : null;
+      // cmd 8 names part 1 itself
+      const to = (c: Chosen) => over(m.recCtl && part === 0 ? { ...c, part: 0 } : c);
+      const c = live() ? await chosenNow((c) => !isRecState(c.state) && to(c)) : null;
       if (!live()) return false;
       if (!c) {
         pending = 0;
@@ -552,8 +584,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
         return false;
       }
       if (isRecState(c.state) || refuseTable()) return false;
-      // cmd 8 names part 1 itself
-      moved = !over(m.recCtl && part === 0 ? { song: c.song, part: 0 } : c);
+      moved = !to(c);
       return !moved;
     };
     if (!(await wanted())) return moved ? null : true;
@@ -567,12 +598,13 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       }
     }
     askedNow();
+    const watch = strayWatch(over);
     const sent = standby(overwrite, part, wanted);
     if (!m.recCtl) {
       pending = 0;
       expectAnswer();
       const turn = asked.turn;
-      void endStray(over, () => turn === asked.turn).then((ended) => {
+      void watch.ended(() => turn === asked.turn).finally(watch.off).then((ended) => {
         if (!ended) return;
         asked.mine = false;
         if (live() && m.sel >= 0) askReplace(m.sel);
@@ -580,10 +612,12 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
       return true;
     }
     const rc = await sent;
+    // (Nop: it stood by already - somebody's own standby at the piano)
+    const ended = (rc === null || rc === RecorderRc.Ok) && (await watch.ended(() => true));
+    watch.off();
     if (rc === undefined || (rc !== null && rc > RecorderRc.Nop)) asked.mine = false;
     if (rc === undefined) return moved ? null : true;
-    // (Nop: it stood by already - somebody's own standby at the piano)
-    if ((rc === null || rc === RecorderRc.Ok) && (await endStray(over, () => true))) {
+    if (ended) {
       asked.mine = false;
       note.textContent = "";
       return null;
@@ -1032,6 +1066,7 @@ export function recorderCore(ctx: AppContext, host: RecorderHost): RecorderCore 
   let booted: Promise<void> = Promise.resolve(); // what the piano says of itself is known
   if (s && s.state === "ready") { // main.ts draws the tab again when the session becomes ready
     const onStatus = (st: RecorderStatus) => {
+      told = { st, at: Date.now() };
       m.ngMode = st.musicMode;
       // the op status says the piano's MusicMode: the USB players' tracker (ui/usbplay.ts) takes it too - field
       // 2026-11-24: right after the app started the mode was not known, a piano song played by op 0x1E sends no

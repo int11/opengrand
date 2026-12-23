@@ -18,11 +18,16 @@ const HEAD = [0xf0, 0x7d, 0x43, 0x41, 0x37, 0x39];
 export async function world(o: Setup) {
   const ls: ((m: Uint8Array) => void)[] = [];
   const p = { state: o.state ?? 2, sel: 0, part: o.part ?? 0, store: o.store ?? 0, parts: o.parts ?? [1, 3, 0, 0, 0, 0, 0, 0, 0, 0], lost: [] as string[], sent: [] as string[], quiet: false, pending: 0,
+    /** every message sent for the recorder: status and list reads too */
+    msgs: [] as string[],
+    /** the next push of this kind (0 = 5E 00, 3 = 5E 03) is lost */
+    lose: null as null | number,
     /** runs when a cmd 8 (Music 3) or 11 comes, before it is answered */
     came: null as null | ((cmd: number) => void),
     /** what each cmd 8 that was taken did: the song it armed, and whether a key would (or may) replace what is there */
     armed: [] as { song: number; over: boolean; at: number }[] };
   const say = (op: number, d: number[]) => queueMicrotask(() => ls.slice().forEach((l) => l(Uint8Array.from([...HEAD, op, ...d, 0xf7]))));
+  const push = (d: number[]) => (p.lose === d[0] ? void (p.lose = null) : say(0x5e, d));
   const status = () => {
     const r = new Array(48).fill(0);
     r[0] = 1; r[1] = p.state; r[3] = p.sel; r[4] = p.part; r[6] = 2; r[8] = r[10] = 120; r[16] = 3; r[19] = p.store; r[31] = 1; r[32] = p.pending;
@@ -40,11 +45,12 @@ export async function world(o: Setup) {
     onFrame: () => () => {}, onState: () => () => {}, onParam: () => () => {}, requestData: async () => null, requestDump: async () => {},
     sendParam: async (m: { v2: number; data: number[] }) => {
       p.sent.push(`${m.v2.toString(16)}:${m.data}`);
+      p.msgs.push(p.sent.at(-1)!);
       if (m.v2 === 0x01 && m.data[0]! < 2) p.part = m.data[0]!;
       // the stock's Stop does nothing in 5 and 6
       if (m.v2 === 0x08 && m.data[0] === 3) p.came?.(8);
       if (m.v2 === 0x08) m.data[0] === 3 ? standby("Music 3", false) : m.data[0] === 2 && p.state < 5 && (p.state = 2);
-      if (m.v2 === 0x08 || m.v2 === 0x01) say(0x5e, status());
+      if (m.v2 === 0x08 || m.v2 === 0x01) push(status());
       return true;
     },
     sendRawMany: (ms: Uint8Array[]) => ms.forEach((m) => session.sendRaw(m)),
@@ -52,6 +58,7 @@ export async function world(o: Setup) {
       if (m[1] !== 0x7d) return;
       if (m[6] === 1) say(0x41, [o.ctl ? 4 : 1, 2, 0x13, 0x3b, 0x77, 0x7f, o.ctl ? 0x3f : 0x3e]);
       if (m[6] !== 0x1e) return;
+      p.msgs.push(m[7] === 2 ? `op ${m[8]}` : m[7] ? "list" : "status");
       if (m[7] === 0) return say(0x5e, status());
       if (m[7] === 1) return say(0x5e, list());
       const cmd = m[8]!, arg = (m[9]! << 7) | m[10]!;
@@ -75,11 +82,13 @@ export async function world(o: Setup) {
           if (p.state < 3) p.armed.push({ song: p.sel, over: !!(arg & 0x100) || !!(p.parts[p.sel]! & (1 << p.part)), at: Date.now() });
           standby("cmd 8", !!(arg & 0x100));
         };
-        if (o.lag) p.pending = 8, setTimeout(() => (arm(), say(0x5e, status())), o.lag);
-        else arm();
+        // as on the piano (2026-12-23): 5E 02 00 08, 5E 03 01 08, then 5E 00 with the state and the song
+        p.pending = 8;
+        setTimeout(() => (arm(), push([3, 1, 8]), push(status())), o.lag ?? 0);
+        return;
       }
-      say(0x5e, status());
-      if (cmd === 4) say(0x5e, [3, 0, cmd]);
+      push([3, 1, cmd]);
+      push(status());
     },
   };
   const store = new ParamStore();
