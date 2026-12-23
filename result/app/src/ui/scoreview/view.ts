@@ -191,7 +191,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   ];
   const edit = editMode({
     pic,
-    bar: (i) => barLabel(marks?.measures.find((m) => m.bar === i), names),
+    bar: (i) => barLabel(marks?.measures.find((m) => m.bar === i) ?? { bar: i, pass: 1 }, names),
     draw: (xml) => relay(xml),
     reveal: (i) => reveal(i),
     hear: (keys) => hear(keys),
@@ -573,7 +573,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     let m: Marks | null = null;
     return (pg: ScorePage, i: number, count: number, s: Rendered) => {
       if (!wait) return added(pg);
-      m ??= s === score ? marks! : timemapMarks(s.timemap, s.expansion);
+      m ??= s === score ? marks! : timemapMarks(s.timemap, s.expansion, s.written);
       wait.push(pg);
       const hold = still?.();
       const id = hold === undefined ? m.measures[Math.max(0, bar(m))]?.id : m.measures.find((x) => x.bar === hold)?.id;
@@ -657,12 +657,13 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
         calm();
         const j = (job = new AbortController());
         try {
-          await engine.load(xml, p.o, { signal: j.signal, more: pagesTo(p, () => cur, (r, m) => {
+          const r = await engine.load(xml, p.o, { signal: j.signal, more: pagesTo(p, () => cur, (r, m) => {
             swap(r, m);
             cut = () => j.abort();
             if (wanted === null) queueMicrotask(() => edit.drawn());
           }, heldBar) });
           again = false;
+          if (!r && wanted === null) edit.failed(); // the engine cannot read it: trying again gives the same
         } catch (e) {
           if (j.signal.aborted) continue;
           console.error(e);
@@ -1046,11 +1047,15 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
         engine ??= openDesk();
         // two pages side by side come together, and a score opened further on shows that place first
         const first = d.bar === undefined && p.spread === 1 ? (pg: ScorePage) => glimpse(d, p, pg) : undefined;
-        r = await engine.load(d.xml, p.o, { signal: j.signal, keep: !!d.piece, first, more: pagesTo(p, start, (s, m) => {
+        const load = (keep: boolean) => engine!.load(d.xml, p.o, { signal: j.signal, keep, first: keep || !d.piece ? first : undefined, more: pagesTo(p, start, (s, m) => {
           opened(d, s, m, start(m));
           // the window or the zoom changed while it was read
           if (JSON.stringify(plan()) !== JSON.stringify(p)) queueMicrotask(() => void redraw());
         }) });
+        r = await load(!!d.piece).catch((e) => {
+          if (j.signal.aborted || score || !d.piece) throw e;
+          return load(false); // a kept drawing damaged before the page to show: drawn anew
+        });
       } catch (e) {
         if (j.signal.aborted) return;
         console.error(e);

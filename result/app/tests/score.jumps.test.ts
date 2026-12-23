@@ -2,12 +2,14 @@
 // what the engine plays (timemap, MIDI), the bars it is drawn with, the repeat of bars and the length check all follow it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { scoreDesk } from "../src/score/desk.ts";
 import { createEngine } from "../src/score/engine.ts";
-import { inOrder, playOrder } from "../src/score/order.ts";
+import { countBars, inOrder, playOrder } from "../src/score/order.ts";
+import { checkScore } from "../src/score/mxl.ts";
 import { playLength, tooLongToPlay } from "../src/score/playlength.ts";
 import { barEndings, repeatOf, repeatSpans } from "../src/score/repeat.ts";
 import { startRepeats } from "../src/score/repeats.ts";
-import { smfToEvents, timemapMarks } from "../src/score/timeline.ts";
+import { barMeters, meterOf, smfToEvents, timemapMarks } from "../src/score/timeline.ts";
 
 const words = (w: string, more = "") => `<direction><direction-type>${w}</direction-type>${more}</direction>`;
 const text = (w: string, more = "") => words(`<words>${w}</words>`, more);
@@ -107,12 +109,14 @@ for (const [what, s, hand] of CASES) {
     const xml = score(s), count = s.split(" | ").length;
     assert.equal(bars(playOrder(xml)), hand);
     const r = engine.load(xml, { width: 900, scale: 40 })!;
-    const m = timemapMarks(r.timemap, r.expansion);
+    const m = timemapMarks(r.timemap, r.expansion, r.written);
     // the bars drawn, in the order of the page
     const drawn = [...r.pages.join("").matchAll(/<g id="([^"]+)" class="measure\b/g)].map((x) => x[1]);
     assert.equal(drawn.length, count);
     const played = m.measures.map((x) => drawn.indexOf(x.id));
     assert.equal(bars(played), hand, "the picture");
+    assert.deepEqual(m.measures.map((x) => x.bar), played, "a bar's number is its place in the score");
+    assert.equal(m.bars, count);
     assert.deepEqual(m.measures.map((x) => Math.round(x.t / 2000)), played.map((_, i) => i));
     const ons = smfToEvents(r.midi, { at: m.qt }).filter((e) => (e.msg[0] & 0xf0) === 0x90);
     assert.deepEqual(ons.map((e) => e.msg[1]), played.map(key), "the sound");
@@ -121,9 +125,10 @@ for (const [what, s, hand] of CASES) {
     assert.equal(notes.length, played.length);
     for (const id of notes) assert.ok(r.pages.some((p) => p.includes(`id="${id}"`)), "the note played is on the page");
     // bars repeated: as written, wherever they are in the order
-    if (m.bars === count) {
+    {
       const end = barEndings(xml, m.bars);
       for (let b = 1; b < count; b++) {
+        if (!played.includes(b - 1) || !played.includes(b)) continue;
         const l = repeatOf(m.measures, end, b - 1, b)!;
         assert.deepEqual(l.places.map((p) => m.measures[p].bar), [b - 1, b].filter((x) => !l.skipped.includes(x)));
         assert.ok(repeatSpans(m.measures, l.places, m.end).length <= l.places.length);
@@ -166,4 +171,67 @@ test("marks by the thousand: refused before the engraver, and at once", () => {
   assert.ok(performance.now() - t < 1500);
   assert.equal(playOrder(many, 5000).length, 5000);
   assert.equal(inOrder("<mei/>", [0]), null);
+});
+
+test("a bar first played after a later one, and a bar never played: names, brackets and meters are the written bars'", () => {
+  // [the score, its bars as played, the group of brackets each written bar is in]
+  for (const [s, hand, ends] of [
+    ["<: - | [1 dc | - ] :> | [2 - ] | -", "1 2 1 4 5", [-1, 0, 0, 0, -1]], // the D.C. inside the first bracket
+    ["- | ds=s | - | segno=s | dc", "1 2 4 5 1 2 3 4 5", [-1, -1, -1, -1, -1]],
+  ] as const) {
+    // the third bar is in 3/4, the ones after it in 4/4 again
+    const xml = score(s).replace('<measure number="3">', '<measure number="3"><attributes><time><beats>3</beats><beat-type>4</beat-type></time></attributes>');
+    const r = engine.load(xml, { width: 900, scale: 40 })!, m = timemapMarks(r.timemap, r.expansion, r.written);
+    const order = playOrder(xml);
+    assert.equal(bars(order), hand);
+    const drawn = [...r.pages.join("").matchAll(/<g id="([^"]+)" class="measure\b/g)].map((x) => x[1]);
+    assert.deepEqual(m.measures.map((x) => [x.bar, x.id]), order.map((b) => [b, drawn[b]]));
+    assert.equal(m.bars, 5);
+    assert.deepEqual(barEndings(xml, m.bars).map((e) => e?.group ?? -1), ends);
+    assert.deepEqual(barMeters(xml, m.bars).map((x) => x.beats), [4, 4, 3, 3, 3]);
+  }
+});
+
+test("a bar full of small marks and a jump is read at once, however large the file", () => {
+  const jump = '<direction><direction-type><words>D.C.</words></direction-type><sound dacapo="yes"/></direction>';
+  const n = 3.6e6;
+  for (const [what, much] of [
+    ["directions", `${jump}<direction><direction-type><words>dolce</words></direction-type></direction>${"<direction/>".repeat(n / 12)}`],
+    ["directions before the jump", "<direction/>".repeat(n / 12) + jump],
+    ["a time signature of beats", `${jump}<attributes><time>${"<beats>4</beats>".repeat(n / 16)}</time></attributes>`],
+  ]) {
+    const xml = score("- | - | -").replace('<measure number="2">', () => `<measure number="2">${much}`);
+    assert.ok(xml.length > n);
+    const t = performance.now();
+    checkScore(xml);
+    assert.equal(bars(playOrder(xml)), "1 2 1 2 3", what);
+    meterOf(xml);
+    barMeters(xml, countBars(xml));
+    const took = performance.now() - t;
+    assert.ok(took < 2500, `${what}: ${Math.round(took)} ms`); // some 0.1 s; it was minutes
+  }
+});
+
+test("marks the engraver crashes on: the score is read again without them, and still played in their order", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  let made = 0;
+  const desk = scoreDesk(() => (made++, createEngine()), null);
+  const open = async (s: string, first?: () => void) => {
+    const xml = score(s), pages: string[] = [];
+    const r = (await desk.load(xml, { width: 900, scale: 40 }, { more: (p) => pages.push(p.svg), first }))!;
+    const m = timemapMarks(r.timemap, r.expansion, r.written);
+    const drawn = [...pages.join("").matchAll(/<g id="([^"]+)" class="measure\b/g)].map((x) => x[1]);
+    assert.equal(bars(m.measures.map((x) => drawn.indexOf(x.id))), bars(playOrder(xml)), s);
+    const ons = smfToEvents(r.midi).filter((e) => (e.msg[0] & 0xf0) === 0x90).map((e) => e.msg[1]);
+    assert.deepEqual(ons, playOrder(xml).map(key), "the sound");
+    return pages.join("");
+  };
+  const crash = "coda=c | :> | to=c | <: - | dc";
+  const svg = await open(crash);
+  assert.equal(made, 2, "one engine crashed (if this is 1, the engraver was mended: all of this can go)");
+  assert.match(svg, /To Coda/, "the signs are still in the picture");
+  await open(crash);
+  assert.equal(made, 2, "known by then: no second crash");
+  await open("- | to=c | dc | coda=c");
+  assert.equal(made, 2, "the new engine reads the next score");
 });

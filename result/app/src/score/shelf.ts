@@ -108,10 +108,10 @@ export function shelf(idb: IDBFactory | null, made: string): Shelf | null {
         return null;
       }
     },
-    async put(xml, o, { timemap, expansion, midi }, pages) {
+    async put(xml, o, { timemap, expansion, written, midi }, pages) {
       const id = await key(xml, o);
       const parts: ArrayBuffer[] = [];
-      for (const p of [{ timemap, expansion, midi: b64(midi) }, ...pages]) parts.push(await pack(p));
+      for (const p of [{ timemap, expansion, written, midi: b64(midi) }, ...pages]) parts.push(await pack(p));
       const mine: Info = { id, made, used: Date.now(), size: parts.reduce((n, p) => n + p.byteLength, 0), count: pages.length };
       if (mine.size > SHELF_BYTES / 2) return;
       await change((info, store) => {

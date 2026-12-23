@@ -40,12 +40,15 @@ export function drawnId(id: string, exp?: ExpansionMap): string {
   return exp?.[id]?.[0] ?? id.replace(/-rend\d+$/, "");
 }
 
+/** The bars as written (0-based, those of the first part) in the order they are played, and how many are written. */
+export interface Written { order: number[]; bars: number }
+
 export interface Marks {
   /** measure starts, in time order = playing order (q = quarter notes from the start). `id` is the drawn measure (a
-   *  repeated measure appears once per pass with the same id); `bar` = its place among the drawn measures (0-based,
-   *  in the order they are first played - the score's order); `pass` = 1 the first time it is played, 2 the second... */
+   *  repeated measure appears once per pass with the same id); `bar` = its place in the score as written
+   *  (0-based); `pass` = 1 the first time it is played, 2 the second... */
   measures: { t: number; id: string; q: number; bar: number; pass: number }[];
-  /** how many drawn measures were played (the highest `bar` + 1) */
+  /** how many bars are written; one that is never played is not in `measures` */
   bars: number;
   /** notes starting / ending, in time order (drawn note ids: a repeated note is the drawn one again) */
   notes: { t: number; on: string[]; off: string[] }[];
@@ -59,7 +62,8 @@ export interface Marks {
   tempo: number;
 }
 
-export function timemapMarks(tm: TimemapEntry[], exp?: ExpansionMap): Marks {
+/** Without `written` the bars count in the order they are first played. */
+export function timemapMarks(tm: TimemapEntry[], exp?: ExpansionMap, written?: Written): Marks {
   const measures: Marks["measures"] = [];
   const barOf = new Map<string, number>(), passes = new Map<string, number>();
   const d = (id: string) => drawnId(id, exp);
@@ -73,7 +77,7 @@ export function timemapMarks(tm: TimemapEntry[], exp?: ExpansionMap): Marks {
       if (!barOf.has(id)) barOf.set(id, barOf.size);
       const pass = (passes.get(id) ?? 0) + 1;
       passes.set(id, pass);
-      measures.push({ t: e.tstamp, id, q, bar: barOf.get(id)!, pass });
+      measures.push({ t: e.tstamp, id, q, bar: written?.order[measures.length] ?? barOf.get(id)!, pass });
     }
     if (e.on?.length || e.off?.length) notes.push({ t: e.tstamp, on: (e.on ?? []).map(d), off: (e.off ?? []).map(d) });
     if (e.qstamp !== undefined) qt.push({ q, t: e.tstamp });
@@ -81,7 +85,7 @@ export function timemapMarks(tm: TimemapEntry[], exp?: ExpansionMap): Marks {
     end = Math.max(end, e.tstamp);
     qEnd = Math.max(qEnd, q);
   }
-  return { measures, bars: barOf.size, notes, end, qEnd, qt, tempo };
+  return { measures, bars: written?.bars ?? barOf.size, notes, end, qEnd, qt, tempo };
 }
 
 /** ms at quarter-note stamp `q` (straight lines between the timemap's entries). */
@@ -101,10 +105,15 @@ export function qToMs(qt: Marks["qt"], q: number): number {
 
 /** The time signature: the first <time> of a MusicXML score (4/4 when none). */
 export function meterOf(xml: string): { beats: number; beatType: number } {
-  let m: RegExpExecArray | null = null;
+  let beats = 4, beatType = 4;
   // each <time> by itself (not <time-modification>): one without beats must not have the rest of the score searched
-  for (const t of xml.matchAll(/<time(?:\s[^>]*[^/>]|\s)?>([\s\S]*?)<\/time>/g)) if ((m = /<beats>\s*(\d+)[\s\S]*?<beat-type>\s*(\d+)/.exec(t[1]))) break;
-  const beats = m ? Number(m[1]) : 4, beatType = m ? Number(m[2]) : 4;
+  for (const t of xml.matchAll(/<time(?:\s[^>]*[^/>]|\s)?>([\s\S]*?)<\/time>/g)) {
+    const n = /<beats>\s*(\d+)/.exec(t[1]), of = n && /<beat-type>\s*(\d+)/.exec(t[1].slice(n.index)); // one after the other: many beats, no type
+    if (!of) continue;
+    beats = Number(n[1]);
+    beatType = Number(of[1]);
+    break;
+  }
   return beats > 0 && beatType > 0 ? { beats, beatType } : { beats: 4, beatType: 4 };
 }
 

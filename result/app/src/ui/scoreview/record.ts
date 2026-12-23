@@ -454,7 +454,7 @@ export function openRecordView(ctx: AppContext, openScore: (doc: ScoreDoc, close
       const j = (drawing = new AbortController());
       const xml = shown(r0.take);
       const r = await engine.load(xml, o, { signal: j.signal, more: (p, i, _n, r) => {
-        if (!i) pic.draw([], timemapMarks(r.timemap, r.expansion));
+        if (!i) pic.draw([], timemapMarks(r.timemap, r.expansion, r.written));
         pic.add(p);
         if (!i) pic.look();
       } }).catch((e) => { if (!j.signal.aborted) throw e; });

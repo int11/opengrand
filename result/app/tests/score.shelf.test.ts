@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { tick } from "./_dom.ts";
 import { fakeIdb } from "./_idb.ts";
 import { staffSmf } from "./fixtures/smf2.ts";
-import { closeAll, setup, SVG, top, xmlOf } from "./_scoreview.ts";
+import { closeAll, fakeEngine, type Log, setup, SVG, top, xmlOf } from "./_scoreview.ts";
 import type { EngineWorker, ScoreDesk, Watch } from "../src/score/desk.ts";
 import type { FromWorker, ToWorker } from "../src/score/engine.ts";
 import type { Rendered, ScoreEngine, ScorePage } from "../src/score/load.ts";
@@ -18,6 +18,7 @@ const { engrave } = await import("../src/score/engrave.ts");
 const { createEngine } = await import("../src/score/engine.ts");
 const { places } = await import("../src/score/places.ts");
 const { readScoreFile } = await import("../src/score/mxl.ts");
+const { _setEngineLoaderForTests } = await import("../src/score/load.ts");
 const { shelf, shelved, SHELF_COUNT, SHELF_MIN } = await import("../src/score/shelf.ts");
 
 const O = { width: 800, scale: 40, chunkHeight: 700, noHeader: true };
@@ -64,7 +65,6 @@ async function halfway() {
   const at = (n: number) => ({ width: 800, height: 700, systems: [{ top: 0, bottom: 100, bars: ["m1", "m2", "m3"].map((m, i) => ({ id: `p${n}${m}`, x: i * 100, y: 0, w: 100, h: 90 })) }] });
   const head = { timemap: [0, 1].flatMap((n) => ["m1", "m2", "m3"].map((m, i) => ({ tstamp: (n * 3 + i) * 1000, qstamp: (n * 3 + i) * 2, measureOn: `p${n}${m}`, tempo: 120 }))), midi: staffSmf([[72, 74], [48]]) };
   const v = await setup();
-  const { _setEngineLoaderForTests } = await import("../src/score/load.ts");
   const w: EngineWorker = {
     onmessage: null, onerror: null, terminate() {},
     postMessage(m: ToWorker) {
@@ -212,7 +212,7 @@ function shelfDesk(idb: ReturnType<typeof fakeIdb>, made = "1.0 engine-A", pages
   const desk: ScoreDesk = {
     async load(xml, o, w = {}) {
       log.push(`load ${o.width}`);
-      const s: Rendered = { timemap: [{ tstamp: 0, qstamp: 0, measureOn: "m1" }], expansion: { m1: ["m1", "m1-rend2"] }, midi: new Uint8Array([0, 200, 255]), pages: [] };
+      const s: Rendered = { timemap: [{ tstamp: 0, qstamp: 0, measureOn: "m1" }], expansion: { m1: ["m1", "m1-rend2"] }, written: { order: [0, 0], bars: 1 }, midi: new Uint8Array([0, 200, 255]), pages: [] };
       w.first?.(page(0, xml.trim()));
       for (let i = 0; i < pages; i++) w.more?.(page(i, xml.trim()), i, pages, s);
       return s;
@@ -343,4 +343,39 @@ test("a real piece from the shelf: its pages are the engine's, and another layou
   assert.notEqual(wide, b.s, "read again: new ids");
   const bars = (p: string[]) => p.flatMap((x) => places(x).systems.flatMap((s) => s.bars)).length;
   assert.equal(bars(wide.pages), bars(a.pages));
+});
+
+test("score view: a kept drawing damaged before the bar to open at is drawn anew, and nothing is said", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const told = t.mock.method(console, "error", () => {});
+  const idb = fakeIdb(), log: Log = { load: [], layout: [], xml: [] };
+  const v = await setup();
+  const real = globalThis.fetch;
+  t.after(async () => { await closeAll(); globalThis.fetch = real; });
+  const xml = long(xmlOf());
+  const piece = { id: "a-1", composer: "Petzold, Christian", title: "Minuet", collection: "", number: "", difficulty: 1, file: "score-library/a-1.musicxml", license: "CC0-1.0", source: "test", attribution: "" };
+  globalThis.fetch = (async (u: string) => new Response(String(u).endsWith("index.json") ? JSON.stringify({ version: 1, pieces: [piece] }) : xml)) as typeof fetch;
+  const one = fakeEngine(log); // a page for each bar
+  const pages = ["m1", "m2", "m3"].map((m) => `<svg><g class="system"><g id="${m}" class="measure"><g class="staff"></g></g></g></svg>`);
+  const again = async (bar?: number) => { // the app started again
+    _setEngineLoaderForTests(async () => ({ ...one, load: (x, o) => ({ ...one.load(x, o)!, pages }) }), null, shelf(idb as unknown as IDBFactory, "v"));
+    v.views.openScore({ kind: "library", id: "a-1", bar });
+    await tick(200);
+  };
+  await again();
+  for (let i = 0; i < 300 && !idb.stores.get("info")?.size; i++) await tick(20); // kept a while after it opened
+  assert.equal(log.load.length, 1);
+  await closeAll();
+  await again(2);
+  assert.equal(log.load.length, 1, "it comes from the shelf");
+  await closeAll();
+  const parts = idb.stores.get("parts")! as Map<string, { id: string; gz: ArrayBuffer }>;
+  const last = [...parts.keys()].find((k) => k.endsWith("/3"))!;
+  parts.set(last, { id: last, gz: new Uint8Array([1, 2, 3]).buffer });
+  await again(2);
+  assert.equal(log.load.length, 2, "drawn by the engine");
+  assert.equal(top().querySelectorAll(".fv-page svg").length, 3);
+  assert.equal(v.q<HTMLButtonElement>('[data-act="play"]').disabled, false);
+  assert.doesNotMatch(top().textContent!, /could not be read/);
+  assert.equal(told.mock.callCount(), 0);
 });
