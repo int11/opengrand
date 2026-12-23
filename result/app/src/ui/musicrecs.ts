@@ -12,7 +12,7 @@ import { keptRows } from "./keptrow.ts";
 import { fileName, saveBytes, saveMessage } from "./savefile.ts";
 import { clock } from "./screens/songctl.ts";
 import { onDispose } from "./scope.ts";
-import { storedTake } from "./scoreview/written.ts";
+import { shownTake } from "./scoreview/edited.ts";
 
 const W = 400, H = 64;
 
@@ -100,7 +100,7 @@ export function recsPane(ctx: AppContext, d: { changed(): void }): RecsPane {
 
   const exportAs = async (id: string, kind: "xml" | "mid") => {
     try {
-      const r = kind === "xml" ? await storedTake(id, () => say(t("Writing the score…"))) : await store!.get(id).then((x) => x && { title: x.info.title, xml: "", smf: x.smf });
+      const r = kind === "xml" ? await shownTake(id, () => say(t("Writing the score…"))) : await store!.get(id).then((x) => x && { title: x.info.title, xml: "", smf: x.smf });
       if (!r) return say(t("The recording is no longer there."));
       const name = fileName(r.title, kind === "xml" ? "musicxml" : "mid");
       const bytes = kind === "xml" ? new TextEncoder().encode(r.xml) : r.smf;

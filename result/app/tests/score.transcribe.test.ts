@@ -208,3 +208,11 @@ test("tempo: estimated when no metronome was given; a player slowing 10 % is fol
   assert.equal(toMusicXml(r).xml, toMusicXml(r).xml);
   assert.equal(transcribe(r).report.notes, notes.length);
 });
+
+test("a time signature that was chosen is the one written, also played freely", () => {
+  const events = Array.from({ length: 40 }, (_, i) => [{ t: 500 + i * 500, msg: Uint8Array.of(0x90, 60 + (i % 7), 90) }, { t: 900 + i * 500, msg: Uint8Array.of(0x80, 60 + (i % 7), 0) }]).flat();
+  for (const [beats, beatType] of [[2, 4], [3, 4], [4, 4], [5, 4], [3, 8], [6, 8], [9, 8], [12, 8], [2, 2]]) {
+    const { meter } = transcribe(recordingOf(events), { free: true, origin: 500, meter: { bpm: 100, beats, beatType } });
+    assert.deepEqual([meter.beats, meter.beatType], [beats, beatType]);
+  }
+});

@@ -48,6 +48,29 @@ test("recordings: other contents under the same id; not for one that is gone", a
   assert.equal((await s.list()).length, 1, "and does not come back");
 });
 
+test("recordings: a corrected score beside the written one, and back; an entry from before has none", async () => {
+  const s = idbRecordingStore(fakeIdb() as never);
+  const a = await s.add(rec("take", 1000));
+  assert.ok(!("corrected" in (await s.get(a.id))!));
+  let n = 0;
+  s.onChange(() => n++);
+  await s.correct!(a.id, { xml: "<score>better</score>", of: "<score>take</score>" });
+  const got = (await s.get(a.id))!;
+  assert.deepEqual(got.corrected, { xml: "<score>better</score>", of: "<score>take</score>" });
+  assert.equal(got.xml, "<score>take</score>", "the original stays");
+  assert.deepEqual([...got.smf], [1, 2, 3]);
+  await s.rename(a.id, "named");
+  assert.ok((await s.get(a.id))!.corrected, "another name does not end it");
+  await s.correct!(a.id, null);
+  assert.equal((await s.get(a.id))!.corrected, undefined);
+  await s.correct!(a.id, { xml: "x", of: "y" });
+  await s.update!(a.id, rec("again", 1000));
+  assert.equal((await s.get(a.id))!.corrected, undefined, "written again: corrections of the score before are over");
+  assert.equal(n, 2, "the list hears of the name and the update only");
+  await s.remove(a.id);
+  await assert.rejects(s.correct!(a.id, { xml: "x", of: "y" }), /no longer there/);
+});
+
 test("recordings: the reason of a failure is said", async () => {
   await assert.rejects(idbRecordingStore(null).list(), /no IndexedDB/);
   await assert.rejects(idbRecordingStore({ open() { throw new Error("denied"); } } as never).list(), /does not let the app store recordings: denied/);

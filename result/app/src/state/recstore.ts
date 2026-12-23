@@ -2,7 +2,7 @@
 // (idbkept.ts). ui/musicrecs.ts shows the reason of a failure in place of the list.
 import { t } from "../i18n.ts";
 import { browserIdb, keptStore } from "./idbkept.ts";
-import { type RecordingInfo, type RecordingStore, setRecordingStore } from "./recordings.ts";
+import { type Corrected, type RecordingInfo, type RecordingStore, setRecordingStore } from "./recordings.ts";
 
 /** Strings shown only when the storage fails (for the translation check). */
 export const REC_STORE_STRINGS = [
@@ -13,7 +13,7 @@ export const REC_STORE_STRINGS = [
 
 /** The store on `idb` (tests pass their own; null = the browser has none). */
 export function idbRecordingStore(idb: IDBFactory | null | undefined): RecordingStore {
-  const s = keptStore<RecordingInfo, { xml: string; smf: Uint8Array }>(idb, "ca79ng.recordings", {
+  const s = keptStore<RecordingInfo, { xml: string; smf: Uint8Array; corrected?: Corrected }>(idb, "ca79ng.recordings", {
     none: () => t("This browser cannot keep recordings (no IndexedDB)."),
     blocked: (e) => t("The browser does not let the app store recordings: {e}", { e }),
     full: () => t("This device has no room left for the recording."),
@@ -24,10 +24,11 @@ export function idbRecordingStore(idb: IDBFactory | null | undefined): Recording
     ...s,
     async get(id) {
       const r = await s.get(id);
-      return r && { info: r.info, xml: r.data.xml, smf: r.data.smf };
+      return r && { info: r.info, xml: r.data.xml, smf: r.data.smf, ...(r.data.corrected && { corrected: r.data.corrected }) };
     },
     add: (r) => s.add(r.info, { xml: r.xml, smf: r.smf }),
     update: (id, r) => s.replace(id, r.info, { xml: r.xml, smf: r.smf }),
+    correct: (id, c) => s.patch(id, { corrected: c ?? undefined }),
   };
 }
 

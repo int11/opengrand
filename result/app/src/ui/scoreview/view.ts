@@ -4,6 +4,7 @@
 //  - a tap while it plays, or beside the music when it does not: the bars; on a bar when it does not: go there;
 //  - pedals turn the page (score/pageturn.ts) while it does not play; Space, the arrows and Page Up / Down work too;
 //  - tempo, transpose, hands and the repeat are kept per score, the rest for all scores (prefs.ts);
+//  - 「Correct the score」 (editmode.ts): a tap then selects a note; each correction is drawn at once, in its place;
 //  - pause, closing and the app going to the background silence the piano.
 import { t } from "../../i18n.ts";
 import { FAVORITES_KEY, loadIds, saveIds, toggleId } from "../../score/library.ts";
@@ -20,6 +21,8 @@ import type { AppContext } from "../context.ts";
 import { h } from "../dom.ts";
 import type { BarCheck } from "../fullviews.ts";
 import { checkBar } from "./checkbar.ts";
+import { adopt } from "./edited.ts";
+import { editMode } from "./editmode.ts";
 import { exportFile, exportNames, type Written } from "./exports.ts";
 import { mountView, openLayer, type Layer, type Mounted } from "./layers.ts";
 import { lost, onLost, releaseLater } from "./link.ts";
@@ -37,6 +40,8 @@ export interface ScoreDoc {
   xml: string;
   title: string;
   composer?: string;
+  /** the score as it was before the user corrected it */
+  of?: string;
   /** the credit line its license asks for */
   /** the collection a library piece is from and its number there; at the end of the sheet, before the attribution */
   about?: string;
@@ -46,9 +51,9 @@ export interface ScoreDoc {
   estimated?: boolean;
   /** library id (the star) */
   piece?: string;
-  /** made on this device: it can be exported; `keep` = it is not among the recordings yet */
+  /** made on this device: it can be exported; `keep` = it is not among the recordings yet: put it there, and its id */
   written?: Written;
-  keep?: () => Promise<boolean>;
+  keep?: () => Promise<string | null>;
   /** start at this drawn bar (0-based) */
   bar?: number;
   /** the bars to look at (a converted PDF or photo) */
@@ -70,6 +75,8 @@ export interface ScoreView {
 export const BARS_MS = 2500;
 /** px from the top of the free space to the system the view moves to */
 const LEAD = 36;
+/** ms a corrected note sounds */
+const HEAR_MS = 400;
 
 export function openScoreView(ctx: AppContext, title: string, closed: () => void): ScoreView {
   let engine: ScoreDesk | null = null;
@@ -121,10 +128,11 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     drawStar();
   }, { hidden: true });
   const share = iconBtn("share", t("Save or export"), "export", () => menu(), { hidden: true, "aria-haspopup": "true" });
+  const fix = iconBtn("pencil", t("Correct the score"), "edit", () => correct(), { hidden: true });
   const menuBox = h("div", { class: "fv-menu", role: "group", "aria-label": t("Save or export"), hidden: true });
   const top = h("div", { class: "fv-top" },
     iconBtn("back", t("Back"), "back", () => me.close()),
-    h("div", { class: "fv-names" }, topTitle, topBar), share, star, menuBox);
+    h("div", { class: "fv-names" }, topTitle, topBar), fix, share, star, menuBox);
   const strip = barStrip({
     seek: (i, done) => {
       if (!marks) return;
@@ -158,6 +166,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   const checks = checkBar((bar) => {
     const m = marks?.measures.find((x) => x.bar === bar);
     if (m) player.seek(m.t);
+    if (m && edit.on) reveal(bar);
   }, () => { pic.setCheck(null); root.classList.remove("checking"); });
   top.append(checks.el);
   const loopBtn = pill("loop", () => {
@@ -175,7 +184,23 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     iconBtn("prev", t("Previous bar"), "prev", () => stepBar(-1)),
     iconBtn("next", t("Next bar"), "next", () => stepBar(1)),
   ];
-  const bottom = h("div", { class: "fv-bottom" }, picks.el, strip.el,
+  const edit = editMode({
+    pic,
+    bar: (i) => barLabel(marks?.measures.find((m) => m.bar === i), names),
+    draw: (xml) => relay(xml),
+    reveal: (i) => reveal(i),
+    hear: (keys) => hear(keys),
+    pause: () => player.pause(),
+    play: () => playPause(),
+    changed: () => entry(),
+    toggled: (on) => {
+      root.classList.toggle("fixing", on);
+      if (on) return;
+      if (prefs.transpose) void redraw();
+      if (!dead) fix.focus({ preventScroll: true });
+    },
+  });
+  const bottom = h("div", { class: "fv-bottom" }, picks.el, edit.el, strip.el,
     h("div", { class: "fv-ctl" },
       h("div", { class: "fv-l" }, hand, loopBtn),
       h("div", { class: "fv-tr" }, goBtns[0], goBtns[1], playBtn, goBtns[2]),
@@ -230,7 +255,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   function showBars(on: boolean) {
     if (hideTimer) clearTimeout(hideTimer);
     hideTimer = null;
-    if (on === shown()) return;
+    if (on === shown() || (!on && edit.on)) return;
     if (!on && (top.contains(document.activeElement) || bottom.contains(document.activeElement))) root.focus({ preventScroll: true });
     root.classList.toggle("bare", !on);
     if (!on) closeMenu();
@@ -357,6 +382,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     const on = s === "playing", on0 = drawn === "playing";
     drawn = s;
     root.classList.toggle("playing", on);
+    edit.playing(on);
     setIcon(playBtn, on ? "pause" : "play", on ? t("Pause") : t("Play"));
     awake.set(on);
     if (on && on0) hideLater();
@@ -443,6 +469,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
    * plays the view moves on when the system is in the lower part, so what comes next is always there to read.
    */
   function keepInView(jump: boolean) {
+    if ((edit.on || relaying) && player.state !== "playing") return; // the bar being corrected stays where it is
     const m = marks?.measures[cur];
     const b = m && pic.boxes.get(m.id);
     if (!b) return;
@@ -526,26 +553,32 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   const plan = (d = doc) => {
     laidW = paper.clientWidth;
     laidH = paper.clientHeight;
-    const { spread, ...o } = layoutFor({ width: laidW, height: laidH, layout: view.layout, zoom: view.zoom, transpose: prefs.transpose });
+    const { spread, ...o } = layoutFor({ width: laidW, height: laidH, layout: view.layout, zoom: view.zoom, transpose: edit.on ? 0 : prefs.transpose });
     return { o: { ...o, bpm: d?.bpm } as LayoutOptions, spread, layout: view.layout };
   };
   /** Take the pages of a drawing. When the one with the bar to show is there it replaces what is on the screen; `fresh`
-   *  goes before that when the score was read (again): its ids, times and sound are new. */
-  function pagesTo(p: ReturnType<typeof plan>, bar: (m: Marks) => number, fresh: (s: Rendered, m: Marks) => void) {
+   *  goes before that when the score was read (again): its ids, times and sound are new. `still`: this drawn bar stays
+   *  where it is on the screen. */
+  function pagesTo(p: ReturnType<typeof plan>, bar: (m: Marks) => number, fresh: (s: Rendered, m: Marks) => void, still?: () => number) {
     let wait: ScorePage[] | null = [];
     let m: Marks | null = null;
     return (pg: ScorePage, i: number, count: number, s: Rendered) => {
       if (!wait) return added(pg);
       m ??= s === score ? marks! : timemapMarks(s.timemap, s.expansion);
       wait.push(pg);
-      const id = m.measures[Math.max(0, bar(m))]?.id;
-      if (i < count - 1 && !(id && wait.some((x) => holds(x, id)))) return;
+      const hold = still?.();
+      const id = hold === undefined ? m.measures[Math.max(0, bar(m))]?.id : m.measures.find((x) => x.bar === hold)?.id;
+      const on = id ? wait.findIndex((x) => holds(x, id)) : -1;
+      // held in its place: with the page after it, which may be in sight as well
+      if (i < count - 1 && (on < 0 || (hold !== undefined && i === on))) return;
+      const y = hold === undefined ? null : barY(hold);
       const pages = wait;
       wait = null;
       calm();
       laid = p.layout;
       spread = p.spread;
       const isNew = s !== score;
+      if (y !== null) pic.el.style.minHeight = `${pic.el.offsetHeight}px`; // the pages that follow: it can stay scrolled there
       if (isNew) fresh(s, m);
       pic.show(null, 1);
       pic.draw([], m);
@@ -554,13 +587,86 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
       const at = m.measures[Math.max(0, cur)]?.id;
       pic.setBar(at ?? null);
       if (isNew || player.state !== "stopped") pic.setSound(player.position);
-      const b = at ? pic.boxes.get(at) : undefined;
+      const b = hold !== undefined && id ? pic.boxes.get(id) : at ? pic.boxes.get(at) : undefined;
       page = b ? Math.floor(b.page / spread) * spread : 0;
       showPages();
-      if (isNew && !moved && cur <= 0) paper.scrollTop = 0; // opened at its start: with the title
+      if (y !== null) paper.scrollTop += (barY(hold!) ?? y) - y;
+      else if (isNew && !moved && cur <= 0) paper.scrollTop = 0; // opened at its start: with the title
       else keepInView(true);
       pic.look();
     };
+  }
+  /** How far from the top of the paper on the screen drawn bar `i` is. */
+  function barY(i: number): number | null {
+    const id = marks?.measures.find((m) => m.bar === i)?.id, b = id && pic.boxes.get(id);
+    return b ? pic.pages[b.page].offsetTop + paperIn.offsetTop + b.y - paper.scrollTop : null;
+  }
+  /** The free space between the bars of the view. */
+  const clearOf = () => ({ y0: top.offsetHeight, y1: paper.clientHeight - bottom.offsetHeight });
+  /** The drawn bar to hold in its place: the one worked on when it is in sight, else the first in sight. */
+  function heldBar(): number {
+    const { y0, y1 } = clearOf();
+    const seen = (i: number) => { const y = barY(i); return y !== null && !pic.pages[pic.boxes.get(marks!.measures.find((m) => m.bar === i)!.id)!.page].hidden && y >= y0 - 20 && y < y1; };
+    if (edit.bar >= 0 && seen(edit.bar)) return edit.bar;
+    return marks?.measures.find((m) => { const b = pic.boxes.get(m.id); return b && seen(m.bar); })?.bar ?? Math.max(0, edit.bar);
+  }
+  /** Drawn bar `i` clear of the bars of the view, moving no more than needed. */
+  function reveal(i: number): void {
+    const id = marks?.measures.find((m) => m.bar === i)?.id, b = id && pic.boxes.get(id);
+    if (!b || !paper.clientHeight) return;
+    if (laid !== "scroll" && (b.page < page || b.page >= page + spread)) {
+      page = Math.floor(b.page / spread) * spread;
+      showPages();
+    }
+    const y = barY(i)!, { y0, y1 } = clearOf(), PAD = 24;
+    if (y < y0 + PAD) scrollTo(paper.scrollTop + y - y0 - PAD, true);
+    else if (y + b.h > y1 - PAD) scrollTo(paper.scrollTop + Math.min(y - y0 - PAD, y + b.h - y1 + PAD), true);
+  }
+  // A correction: the score is read again with it. One reading at a time, then the newest text; what is on the screen
+  // stays until then and the bar worked on does not move.
+  let relaying = false;
+  let wanted: string | null = null;
+  let newest = "";
+  let relayed: Promise<void> = Promise.resolve();
+  let cut: (() => void) | null = null; // the pages still to come of a picture that is already an old one
+  function relay(xml: string): void {
+    newest = wanted = xml;
+    cut?.();
+    if (!relaying) relayed = relayAll();
+  }
+  async function relayAll(): Promise<void> {
+    relaying = true;
+    let again = false;
+    try {
+      while (wanted !== null && !dead && engine) {
+        const xml = wanted, p = plan();
+        wanted = null;
+        job?.abort();
+        calm();
+        const j = (job = new AbortController());
+        try {
+          await engine.load(xml, p.o, { signal: j.signal, more: pagesTo(p, () => cur, (r, m) => {
+            swap(r, m);
+            cut = () => j.abort();
+            if (wanted === null) queueMicrotask(() => edit.drawn());
+          }, heldBar) });
+          again = false;
+        } catch (e) {
+          if (j.signal.aborted) continue;
+          console.error(e);
+          if (wanted !== null) continue;
+          if (again) edit.failed();
+          else wanted = xml;
+          again = !again;
+        } finally {
+          cut = null;
+          if (job === j) job = null;
+        }
+      }
+    } finally {
+      relaying = false;
+      pic.el.style.minHeight = "";
+    }
   }
   const holds = (p: ScorePage, id: string) => p.at.systems.some((s) => s.bars.some((b) => b.id === id));
   /** One more page of the drawing on the screen. */
@@ -573,6 +679,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   /** Draw the open score for the size and the settings there are now. */
   async function redraw(again = false): Promise<void> {
     if (!engine || !score || dead) return;
+    if (edit.on || relaying) return relay(newest);
     const j = begin(), p = plan();
     try {
       await engine.layout(score, p.o, { signal: j.signal, more: pagesTo(p, () => cur, swap) });
@@ -631,6 +738,58 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     firstPass = new Map();
     marks.measures.forEach((m, i) => { if (!firstPass.has(m.id)) firstPass.set(m.id, i); });
   }
+  /** Correct this score; a piece of the library: a copy of it. */
+  function correct(): void {
+    const d = doc;
+    if (!d || !marks) return;
+    if (d.piece) {
+      return void toast(t("The pieces of the library stay as they are. You can correct a copy, kept in Imported scores."), 10000, {
+        label: t("Make a copy"),
+        run: () => void adopt(d).then(() => {
+          if (dead) return;
+          entry();
+          correct();
+        }).catch((e) => toast(t("The corrections could not be saved: {why}", { why: (e as Error).message }), 8000)),
+      });
+    }
+    waiting = null;
+    player.pause();
+    picks.stop();
+    prac.toggle(false);
+    closeMenu();
+    edit.start(d);
+  }
+  /** The score may have been given an entry of its own, or been corrected. */
+  function entry(): void {
+    if (!doc) return;
+    if (doc.last && inEntry !== doc.last.id) {
+      inEntry = doc.last.id;
+      hash = prefsKey(doc.xml, doc.last);
+      keep();
+      saveLast({ ...doc.last, hash });
+    }
+    share.hidden = !doc.written && doc.of === undefined;
+    drawStar();
+  }
+  let inEntry: string | undefined;
+  /** Sound keys on the piano for a moment. */
+  function hear(keys: readonly number[]): void {
+    const s = session();
+    if (!s || lost(ctx) || ctx.pianoRec?.()) return;
+    const l = keys.slice(0, 10);
+    for (const k of l) s.sendRaw(Uint8Array.of(0x90, k, 64));
+    if (l.length) setTimeout(() => { for (const k of l) session()?.sendRaw(Uint8Array.of(0x80, k, 0)); }, HEAR_MS);
+  }
+  /** What is exported: as the score is now. A corrected one sounds as it is written, not as it was played. */
+  async function outgoing(): Promise<Written> {
+    const d = doc!;
+    if (d.of === undefined) return { ...d.written!, xml: d.xml };
+    await relayed;
+    if (!prefs.transpose) return { title: d.title, xml: d.xml, smf: midi! };
+    const r = await engine!.load(d.xml, { ...plan().o, transpose: 0 });
+    if (!r) throw new Error("not read");
+    return { title: d.title, xml: d.xml, smf: r.midi };
+  }
   let sizeTimer: ReturnType<typeof setTimeout> | null = null;
   const onSize = () => {
     if (sizeTimer) clearTimeout(sizeTimer);
@@ -647,6 +806,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   let noTap = 0;
   paper.addEventListener("click", (e: MouseEvent) => {
     if (performance.now() < noTap || (e.target as Element).closest?.("a, button")) return;
+    if (edit.on) return edit.tap(e.clientX, e.clientY, e.target);
     if (prac.open || !menuBox.hidden) { prac.toggle(false); closeMenu(); return; }
     if (player.state === "playing") {
       showBars(!shown());
@@ -711,6 +871,7 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   }, { passive: false });
   root.addEventListener("keydown", (e: KeyboardEvent) => {
     const el = e.target as Element;
+    if (edit.on && !e.defaultPrevented && !el.closest("input, select") && edit.key(e)) return e.preventDefault();
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === "Tab") { showBars(true); hideLater(); return; }
     if (el.closest("input, select, .fv-prac")) return;
@@ -729,22 +890,22 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
   const closeMenu = () => menuLayer?.close();
   function menu() {
     if (menuLayer) return closeMenu();
-    const w = doc?.written;
-    if (!w) return;
+    if (!doc?.written && doc?.of === undefined) return;
     const names = exportNames();
     const item = (act: string, text: string, run: (e: Event) => void) => h("button", { type: "button", "data-act": act, onclick: run }, text);
-    const file = (k: "xml" | "mid") => () => { closeMenu(); void exportFile(w, k).then((s) => toast(s)); };
+    const file = (k: "xml" | "mid") => () => { closeMenu(); void outgoing().then((w) => exportFile(w, k)).then((s) => toast(s)).catch(unread); };
+    const unread = (e: unknown) => { console.error(e); toast(t("This score could not be read.")); };
     menuBox.replaceChildren(
       ...(doc!.keep ? [item("keep", t("Save to recordings"), () => {
         closeMenu();
         void doc!.keep!().then((ok) => {
-          if (ok && doc) doc.keep = undefined;
+          if (ok && doc) { doc.keep = undefined; doc.last ??= { kind: "recording", id: ok }; }
           toast(ok ? t("Saved to recordings.") : t("The recording could not be saved."));
         });
       })] : []),
       item("export-xml", names.xml, file("xml")),
       item("export-mid", names.mid, file("mid")),
-      ...(canSendToPiano(ctx) ? [item("to-piano", t("Put into the piano"), () => { closeMenu(); player.pause(); sendToPiano(ctx, w); })] : []));
+      ...(canSendToPiano(ctx) ? [item("to-piano", t("Put into the piano"), () => { closeMenu(); player.pause(); void outgoing().then((w) => { if (!dead) sendToPiano(ctx, w); }).catch(unread); })] : []));
     menuBox.hidden = false;
     share.setAttribute("aria-expanded", "true");
     menuLayer = openLayer(() => {
@@ -824,7 +985,9 @@ export function openScoreView(ctx: AppContext, title: string, closed: () => void
     root.classList.toggle("checking", !!d.check?.length);
     applyLoop();
     markChecks();
-    share.hidden = !d.written;
+    share.hidden = !d.written && d.of === undefined;
+    fix.hidden = false;
+    inEntry = d.last?.id;
     drawStar();
     drawTimes(true);
     drawControls();

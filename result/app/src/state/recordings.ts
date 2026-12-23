@@ -44,6 +44,9 @@ export interface RecordingStore {
   remove(id: string): Promise<void>;
   /** Other contents under the same id; rejects when it is gone. A store without it is given only finished recordings. */
   update?(id: string, r: { info: Omit<RecordingInfo, "id">; xml: string; smf: Uint8Array }): Promise<void>;
+  /** Keep the corrected score beside the written one (null: none any more); rejects when it is gone. update() ends it: it
+   *  was made from the score that was there before. */
+  correct?(id: string, c: Corrected | null): Promise<void>;
   /** the list changed; returns the unsubscribe */
   onChange(fn: () => void): () => void;
 }

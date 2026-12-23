@@ -16,7 +16,8 @@ export function importRead(id: string, xml: string): void {
   read.set(id, firstBars(xml, MAX_BARS));
 }
 
-async function xmlOf({ open }: ImportData): Promise<string> {
+async function xmlOf({ open, corrected }: ImportData): Promise<string> {
+  if (corrected) return corrected.xml;
   if (open.kind === "source") return (await writeDownAsync(open.source)).xml;
   if (/\.(midi?|kso)$/i.test(open.name)) {
     const s = songFileScore(open.name, open.data);

@@ -35,6 +35,12 @@ export interface Sheet {
   setCheck(ids: ReadonlySet<string> | null): void;
   /** the drawn bar at a point of the screen */
   barAt(x: number, y: number, target: EventTarget | null): string | null;
+  /** the notes and rests that are selected (editmode.ts) */
+  setPicked(ids: ReadonlySet<string>): void;
+  /** the note or rest at a point of the screen, or close to it */
+  noteAt(x: number, y: number, target: EventTarget | null): string | null;
+  /** the note or rest of the staff there that is nearest, and how many steps under the top line the point is */
+  placeAt(x: number, y: number): { id: string; line: number } | null;
 }
 
 /** Verovio's scale for a view `w` CSS px wide: staves near the size of printed music (6-7 mm on the tablet's
@@ -58,6 +64,11 @@ export function layoutFor(o: { width: number; height: number; layout: "scroll" |
   return { ...base, pageHeight: Math.max(240, o.height - 24), spread };
 }
 
+/** px a finger may be off a note head */
+const REACH = 22;
+/** px over and under the staves of a bar where a new note may stand */
+const LEDGER = 70;
+
 /** pictures kept in the page; beyond that the farthest from the one put in last go */
 const KEPT = 16;
 
@@ -79,6 +90,7 @@ export function sheet(): Sheet {
   let muted: readonly number[] = [];
   let looped: ReadonlySet<string> | null = null;
   let checked: ReadonlySet<string> | null = null;
+  let picked: ReadonlySet<string> = new Set();
   let range: { first: number | null; count: number } = { first: null, count: 1 };
 
   // pages near the screen, filled when nothing else is to do; the ones in sight at once
@@ -277,7 +289,50 @@ export function sheet(): Sheet {
       }
       return null;
     },
+    setPicked(ids) {
+      for (const id of picked) if (!ids.has(id)) notes.get(id)?.classList.remove("picked");
+      picked = new Set(ids);
+      for (const id of picked) notes.get(id)?.classList.add("picked");
+    },
+    noteAt(x, y, target) {
+      const hit = (target as Element | null)?.closest?.("g.notehead, g.rest")?.closest(NOTES);
+      if (hit && notes.has(hit.id)) return hit.id;
+      let best: string | null = null, far = Infinity;
+      for (const el of seenAt(y, REACH)) for (const n of el.querySelectorAll(NOTES)) {
+        const r = shape(n), dx = Math.max(r.left - x, x - r.right, 0), dy = Math.max(r.top - y, y - r.bottom, 0);
+        // two heads under the finger: the one whose middle is nearer
+        const d = Math.hypot(dx, dy) + Math.hypot(x - (r.left + r.right) / 2, y - (r.top + r.bottom) / 2) / 1000;
+        if (Math.hypot(dx, dy) <= REACH && d < far) { far = d; best = n.id; }
+      }
+      return best;
+    },
+    placeAt(x, y) {
+      let staff: { el: Element; lines: DOMRect[]; d: number } | null = null;
+      for (const page of seenAt(y, LEDGER)) for (const el of page.querySelectorAll("g.measure > g.staff")) {
+        const lines = [...el.children].filter((c) => c.tagName === "path").map((c) => c.getBoundingClientRect());
+        if (lines.length < 2 || x < lines[0].left || x > lines[0].right) continue;
+        const d = Math.max(mid(lines[0]) - y, y - mid(lines[lines.length - 1]), 0);
+        if (d <= LEDGER && (!staff || d < staff.d)) staff = { el, lines, d };
+      }
+      if (!staff) return null;
+      const { el, lines } = staff, top = mid(lines[0]), step = (mid(lines[lines.length - 1]) - top) / (lines.length - 1) / 2;
+      let id = "", far = Infinity;
+      for (const n of el.querySelectorAll(NOTES)) {
+        const r = shape(n), d = Math.abs(x - (r.left + r.right) / 2);
+        if (d < far) { far = d; id = n.id; }
+      }
+      return id && step > 0 ? { id, line: Math.round((y - top) / step) } : null;
+    },
   };
+  const NOTES = "g.note, g.rest, g.mRest";
+  const mid = (r: DOMRect) => (r.top + r.bottom) / 2;
+  const shape = (n: Element) => (n.querySelector("g.notehead") ?? n).getBoundingClientRect();
+  /** The drawn pages at that height of the screen. */
+  const seenAt = (y: number, over: number) => s.pages.filter((p, i) => {
+    if (p.hidden || !leaves[i].full) return false;
+    const r = p.getBoundingClientRect();
+    return y >= r.top - over && y <= r.bottom + over;
+  });
 
   function fill(i: number) {
     const leaf = leaves[i], page = s.pages[i];
@@ -285,8 +340,9 @@ export function sheet(): Sheet {
     const root = cleanSvg(leaf.svg);
     root.setAttribute("aria-hidden", "true");
     root.setAttribute("focusable", "false");
-    for (const n of root.querySelectorAll("g.note")) {
+    for (const n of root.querySelectorAll(NOTES)) {
       notes.set(n.id, n);
+      if (picked.has(n.id)) n.classList.add("picked");
       if (sounding.has(n.id)) n.classList.add("sounding");
     }
     if (muted.length) mute(root);
@@ -309,7 +365,7 @@ export function sheet(): Sheet {
     if (full.length <= KEPT) return;
     const far = full.reduce((a, k) => (Math.abs(k - i) > Math.abs(a - i) ? k : a));
     const root = s.pages[far].querySelector("svg");
-    for (const n of root?.querySelectorAll("g.note") ?? []) notes.delete(n.id);
+    for (const n of root?.querySelectorAll(NOTES) ?? []) notes.delete(n.id);
     root?.remove();
     leaves[far].full = false;
     if (range.first !== null) return;
