@@ -139,6 +139,22 @@ test("screen: put pages in order, read, tap a bar to check, open, save", async (
   assert.deepEqual(names(p), []);
 });
 
+test("screen: a score with many doubtful bars is said to need correcting first, one with a few is not", async () => {
+  const text = async (...lens: number[]) => {
+    const p = sheetImport({ onOpen: () => {} });
+    await tick();
+    p.add([{ name: "a.pdf", data: PDF }]);
+    q(p, "[data-act=omr-read]").click();
+    await tick();
+    runs.at(-1)!.end(ok(...lens));
+    await tick();
+    return p.el.textContent!;
+  };
+  const good = Array<number>(20).fill(4);
+  assert.match(await text(...good, 3, 5, 3, 5), /Check 4 of them.*That is a lot/);
+  assert.doesNotMatch(await text(...good, 3, 5), /That is a lot/);
+});
+
 test("screen: cancel keeps the pages; a failure shows the reader's words; leaving stops the reader", async () => {
   const p = sheetImport({ onOpen: () => {} });
   await tick();

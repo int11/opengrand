@@ -33,6 +33,8 @@ const ACCEPT = ".pdf,.png,.jpg,.jpeg,.webp,.bmp,application/pdf,image/*";
 const AUDIVERIS_URL = "https://github.com/Audiveris/audiveris/releases";
 /** How many bars the list names before it says "and more" */
 const BARS_MAX = 40;
+/** Above this share of doubtful bars the reading is too poor to play from (real PDFs: good ones 0-8 %, poor ones from 16 %). */
+const MANY = 0.12;
 
 /** What to type to install homr (uv brings its own Python). */
 export function homrSteps(windows: boolean): string[] {
@@ -184,6 +186,7 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
       said,
       detail ? h("details", { class: "omr-detail" }, h("summary", {}, t("Details")), h("pre", {}, detail)) : null,
       files.length ? h("button", { type: "button", class: "primary big", "data-act": "omr-read", onclick: () => void read() }, t("Read the score")) : null,
+      h("p", { class: "muted" }, t("Clean prints of easy to middling pieces read best. Dense concert pieces and old scans need correcting afterwards.")),
       files.length ? h("p", { class: "muted" }, t("A page takes about half a minute on a fast PC, longer on others. You can keep using the app.")) : null);
   };
 
@@ -233,6 +236,7 @@ export function sheetImport(deps: SheetImportDeps): SheetImport {
     show(
       h("h3", { tabindex: "-1" }, sheetTitle(files)),
       lead(look.length ? t("{n} bars read. Check {m} of them against the paper.", { n: bars, m: look.length }) : t("{n} bars read. Nothing stood out.", { n: bars })),
+      look.length > 3 && look.length > bars * MANY ? h("p", { class: "omr-lead" }, t("That is a lot. Scores with many notes at once, small notes or tuplets read badly. Correct this one before you play from it.")) : null,
       look.length ? h("ul", { class: "omr-bars" }, ...check.slice(0, BARS_MAX).map((w) => h("li", {},
         h("button", { type: "button", "data-bar": w.bar, onclick: () => deps.onOpen(out, w.bar) }, h("b", {}, placeText(w)), h("span", {}, whyText(w.why)))))) : null,
       look.length > BARS_MAX ? h("p", { class: "muted" }, t("and {n} more", { n: look.length - BARS_MAX })) : null,
