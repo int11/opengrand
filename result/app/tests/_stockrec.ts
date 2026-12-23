@@ -31,7 +31,17 @@ export async function stockPiano(layout: [number, number][] = LAYOUT(), disk?: M
   };
   const files = disk && {
     list: async () => [...disk.keys()], read: async (n: string) => disk.get(n)!, delete: async (n: string) => (disk.delete(n), 0),
-    write: async (n: string, d: Uint8Array) => (disk.set(n, d), st.onWrite?.(), 0), load: async (n: string, song: number) => (into(song, `${n} > `), 0),
+    write: async (n: string, d: Uint8Array) => (disk.set(n, d), st.onWrite?.(), 0), load: async (n: string, song: number, _type?: number, again?: () => Promise<void>) => {
+      // the first time too busy: asked again a moment later, as the file client does
+      const f = st.onBusy;
+      st.onBusy = null;
+      if (f) {
+        await f();
+        await again?.();
+      }
+      into(song, `${n} > `);
+      return 0;
+    },
   };
   const ctx = createContext(store, { session: () => p.session, ...(files ? { files: () => files as never } : {}) });
   if (disk) ctx.usbFiles = [...disk.keys()];
@@ -45,6 +55,8 @@ export async function stockPiano(layout: [number, number][] = LAYOUT(), disk?: M
     after: null as null | (() => void),
     /** runs after a file was written to the USB memory (disk) */
     onWrite: null as null | (() => void),
+    /** the next import is refused as busy, and this happens before it is asked for again */
+    onBusy: null as null | (() => unknown),
   };
   const tx: string[] = [];
   const out = (...f: string[]) => f.forEach((x) => p.piano.send(fromHex(`F0 40 7F ${x} F7`)));

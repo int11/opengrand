@@ -71,6 +71,33 @@ test("a recording begun at the piano while the song is asked about: nothing is i
   w.el.remove();
 });
 
+test("the piano is too busy for the import and a take is made meanwhile: the import is not sent again, agreed to or not", async () => {
+  for (const used of [2, 10]) {
+    const d = disk("K.KSO");
+    const w = await stockPiano(LAYOUT(used), d);
+    await w.scan();
+    const n = used === 2 ? 2 : 0;
+    w.st.onBusy = async () => {
+      w.chooseThere(n + 1);
+      w.say(3);
+      w.say(4);
+      w.st.layout[n] = [77, 0];
+      w.say(2);
+      await tick(20);
+    };
+    await into(w, "K.KSO");
+    if (used === 10) await w.click('[data-act="into-confirm"]', 300);
+    assert.deepEqual([w.st.files, w.st.lost, w.st.layout[n]], [[], [], [77, 0]], `${used} used`);
+    assert.match(w.q("#usb-result")!.textContent!, new RegExp(`Song ${n + 1} has changed since you chose it`));
+    // busy alone: it goes in
+    w.st.onBusy = () => {};
+    await into(w, "K.KSO");
+    if (used === 10) await w.click('[data-act="into-confirm"]', 300);
+    assert.equal(w.st.files.length, 1, `${used} used`);
+    w.el.remove();
+  }
+});
+
 const song = (n: number) => document.querySelector<HTMLButtonElement>(`.fv-songs [data-song="${n - 1}"]`)!;
 const says = () => document.querySelector(".fv-card .fv-hint")!.textContent!;
 const put = async (w: W, n: number) => {
@@ -98,6 +125,24 @@ test("a score into the stock: a song the list calls empty but recorded since is 
   song(5).click();
   await tick(300);
   assert.deepEqual([w.st.lost, w.st.files], [[], ["T.KSO > 5"]]);
+  w.el.remove();
+});
+
+test("a score into the stock: a take made while the piano is too busy for the import is not replaced", async () => {
+  const w = await stockPiano(LAYOUT(), disk("A.MID"));
+  await w.scan();
+  w.st.onBusy = async () => {
+    w.chooseThere(3);
+    w.say(3);
+    w.say(4);
+    w.st.layout[2] = [77, 0];
+    w.say(2);
+    await tick(20);
+  };
+  await put(w, 3);
+  await tick(200);
+  assert.deepEqual([w.st.lost, w.st.files], [[], []]);
+  assert.match(says(), /Song 3 has changed since you chose it/);
   w.el.remove();
 });
 

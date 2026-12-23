@@ -935,6 +935,8 @@ test("BLE transfer estimate for the real app bundle (MTU 23, paced writer)", asy
   // this 241 390 B)
   // -> 244 000 (2026-12-08, recorder song → score and Android file save: their en/ja/ko lines and the recorder row
   // action reach the panel bundle through the shared string table: 242 655 B)
-  assert.ok(file.length < 244_000, `package ${file.length} B`);
+  // -> 246 000 (2026-12-23, the recorder asks the piano what it has chosen before and after each standby, the watch over
+  // a song while a file goes into it (ui/recguard.ts) and their two ja/ko lines: 245 027 B)
+  assert.ok(file.length < 246_000, `package ${file.length} B`);
   console.log(`# real bundle: package ${file.length} B, ${e.frames} frames, ${e.blePackets} BLE packets; window ≈ ${e.windowedS.toFixed(0)} s, stop-and-wait ≈ ${e.stopAndWaitS.toFixed(0)} s`);
 });
